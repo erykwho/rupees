@@ -84,24 +84,29 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
 
     await page.reload();
 
-    const draculaCheck = await page.evaluate(() => ({
-      theme: document.documentElement.dataset.theme ?? null,
-      isDark: document.documentElement.classList.contains("dark"),
-      bg: getComputedStyle(document.body).backgroundColor,
-      brandAccent: getComputedStyle(document.documentElement)
-        .getPropertyValue("--color-brand-400")
-        .trim()
-        .toLowerCase(),
-      fontFamily: getComputedStyle(document.body).fontFamily,
-      themeColor:
-        document
-          .querySelector('meta[name="theme-color"]')
-          ?.getAttribute("content") ?? null,
-    }));
+    const draculaCheck = await page.evaluate(() => {
+      const shield = document.querySelector("svg.lucide-shield-check");
+      return {
+        theme: document.documentElement.dataset.theme ?? null,
+        isDark: document.documentElement.classList.contains("dark"),
+        bg: getComputedStyle(document.body).backgroundColor,
+        brandAccent: getComputedStyle(document.documentElement)
+          .getPropertyValue("--color-brand-400")
+          .trim()
+          .toLowerCase(),
+        shieldColor: shield ? getComputedStyle(shield).color : null,
+        fontFamily: getComputedStyle(document.body).fontFamily,
+        themeColor:
+          document
+            .querySelector('meta[name="theme-color"]')
+            ?.getAttribute("content") ?? null,
+      };
+    });
     expect(draculaCheck.theme).toBe("dracula");
     expect(draculaCheck.isDark).toBe(true);
     expect(draculaCheck.bg).toBe("rgb(40, 42, 54)");
     expect(draculaCheck.brandAccent).toBe("#bd93f9");
+    expect(draculaCheck.shieldColor).toBe("rgb(189, 147, 249)");
     expect(draculaCheck.themeColor).toBe("#282a36");
     expect(draculaCheck.fontFamily.toLowerCase()).toContain("geist");
 
