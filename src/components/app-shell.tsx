@@ -130,7 +130,7 @@ const NAV_GROUPS: NavGroup[] = [
 
 const NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((group) => group.items);
 
-const MOBILE_NAV_HREFS = ["/", "/mes", "/caixinhas", "/carteira"] as const;
+const MOBILE_NAV_HREFS = ["/", "/mes", "/caixinhas", "/aporte"] as const;
 const MOBILE_NAV_ITEMS = MOBILE_NAV_HREFS.map((href) =>
   NAV_ITEMS.find((item) => item.href === href)
 ).filter((item): item is NavItem => item !== undefined);
