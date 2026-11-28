@@ -227,8 +227,8 @@ export function FixedIncomeProjectionView({
 }: FixedIncomeProjectionViewProps) {
   const router = useRouter();
   const { isPrivate } = usePrivacy();
-  const { theme } = useTheme();
-  const isDark = theme === "dark";
+  const { themeDefinition } = useTheme();
+  const { chartPalette } = themeDefinition;
 
   const [data, setData] = useState<FixedIncomeInitialData>(initialData);
   const [refreshingBcb, setRefreshingBcb] = useState(false);
@@ -438,10 +438,10 @@ export function FixedIncomeProjectionView({
     }
   }
 
-  const chartGridColor = isDark ? "#2d2a25" : "#f1f5f9";
-  const chartTickColor = isDark ? "#a39c92" : "#64748b";
-  const netStrokeColor = isDark ? "#7eb88c" : "#10b981";
-  const baseStrokeColor = isDark ? "#8c8478" : "#94a3b8";
+  const chartGridColor = chartPalette.gridSoft;
+  const chartTickColor = chartPalette.axisTick;
+  const netStrokeColor = chartPalette.positive;
+  const baseStrokeColor = chartPalette.cost;
 
   if (projection.assets.length === 0) {
     return (
@@ -552,7 +552,7 @@ export function FixedIncomeProjectionView({
                 inputMode="decimal"
                 value={selicInput}
                 onChange={(e) => setSelicInput(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-emerald-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
               />
             </label>
             <label className="block">
@@ -564,7 +564,7 @@ export function FixedIncomeProjectionView({
                 inputMode="decimal"
                 value={cdiInput}
                 onChange={(e) => setCdiInput(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-emerald-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
               />
             </label>
             <label className="block">
@@ -576,7 +576,7 @@ export function FixedIncomeProjectionView({
                 inputMode="decimal"
                 value={ipcaInput}
                 onChange={(e) => setIpcaInput(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-emerald-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
               />
             </label>
             <label className="block">
@@ -589,7 +589,7 @@ export function FixedIncomeProjectionView({
                 value={monthlyContributionInput}
                 onChange={(e) => setMonthlyContributionInput(e.target.value)}
                 placeholder="0"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-emerald-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
               />
             </label>
           </div>
@@ -620,7 +620,7 @@ export function FixedIncomeProjectionView({
         <div className="relative shrink-0 sm:hidden">
           <Calendar
             aria-hidden="true"
-            className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-emerald-600 dark:text-emerald-400"
+            className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-brand-600 dark:text-brand-400"
           />
           <select
             aria-label="Horizonte"
@@ -628,7 +628,7 @@ export function FixedIncomeProjectionView({
             onChange={(e) =>
               setHorizon(e.target.value as FixedIncomeHorizonKey)
             }
-            className="h-8 appearance-none rounded-xl border border-slate-200 bg-white pl-7 pr-6 text-xs font-semibold text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            className="h-8 appearance-none rounded-xl border border-slate-200 bg-white pl-7 pr-6 text-xs font-semibold text-slate-700 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             {horizonOptions.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -652,7 +652,7 @@ export function FixedIncomeProjectionView({
               className={cn(
                 "whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-semibold transition",
                 horizon === opt.value
-                  ? "bg-emerald-600 text-white shadow-2xs"
+                  ? "bg-brand-600 text-white shadow-2xs"
                   : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
               )}
             >
@@ -873,7 +873,7 @@ export function FixedIncomeProjectionView({
                         fixedIncomeIndex: e.target.value as FixedIncomeIndexKey,
                       })
                     }
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     {FIXED_INCOME_INDEXES.map((idx) => (
                       <option key={idx} value={idx}>
@@ -901,7 +901,7 @@ export function FixedIncomeProjectionView({
                     placeholder={getRateInputPlaceholder(
                       configModal.fixedIncomeIndex
                     )}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm tabular-nums text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm tabular-nums text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </label>
               </div>
@@ -919,7 +919,7 @@ export function FixedIncomeProjectionView({
                       maturityDate: e.target.value,
                     })
                   }
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </label>
 
@@ -933,7 +933,7 @@ export function FixedIncomeProjectionView({
                       taxExempt: e.target.checked,
                     })
                   }
-                  className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  className="h-4 w-4 rounded border-slate-300 text-brand-600 accent-brand-600 focus:ring-brand-500"
                 />
                 Isento de IR (LCI, LCA, CRI, CRA)
               </label>
@@ -950,7 +950,7 @@ export function FixedIncomeProjectionView({
                 <button
                   type="submit"
                   disabled={savingConfig}
-                  className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  className="rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
                 >
                   {savingConfig ? "Salvando..." : "Salvar"}
                 </button>

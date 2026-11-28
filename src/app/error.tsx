@@ -40,7 +40,7 @@ export default function AppError({ error, reset }: ErrorPageProps) {
           <button
             type="button"
             onClick={() => reset()}
-            className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+            className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-brand-600 text-xs font-semibold text-white transition-colors hover:bg-brand-700"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Tentar novamente

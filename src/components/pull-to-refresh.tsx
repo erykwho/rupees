@@ -251,7 +251,7 @@ export function PullToRefresh({
           className={cn(
             "flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold shadow-md backdrop-blur-md transition-colors",
             phase === "ready" || phase === "refreshing"
-              ? "border-emerald-200 bg-emerald-50/95 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/95 dark:text-emerald-300"
+              ? "border-brand-200 bg-brand-50/95 text-brand-700 dark:border-brand-800 dark:bg-brand-950/95 dark:text-brand-300"
               : "border-slate-200/90 bg-white/95 text-slate-600 dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-300"
           )}
         >

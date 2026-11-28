@@ -36,7 +36,6 @@ export function ContributionPlanner({
   const router = useRouter();
   const { isPrivate } = usePrivacy();
   const { theme } = useTheme();
-  const isDark = theme === "dark";
   const [summary, setSummary] = useState<PortfolioSummary>(initialSummary);
   const [amountInput, setAmountInput] = useState(
     initialAmountBRL && initialAmountBRL > 0 ? String(initialAmountBRL) : "1000"
@@ -134,7 +133,7 @@ export function ContributionPlanner({
                 setAmountInput(e.target.value);
                 setRecordedIds([]);
               }}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 font-mono text-lg font-bold text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 font-mono text-lg font-bold text-slate-900 focus:border-brand-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
             />
           </div>
 
@@ -145,14 +144,14 @@ export function ContributionPlanner({
             className={cn(
               "inline-flex h-[46px] shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors",
               optionsOpen || hasCustomOptions
-                ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/60 dark:text-emerald-300"
+                ? "border-brand-200 bg-brand-50 text-brand-700 dark:border-brand-900/60 dark:bg-brand-950/60 dark:text-brand-300"
                 : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             )}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
             <span>Opções</span>
             {hasCustomOptions && (
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
+              <span className="h-1.5 w-1.5 rounded-full bg-brand-600 dark:bg-brand-400" />
             )}
           </button>
         </div>
@@ -176,7 +175,7 @@ export function ContributionPlanner({
                 value={maxAssets}
                 onChange={(e) => setMaxAssets(Number(e.target.value))}
                 aria-label="Quantidade máxima de ativos"
-                className="h-2 w-full cursor-pointer accent-emerald-600"
+                className="h-2 w-full cursor-pointer accent-brand-600"
               />
             </div>
 
@@ -233,7 +232,7 @@ export function ContributionPlanner({
       <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 dark:border-slate-800">
           <div className="flex items-center gap-2">
-            <Compass className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            <Compass className="h-4 w-4 text-brand-600 dark:text-brand-400" />
             <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
               Sugestão de Compras
             </h2>
@@ -270,7 +269,7 @@ export function ContributionPlanner({
                           style={{
                             backgroundColor: getAssetClassColor(
                               s.assetClass,
-                              isDark
+                              theme
                             ),
                           }}
                         />
@@ -304,7 +303,7 @@ export function ContributionPlanner({
                             "inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors",
                             isRecorded
                               ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                              : "bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60"
+                              : "bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-60"
                           )}
                         >
                           {isRecorded ? (

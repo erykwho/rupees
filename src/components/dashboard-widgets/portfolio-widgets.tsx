@@ -16,6 +16,7 @@ import {
   type PortfolioSummary,
 } from "@/lib/domain/types";
 import { maskBRL, maskSignedBRL } from "@/lib/privacy";
+import type { ThemeId } from "@/lib/themes";
 import { cn } from "@/lib/utils";
 import { WidgetCard } from "@/components/dashboard-widgets/widget-card";
 
@@ -161,7 +162,7 @@ interface RebalanceNextWidgetProps {
   summary: PortfolioSummary;
   options: RebalanceNextWidgetOptions;
   isPrivate: boolean;
-  isDark: boolean;
+  theme: ThemeId;
   spanFull?: boolean;
 }
 
@@ -169,7 +170,7 @@ export function RebalanceNextWidget({
   summary,
   options,
   isPrivate,
-  isDark,
+  theme,
   spanFull = false,
 }: RebalanceNextWidgetProps) {
   const nextAssets = useMemo(
@@ -198,7 +199,7 @@ export function RebalanceNextWidget({
               className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
             >
               <div className="flex min-w-0 items-center gap-2.5">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-50 font-mono text-xs font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-50 font-mono text-xs font-bold text-brand-700 dark:bg-brand-950/60 dark:text-brand-400">
                   {index + 1}
                 </span>
                 <div className="min-w-0">
@@ -212,7 +213,7 @@ export function RebalanceNextWidget({
                         style={{
                           backgroundColor: getAssetClassColor(
                             asset.assetClass,
-                            isDark
+                            theme
                           ),
                         }}
                       />
@@ -242,7 +243,7 @@ export function RebalanceNextWidget({
 interface AllocationOverviewWidgetProps {
   summary: PortfolioSummary;
   options: AllocationOverviewWidgetOptions;
-  isDark: boolean;
+  theme: ThemeId;
   spanFull?: boolean;
 }
 
@@ -257,7 +258,7 @@ function formatDiffPp(diffPct: number): string {
 export function AllocationOverviewWidget({
   summary,
   options,
-  isDark,
+  theme,
   spanFull = false,
 }: AllocationOverviewWidgetProps) {
   const visibleClasses = useMemo(
@@ -295,7 +296,7 @@ export function AllocationOverviewWidget({
         ) : (
           <div className="space-y-2.5">
             {visibleClasses.map((cls) => {
-              const color = getAssetClassColor(cls.assetClass, isDark);
+              const color = getAssetClassColor(cls.assetClass, theme);
               const actualWidth = Math.min(100, Math.max(0, cls.actualPct));
               const targetPos = Math.min(100, Math.max(0, cls.targetPct));
               const isUnder = cls.diffPct < -0.5;
@@ -374,10 +375,10 @@ export function AllocationOverviewWidget({
                   const isOver = row.diffPct > 0.5;
                   const barColor =
                     row.key === "FIXED_INCOME"
-                      ? getAssetClassColor("FIXED_INCOME", isDark)
+                      ? getAssetClassColor("FIXED_INCOME", theme)
                       : row.key === "USA"
-                        ? getAssetClassColor("US_STOCK", isDark)
-                        : getAssetClassColor("BR_STOCK", isDark);
+                        ? getAssetClassColor("US_STOCK", theme)
+                        : getAssetClassColor("BR_STOCK", theme);
 
                   return (
                     <div key={row.key} className="space-y-1">

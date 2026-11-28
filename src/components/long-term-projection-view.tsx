@@ -214,9 +214,9 @@ export function LongTermProjectionView({
   evolutionData,
   benchmarks,
 }: LongTermProjectionViewProps) {
-  const { theme } = useTheme();
+  const { themeDefinition } = useTheme();
   const { isPrivate } = usePrivacy();
-  const isDark = theme === "dark";
+  const { chartPalette } = themeDefinition;
 
   const [simulatorOpen, setSimulatorOpen] = useState(false);
   const [includeReserve, setIncludeReserve] = useState(false);
@@ -351,11 +351,11 @@ export function LongTermProjectionView({
   const isRealPrimary = displayBasis === "REAL";
   const isRealReturnPositive = summary.realAnnualReturnPct > 0;
 
-  const chartGridColor = isDark ? "#2d2a25" : "#f1f5f9";
-  const chartTickColor = isDark ? "#a39c92" : "#64748b";
-  const realStrokeColor = isDark ? "#7eb88c" : "#10b981";
-  const nominalStrokeColor = isDark ? "#9a99cc" : "#6366f1";
-  const contributedStrokeColor = isDark ? "#8c8478" : "#94a3b8";
+  const chartGridColor = chartPalette.gridSoft;
+  const chartTickColor = chartPalette.axisTick;
+  const realStrokeColor = chartPalette.positive;
+  const nominalStrokeColor = chartPalette.nominal;
+  const contributedStrokeColor = chartPalette.cost;
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -368,7 +368,7 @@ export function LongTermProjectionView({
             aria-expanded={simulatorOpen}
             className="flex min-w-0 flex-1 items-center gap-2 text-left"
           >
-            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-brand-600 dark:text-brand-400" />
             <span className="truncate font-mono text-xs font-semibold text-slate-700 tabular-nums dark:text-slate-200">
               {horizonYears}A · {maskBRL(parsedMonthlyContribution, isPrivate)}
               /mês · {formatPct(parsedAnnualReturn, 1)} a.a.
@@ -393,7 +393,7 @@ export function LongTermProjectionView({
               className={cn(
                 "inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
                 simulatorOpen || isCustomized
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  ? "border-brand-200 bg-brand-50 text-brand-700 dark:border-brand-900/60 dark:bg-brand-950/60 dark:text-brand-300"
                   : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
               )}
             >
@@ -422,7 +422,7 @@ export function LongTermProjectionView({
                     inputMode="decimal"
                     value={initialValueInput}
                     onChange={(e) => setInitialValueOverride(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-emerald-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
                   />
                 </label>
                 <button
@@ -431,7 +431,7 @@ export function LongTermProjectionView({
                   className={cn(
                     "mt-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition",
                     includeReserve
-                      ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+                      ? "bg-brand-100 text-brand-800 dark:bg-brand-950/70 dark:text-brand-300"
                       : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"
                   )}
                 >
@@ -453,7 +453,7 @@ export function LongTermProjectionView({
                     onChange={(e) =>
                       setMonthlyContributionOverride(e.target.value)
                     }
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-emerald-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
                   />
                 </label>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1">
@@ -469,7 +469,7 @@ export function LongTermProjectionView({
                         className={cn(
                           "rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition",
                           isActive
-                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+                            ? "bg-brand-100 text-brand-800 dark:bg-brand-950/70 dark:text-brand-300"
                             : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"
                         )}
                       >
@@ -491,7 +491,7 @@ export function LongTermProjectionView({
                     inputMode="decimal"
                     value={annualReturnInput}
                     onChange={(e) => setAnnualReturnOverride(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-emerald-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
                   />
                 </label>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1">
@@ -513,7 +513,7 @@ export function LongTermProjectionView({
                             parsedAnnualReturn -
                               baseline.historicalAnnualReturnPct
                           ) < 0.05
-                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+                            ? "bg-brand-100 text-brand-800 dark:bg-brand-950/70 dark:text-brand-300"
                             : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"
                         )}
                       >
@@ -530,7 +530,7 @@ export function LongTermProjectionView({
                     className={cn(
                       "rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition",
                       Math.abs(parsedAnnualReturn - benchmarks.cdi) < 0.05
-                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+                        ? "bg-brand-100 text-brand-800 dark:bg-brand-950/70 dark:text-brand-300"
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"
                     )}
                   >
@@ -546,7 +546,7 @@ export function LongTermProjectionView({
                       className={cn(
                         "rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition",
                         Math.abs(parsedAnnualReturn - rate) < 0.05
-                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+                          ? "bg-brand-100 text-brand-800 dark:bg-brand-950/70 dark:text-brand-300"
                           : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"
                       )}
                     >
@@ -567,7 +567,7 @@ export function LongTermProjectionView({
                     inputMode="decimal"
                     value={annualInflationInput}
                     onChange={(e) => setAnnualInflationOverride(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-emerald-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
                   />
                 </label>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1">
@@ -577,7 +577,7 @@ export function LongTermProjectionView({
                     className={cn(
                       "rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition",
                       annualInflationOverride === null
-                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+                        ? "bg-brand-100 text-brand-800 dark:bg-brand-950/70 dark:text-brand-300"
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"
                     )}
                   >
@@ -594,7 +594,7 @@ export function LongTermProjectionView({
                         "rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition",
                         annualInflationOverride !== null &&
                           Math.abs(parsedAnnualInflation - rate) < 0.05
-                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+                          ? "bg-brand-100 text-brand-800 dark:bg-brand-950/70 dark:text-brand-300"
                           : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"
                       )}
                     >
@@ -621,7 +621,7 @@ export function LongTermProjectionView({
                         className={cn(
                           "rounded-md px-2 py-0.5 text-[11px] font-semibold transition",
                           horizonYears === yr
-                            ? "bg-emerald-600 text-white"
+                            ? "bg-brand-600 text-white"
                             : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
                         )}
                       >
@@ -638,7 +638,7 @@ export function LongTermProjectionView({
                   value={horizonYears}
                   onChange={(e) => setHorizonYears(Number(e.target.value))}
                   aria-label="Prazo em anos"
-                  className="mt-2 h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-emerald-600 dark:bg-slate-700"
+                  className="mt-2 h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-brand-600 dark:bg-slate-700"
                 />
               </div>
 
@@ -650,7 +650,7 @@ export function LongTermProjectionView({
                     onChange={(e) =>
                       setAdjustContributionForInflation(e.target.checked)
                     }
-                    className="h-4 w-4 rounded border-slate-300 accent-emerald-600"
+                    className="h-4 w-4 rounded border-slate-300 accent-brand-600"
                   />
                   Corrigir aporte pela inflação
                 </label>

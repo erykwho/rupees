@@ -623,7 +623,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
             type="button"
             onClick={() => openMovementModal()}
             disabled={summary.goals.length === 0}
-            className="inline-flex h-8 items-center gap-1 rounded-xl bg-emerald-600 px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-50"
+            className="inline-flex h-8 items-center gap-1 rounded-xl bg-brand-600 px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700 disabled:opacity-50"
           >
             <ArrowLeftRight className="h-3.5 w-3.5" />
             <span>Movimentar</span>
@@ -727,7 +727,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
               <button
                 type="button"
                 onClick={openCreateGoalModal}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-brand-700"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Criar primeira caixinha
@@ -943,7 +943,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
               aria-label="Filtrar por caixinha"
               value={filterGoalId}
               onChange={(e) => setFilterGoalId(e.target.value)}
-              className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <option value="ALL">Todas caixinhas</option>
               {summary.goals.map((g) => (
@@ -957,7 +957,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
               aria-label="Filtrar por produto"
               value={filterVehicleId}
               onChange={(e) => setFilterVehicleId(e.target.value)}
-              className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <option value="ALL">Todos produtos</option>
               {summary.vehicles.map((v) => (
@@ -1250,7 +1250,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   value={goalName}
                   onChange={(e) => setGoalName(e.target.value)}
                   placeholder="Ex.: Reserva de Emergência, Viagem, Reforma"
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
 
@@ -1265,7 +1265,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                     value={goalTargetAmount}
                     onChange={(e) => setGoalTargetAmount(e.target.value)}
                     placeholder="Sem meta"
-                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
                 <div className="min-w-0">
@@ -1276,7 +1276,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                     type="date"
                     value={goalTargetDate}
                     onChange={(e) => setGoalTargetDate(e.target.value)}
-                    className="h-10 w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -1328,7 +1328,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   <button
                     type="submit"
                     disabled={savingGoal}
-                    className="h-9 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                    className="h-9 rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
                   >
                     {savingGoal ? "Salvando..." : "Salvar"}
                   </button>
@@ -1392,7 +1392,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   required
                   value={movGoalId}
                   onChange={(e) => setMovGoalId(e.target.value)}
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="">Selecione...</option>
                   {summary.goals.map((g) => (
@@ -1414,7 +1414,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   <button
                     type="button"
                     onClick={() => setQuickVehicleOpen((v) => !v)}
-                    className="text-[11px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                    className="text-[11px] font-semibold text-brand-700 hover:underline dark:text-brand-400"
                   >
                     + Novo produto
                   </button>
@@ -1427,13 +1427,13 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                       value={quickVehicleName}
                       onChange={(e) => setQuickVehicleName(e.target.value)}
                       placeholder="Ex.: Tesouro Selic 2031"
-                      className="h-9 min-w-0 flex-1 rounded-xl border border-emerald-300 bg-white px-3 text-xs text-slate-900 outline-none dark:border-emerald-800 dark:bg-slate-800 dark:text-slate-100"
+                      className="h-9 min-w-0 flex-1 rounded-xl border border-brand-300 bg-white px-3 text-xs text-slate-900 outline-none dark:border-brand-800 dark:bg-slate-800 dark:text-slate-100"
                     />
                     <button
                       type="button"
                       onClick={handleQuickCreateVehicle}
                       disabled={savingQuickVehicle}
-                      className="inline-flex h-9 items-center gap-1 rounded-xl bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                      className="inline-flex h-9 items-center gap-1 rounded-xl bg-brand-600 px-3 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
                     >
                       <Check className="h-3.5 w-3.5" />
                       Criar
@@ -1445,7 +1445,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   required
                   value={movVehicleId}
                   onChange={(e) => setMovVehicleId(e.target.value)}
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="">Selecione...</option>
                   {summary.vehicles.map((v) => (
@@ -1467,7 +1467,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                       required
                       value={movDestGoalId}
                       onChange={(e) => setMovDestGoalId(e.target.value)}
-                      className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     >
                       <option value="">Selecione...</option>
                       {summary.goals.map((g) => (
@@ -1486,7 +1486,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                       required
                       value={movDestVehicleId}
                       onChange={(e) => setMovDestVehicleId(e.target.value)}
-                      className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     >
                       <option value="">Selecione...</option>
                       {summary.vehicles.map((v) => (
@@ -1515,7 +1515,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                     placeholder={
                       movementMode === "YIELD_ADJUSTMENT" ? "Ex.: 45,20 ou -10" : "500,00"
                     }
-                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
                 <div className="min-w-0">
@@ -1527,7 +1527,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                     required
                     value={movDate}
                     onChange={(e) => setMovDate(e.target.value)}
-                    className="h-10 w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -1541,7 +1541,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   value={movNotes}
                   onChange={(e) => setMovNotes(e.target.value)}
                   placeholder="Ex.: Aporte do mês, troca de título..."
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
 
@@ -1556,7 +1556,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                 <button
                   type="submit"
                   disabled={savingMovement}
-                  className="h-9 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                  className="h-9 rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
                 >
                   {savingMovement ? "Salvando..." : "Confirmar"}
                 </button>
@@ -1595,7 +1595,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   value={vehicleName}
                   onChange={(e) => setVehicleName(e.target.value)}
                   placeholder="Ex.: Tesouro Selic 2031, CDB Inter"
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
 
@@ -1608,7 +1608,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   value={vehicleInstitution}
                   onChange={(e) => setVehicleInstitution(e.target.value)}
                   placeholder="Ex.: Inter, Itaú, XP, Tesouro Direto"
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
 
@@ -1635,7 +1635,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                 <button
                   type="submit"
                   disabled={savingVehicle}
-                  className="h-9 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                  className="h-9 rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
                 >
                   {savingVehicle ? "Salvando..." : "Salvar"}
                 </button>

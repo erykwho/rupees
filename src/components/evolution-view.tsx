@@ -62,6 +62,7 @@ import {
   useChartZoom,
 } from "@/components/zoomable-chart";
 import { MASKED_COMPACT, maskBRL, maskSignedBRL } from "@/lib/privacy";
+import type { ThemeId } from "@/lib/themes";
 import { cn } from "@/lib/utils";
 
 const TabLoadingFallback = () => (
@@ -138,7 +139,7 @@ interface EvolutionTooltipProps {
   activeClasses?: AssetClassKey[];
   chartMode?: EvolutionChartMode;
   isPrivate?: boolean;
-  isDark?: boolean;
+  theme?: ThemeId;
 }
 
 function EvolutionTooltip({
@@ -148,7 +149,7 @@ function EvolutionTooltip({
   activeClasses = [],
   chartMode = "PATRIMONIO",
   isPrivate = false,
-  isDark = false,
+  theme = "light",
 }: EvolutionTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
   const pt = payload[0]?.payload;
@@ -185,7 +186,7 @@ function EvolutionTooltip({
                   <span className="flex items-center gap-1 text-slate-600 dark:text-slate-400">
                     <span
                       className="h-1.5 w-1.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: getAssetClassColor(cls, isDark) }}
+                      style={{ backgroundColor: getAssetClassColor(cls, theme) }}
                     />
                     <span className="truncate">{ASSET_CLASS_LABELS[cls]}</span>
                   </span>
@@ -255,7 +256,7 @@ interface EvolutionMobileReadoutProps {
   activeClasses: AssetClassKey[];
   chartMode: EvolutionChartMode;
   isPrivate: boolean;
-  isDark: boolean;
+  theme: ThemeId;
 }
 
 function EvolutionMobileReadout({
@@ -265,7 +266,7 @@ function EvolutionMobileReadout({
   activeClasses,
   chartMode,
   isPrivate,
-  isDark,
+  theme,
 }: EvolutionMobileReadoutProps) {
   if (!point) return null;
   const isPositive = point.profitLossBRL >= 0;
@@ -276,7 +277,7 @@ function EvolutionMobileReadout({
         className={cn(
           "rounded-lg border px-2.5 py-1.5 text-[11px] tabular-nums transition-colors",
           isPointActive
-            ? "border-emerald-200 bg-emerald-50/50 dark:border-emerald-800/70 dark:bg-emerald-950/25"
+            ? "border-brand-200 bg-brand-50/50 dark:border-brand-800/70 dark:bg-brand-950/25"
             : "border-slate-200/80 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-800/40"
         )}
       >
@@ -299,7 +300,7 @@ function EvolutionMobileReadout({
               >
                 <span
                   className="h-1.5 w-1.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: getAssetClassColor(cls, isDark) }}
+                  style={{ backgroundColor: getAssetClassColor(cls, theme) }}
                 />
                 <span
                   className={cn(
@@ -383,7 +384,7 @@ interface ContributionTooltipProps {
   payload?: Array<{ payload?: AggregatedContributionPoint }>;
   activeClasses: AssetClassKey[];
   isPrivate?: boolean;
-  isDark?: boolean;
+  theme?: ThemeId;
 }
 
 function ContributionTooltip({
@@ -391,7 +392,7 @@ function ContributionTooltip({
   payload,
   activeClasses,
   isPrivate = false,
-  isDark = false,
+  theme = "light",
 }: ContributionTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
   const row = payload[0]?.payload;
@@ -432,7 +433,7 @@ function ContributionTooltip({
                 <span className="flex items-center gap-1 text-slate-600 dark:text-slate-400">
                   <span
                     className="h-1.5 w-1.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: getAssetClassColor(cls, isDark) }}
+                    style={{ backgroundColor: getAssetClassColor(cls, theme) }}
                   />
                   <span className="truncate">{ASSET_CLASS_LABELS[cls]}</span>
                 </span>
@@ -504,9 +505,9 @@ export function EvolutionView({
   initialFixedIncome,
 }: EvolutionViewProps) {
   const router = useRouter();
-  const { theme } = useTheme();
+  const { theme, themeDefinition } = useTheme();
   const { isPrivate } = usePrivacy();
-  const isDark = theme === "dark";
+  const { chartPalette } = themeDefinition;
 
   const [activeTab, setActiveTab] = useState<
     "HISTORICO" | "PROJECAO" | "RENDA_FIXA"
@@ -642,16 +643,16 @@ export function EvolutionView({
   const isGainPositive = gainValue >= 0;
   const isTotalReturnPositive = kpis.totalProfitLossPct >= 0;
 
-  const gridStroke = isDark ? "#2d2a25" : "#e2e8f0";
-  const axisTickFill = isDark ? "#a39c92" : "#64748b";
-  const refLineStroke = isDark ? "#554f47" : "#94a3b8";
-  const emeraldChartColor = isDark ? "#7eb88c" : "#10b981";
-  const emeraldGradColor = isDark ? "#7eb88c" : "#059669";
-  const roseChartColor = isDark ? "#d4887c" : "#f43f5e";
-  const roseGradColor = isDark ? "#d4887c" : "#e11d48";
-  const blueChartColor = isDark ? "#7da9bf" : "#0ea5e9";
-  const blueGradColor = isDark ? "#7da9bf" : "#0284c7";
-  const costLineColor = isDark ? "#8c8478" : "#64748b";
+  const gridStroke = chartPalette.grid;
+  const axisTickFill = chartPalette.axisTick;
+  const refLineStroke = chartPalette.refLine;
+  const emeraldChartColor = chartPalette.positive;
+  const emeraldGradColor = chartPalette.positiveGrad;
+  const roseChartColor = chartPalette.negative;
+  const roseGradColor = chartPalette.negativeGrad;
+  const blueChartColor = chartPalette.secondary;
+  const blueGradColor = chartPalette.secondaryGrad;
+  const costLineColor = chartPalette.cost;
 
   return (
     <>
@@ -740,7 +741,7 @@ export function EvolutionView({
           </p>
           <Link
             href="/lancamentos?novo=1"
-            className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-emerald-700"
+            className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-brand-700"
           >
             <Plus className="h-4 w-4" />
             Registrar primeiro lançamento
@@ -774,7 +775,7 @@ export function EvolutionView({
                       style={{
                         backgroundColor: getAssetClassColor(
                           selectedClasses[0],
-                          isDark
+                          theme
                         ),
                       }}
                     />
@@ -785,7 +786,7 @@ export function EvolutionView({
                           key={cls}
                           className="h-2 w-2 rounded-full ring-1 ring-white dark:ring-slate-900"
                           style={{
-                            backgroundColor: getAssetClassColor(cls, isDark),
+                            backgroundColor: getAssetClassColor(cls, theme),
                           }}
                         />
                       ))}
@@ -796,7 +797,7 @@ export function EvolutionView({
                 <span className="flex shrink-0 items-center gap-1">
                   {includeReserve && (
                     <Shield
-                      className="h-3 w-3 text-emerald-600 dark:text-emerald-400"
+                      className="h-3 w-3 text-brand-600 dark:text-brand-400"
                       aria-label="Reserva incluída"
                     />
                   )}
@@ -808,13 +809,13 @@ export function EvolutionView({
               <div className="relative shrink-0">
                 <Calendar
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-emerald-600 dark:text-emerald-400"
+                  className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-brand-600 dark:text-brand-400"
                 />
                 <select
                   aria-label="Período"
                   value={range}
                   onChange={(e) => setRange(e.target.value as EvolutionRange)}
-                  className="h-8 appearance-none rounded-lg border border-slate-200 bg-white pl-7 pr-6 text-xs font-semibold text-slate-700 transition-colors focus:border-emerald-500 focus:outline-none dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200"
+                  className="h-8 appearance-none rounded-lg border border-slate-200 bg-white pl-7 pr-6 text-xs font-semibold text-slate-700 transition-colors focus:border-brand-500 focus:outline-none dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200"
                 >
                   {RANGE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -897,7 +898,7 @@ export function EvolutionView({
                       <span
                         className="h-2 w-2 rounded-full"
                         style={{
-                          backgroundColor: getAssetClassColor(cls, isDark),
+                          backgroundColor: getAssetClassColor(cls, theme),
                         }}
                       />
                       {ASSET_CLASS_LABELS[cls]}
@@ -943,7 +944,7 @@ export function EvolutionView({
                     className={cn(
                       "rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors",
                       range === opt.value
-                        ? "bg-emerald-600 text-white shadow-2xs"
+                        ? "bg-brand-600 text-white shadow-2xs"
                         : "text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                     )}
                   >
@@ -1086,7 +1087,7 @@ export function EvolutionView({
                   className={cn(
                     "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:hidden",
                     splitByClass && activeClasses.length > 1
-                      ? "border-emerald-600 bg-emerald-50 text-emerald-700 dark:border-emerald-500 dark:bg-emerald-950/60 dark:text-emerald-300"
+                      ? "border-brand-600 bg-brand-50 text-brand-700 dark:border-brand-500 dark:bg-brand-950/60 dark:text-brand-300"
                       : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
                   )}
                 >
@@ -1109,7 +1110,7 @@ export function EvolutionView({
                   className={cn(
                     "hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:inline-flex",
                     splitByClass && activeClasses.length > 1
-                      ? "border-emerald-600 bg-emerald-50 text-emerald-700 dark:border-emerald-500 dark:bg-emerald-950/60 dark:text-emerald-300"
+                      ? "border-brand-600 bg-brand-50 text-brand-700 dark:border-brand-500 dark:bg-brand-950/60 dark:text-brand-300"
                       : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
                   )}
                 >
@@ -1157,7 +1158,7 @@ export function EvolutionView({
                       activeClasses={activeClasses}
                       chartMode={chartMode}
                       isPrivate={isPrivate}
-                      isDark={isDark}
+                      theme={theme}
                     />
                   }
                   className="h-80"
@@ -1268,7 +1269,7 @@ export function EvolutionView({
                             activeClasses={activeClasses}
                             chartMode={chartMode}
                             isPrivate={isPrivate}
-                            isDark={isDark}
+                            theme={theme}
                           />
                         }
                       />
@@ -1283,7 +1284,7 @@ export function EvolutionView({
                             />
                           )}
                           {activeClasses.map((cls) => {
-                            const classColor = getAssetClassColor(cls, isDark);
+                            const classColor = getAssetClassColor(cls, theme);
                             return (
                               <Area
                                 key={cls}
@@ -1439,7 +1440,7 @@ export function EvolutionView({
                         <span
                           className="h-0.5 w-4 rounded-full"
                           style={{
-                            backgroundColor: getAssetClassColor(cls, isDark),
+                            backgroundColor: getAssetClassColor(cls, theme),
                           }}
                         />
                         {ASSET_CLASS_LABELS[cls]}
@@ -1533,7 +1534,7 @@ export function EvolutionView({
                           <ContributionTooltip
                             activeClasses={activeClasses}
                             isPrivate={isPrivate}
-                            isDark={isDark}
+                            theme={theme}
                           />
                         }
                       />
@@ -1543,7 +1544,7 @@ export function EvolutionView({
                           dataKey={cls}
                           name={ASSET_CLASS_LABELS[cls]}
                           stackId="aportes"
-                          fill={getAssetClassColor(cls, isDark)}
+                          fill={getAssetClassColor(cls, theme)}
                           maxBarSize={42}
                           isAnimationActive={
                             !contributionZoom.isInteracting &&
@@ -1565,7 +1566,7 @@ export function EvolutionView({
                       <span
                         className="h-2.5 w-2.5 rounded-xs"
                         style={{
-                          backgroundColor: getAssetClassColor(cls, isDark),
+                          backgroundColor: getAssetClassColor(cls, theme),
                         }}
                       />
                       {ASSET_CLASS_LABELS[cls]}
@@ -1656,7 +1657,7 @@ export function EvolutionView({
                       className={cn(
                         "flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition-colors",
                         active
-                          ? "border-emerald-600/70 bg-emerald-50/70 text-slate-900 dark:border-emerald-500/60 dark:bg-emerald-950/35 dark:text-slate-100"
+                          ? "border-brand-600/70 bg-brand-50/70 text-slate-900 dark:border-brand-500/60 dark:bg-brand-950/35 dark:text-slate-100"
                           : "border-slate-200/80 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
                       )}
                     >
@@ -1664,7 +1665,7 @@ export function EvolutionView({
                         <span
                           className="h-2.5 w-2.5 shrink-0 rounded-full"
                           style={{
-                            backgroundColor: getAssetClassColor(cls, isDark),
+                            backgroundColor: getAssetClassColor(cls, theme),
                           }}
                         />
                         {ASSET_CLASS_LABELS[cls]}
@@ -1673,7 +1674,7 @@ export function EvolutionView({
                         className={cn(
                           "flex h-5 w-5 items-center justify-center rounded-md border transition-colors",
                           active
-                            ? "border-emerald-600 bg-emerald-600 text-white"
+                            ? "border-brand-600 bg-brand-600 text-white"
                             : "border-slate-300 dark:border-slate-600"
                         )}
                       >
@@ -1698,7 +1699,7 @@ export function EvolutionView({
                       className={cn(
                         "h-4 w-4 shrink-0",
                         includeReserve
-                          ? "text-emerald-600 dark:text-emerald-400"
+                          ? "text-brand-600 dark:text-brand-400"
                           : "text-slate-400 dark:text-slate-500"
                       )}
                     />
@@ -1715,7 +1716,7 @@ export function EvolutionView({
                     className={cn(
                       "relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors",
                       includeReserve
-                        ? "bg-emerald-600"
+                        ? "bg-brand-600"
                         : "bg-slate-300 dark:bg-slate-600"
                     )}
                   >

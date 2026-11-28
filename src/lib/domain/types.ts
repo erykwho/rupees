@@ -1,3 +1,5 @@
+import { THEME_DEFINITIONS, type ThemeId } from "@/lib/themes";
+
 export type AssetClassKey =
   | "FIXED_INCOME"
   | "BR_STOCK"
@@ -106,11 +108,14 @@ export const ASSET_CLASS_COLORS_DARK: Record<AssetClassKey, string> = {
 
 export function getAssetClassColor(
   assetClass: AssetClassKey,
-  isDark: boolean
+  themeOrIsDark: ThemeId | boolean
 ): string {
-  return isDark
-    ? ASSET_CLASS_COLORS_DARK[assetClass]
-    : ASSET_CLASS_COLORS[assetClass];
+  if (typeof themeOrIsDark === "boolean") {
+    return themeOrIsDark
+      ? ASSET_CLASS_COLORS_DARK[assetClass]
+      : ASSET_CLASS_COLORS[assetClass];
+  }
+  return THEME_DEFINITIONS[themeOrIsDark].assetClassColors[assetClass];
 }
 
 export interface GoalInput {

@@ -152,7 +152,7 @@ export function MonthlySummaryWidget({
           <span>Nenhum controle mensal iniciado ainda.</span>
           <Link
             href="/mes"
-            className="shrink-0 font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+            className="shrink-0 font-semibold text-brand-700 hover:underline dark:text-brand-400"
           >
             Iniciar →
           </Link>
@@ -194,7 +194,7 @@ export function MonthlyPendingWidget({
           <span>Nenhum controle mensal iniciado ainda.</span>
           <Link
             href="/mes"
-            className="shrink-0 font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+            className="shrink-0 font-semibold text-brand-700 hover:underline dark:text-brand-400"
           >
             Iniciar →
           </Link>
@@ -300,7 +300,7 @@ export function MonthlyPendingWidget({
             <div className="border-t border-slate-100 pt-2 dark:border-slate-800">
               <Link
                 href="/mes"
-                className="text-[11px] font-semibold text-slate-500 transition-colors hover:text-emerald-700 dark:text-slate-400 dark:hover:text-emerald-400"
+                className="text-[11px] font-semibold text-slate-500 transition-colors hover:text-brand-700 dark:text-slate-400 dark:hover:text-brand-400"
               >
                 +{snapshot.hiddenCount}{" "}
                 {snapshot.hiddenCount === 1 ? "pendência" : "pendências"} em
