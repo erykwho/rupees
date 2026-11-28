@@ -1,22 +1,32 @@
 import { requireUser } from "@/lib/auth";
+import {
+  getRequiredPillars,
+  normalizeDashboardConfig,
+} from "@/lib/domain/dashboard-config";
+import { loadCachedUserMonthlyBudgetHomeSummary } from "@/lib/monthly-budget-loader";
 import { loadCachedUserPortfolio } from "@/lib/portfolio-loader";
 import { loadCachedUserSavingsSummary } from "@/lib/savings-loader";
-import { loadCachedUserMonthlyBudgetHomeSummary } from "@/lib/monthly-budget-loader";
 import { DashboardView } from "@/components/dashboard-view";
 
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
   const user = await requireUser();
-  const [{ summary }, savingsSummary, monthlySummary] = await Promise.all([
-    loadCachedUserPortfolio(user.id),
-    loadCachedUserSavingsSummary(user.id),
-    loadCachedUserMonthlyBudgetHomeSummary(user.id),
+  const config = normalizeDashboardConfig(user.dashboardConfigJson);
+  const required = getRequiredPillars(config);
+
+  const [portfolioResult, savingsSummary, monthlySummary] = await Promise.all([
+    required.longTerm ? loadCachedUserPortfolio(user.id) : Promise.resolve(null),
+    required.tomorrow ? loadCachedUserSavingsSummary(user.id) : Promise.resolve(null),
+    required.today
+      ? loadCachedUserMonthlyBudgetHomeSummary(user.id)
+      : Promise.resolve(null),
   ]);
 
   return (
     <DashboardView
-      initialSummary={summary}
+      config={config}
+      initialPortfolioSummary={portfolioResult?.summary ?? null}
       savingsSummary={savingsSummary}
       monthlySummary={monthlySummary}
     />
