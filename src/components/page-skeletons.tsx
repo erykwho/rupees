@@ -18,43 +18,40 @@ export function DashboardDefaultSkeleton() {
       aria-label="Carregando página..."
       className="space-y-4 sm:space-y-5"
     >
-      {/* Compact Header */}
+      {/* Compact Adaptive Header */}
       <div className="flex items-center justify-between gap-2">
         <SkeletonBlock className="h-7 w-36 rounded-xl" />
-        <SkeletonBlock className="h-8 w-8 rounded-xl" />
+        <div className="flex items-center gap-1.5">
+          <SkeletonBlock className="h-8 w-8 rounded-xl" />
+          <SkeletonBlock className="h-8 w-8 rounded-xl" />
+          <SkeletonBlock className="h-8 w-24 rounded-xl" />
+        </div>
       </div>
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+      {/* Modular 2-Column Widget Grid */}
+      <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2 lg:gap-4">
         {Array.from({ length: 4 }).map((_, i) => (
           <div
             key={i}
-            className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900"
+            className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900"
           >
-            <SkeletonBlock className="h-3 w-20" />
-            <SkeletonBlock className="mt-2.5 h-6 w-28" />
-            <SkeletonBlock className="mt-2 h-3 w-16" />
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <SkeletonBlock className="h-7 w-7 rounded-lg" />
+                <SkeletonBlock className="h-4 w-32" />
+              </div>
+              <SkeletonBlock className="h-3.5 w-16" />
+            </div>
+            <div className="mt-3.5 grid grid-cols-3 gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              {Array.from({ length: 3 }).map((__, j) => (
+                <div key={j} className="space-y-1.5">
+                  <SkeletonBlock className="h-3 w-16" />
+                  <SkeletonBlock className="h-5 w-20" />
+                </div>
+              ))}
+            </div>
           </div>
         ))}
-      </div>
-
-      {/* Primary Content Cards */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-          <SkeletonBlock className="h-4 w-40" />
-          <SkeletonBlock className="mt-4 h-52 w-full rounded-xl" />
-        </div>
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-          <SkeletonBlock className="h-4 w-44" />
-          <div className="mt-4 space-y-3">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="flex items-center justify-between gap-3">
-                <SkeletonBlock className="h-4 w-28" />
-                <SkeletonBlock className="h-4 w-20" />
-              </div>
-            ))}
-          </div>
-        </div>
       </div>
     </div>
   );
@@ -297,4 +294,47 @@ export function MonthlyBudgetPageSkeleton() {
     </div>
   );
 }
+
+export function SettingsPageSkeleton() {
+  return (
+    <div
+      aria-busy="true"
+      aria-label="Carregando configurações..."
+      className="mx-auto max-w-3xl space-y-4 sm:space-y-5"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="space-y-1.5">
+          <SkeletonBlock className="h-7 w-36 rounded-xl" />
+          <SkeletonBlock className="h-3.5 w-60" />
+        </div>
+        <SkeletonBlock className="h-8 w-24 rounded-xl" />
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 dark:border-slate-800">
+          <SkeletonBlock className="h-5 w-36" />
+          <SkeletonBlock className="h-6 w-20 rounded-lg" />
+        </div>
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          {Array.from({ length: 7 }).map((_, i) => (
+            <div
+              key={i}
+              className="flex items-center justify-between gap-3 px-4 py-3.5"
+            >
+              <div className="flex items-center gap-2.5">
+                <SkeletonBlock className="h-10 w-6 rounded-md" />
+                <div className="space-y-1.5">
+                  <SkeletonBlock className="h-4 w-40" />
+                  <SkeletonBlock className="h-3 w-52" />
+                </div>
+              </div>
+              <SkeletonBlock className="h-6 w-11 rounded-full" />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 

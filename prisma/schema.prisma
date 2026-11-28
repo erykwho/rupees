@@ -95,6 +95,7 @@ model User {
   appLockRequirePinOnly  Boolean                 @default(false)
   appLockFailedAttempts  Int                     @default(0)
   appLockLockedUntil     DateTime?
+  dashboardConfigJson    Json?
   createdAt              DateTime                @default(now())
   updatedAt              DateTime                @updatedAt
   goal                   AllocationGoal?

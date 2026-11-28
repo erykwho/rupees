@@ -41,6 +41,7 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
       "/objetivos",
       "/evolucao",
       "/eventos",
+      "/configuracoes",
       "/seguranca",
     ]) {
       await page.goto(route);
@@ -121,6 +122,7 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
       "/api/events",
       "/api/savings",
       "/api/monthly-budget",
+      "/api/preferences/dashboard",
       "/api/security/status",
     ]) {
       const res = await request.get(endpoint);

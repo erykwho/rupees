@@ -15,6 +15,7 @@ import {
   Menu,
   PieChart,
   PiggyBank,
+  Settings,
   Shield,
   Target,
   TrendingUp,
@@ -111,6 +112,12 @@ const NAV_GROUPS: NavGroup[] = [
     title: "Sistema",
     items: [
       { href: "/eventos", label: "Eventos", fullLabel: "Eventos", icon: History },
+      {
+        href: "/configuracoes",
+        label: "Configurações",
+        fullLabel: "Configurações",
+        icon: Settings,
+      },
       {
         href: "/seguranca",
         label: "Segurança",
