@@ -107,7 +107,7 @@ export function WidgetCard({
 
         <Link
           href={href}
-          className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300"
+          className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-brand-700 hover:text-brand-800 dark:text-brand-400 dark:hover:text-brand-300"
         >
           <span>{linkLabel}</span>
           <ArrowRight className="h-3.5 w-3.5" />

@@ -7,14 +7,152 @@
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
+/* Semantic primary UI accent scale (separated from emerald positive financial indicators) */
+@theme {
+  --color-brand-50: #ecfdf5;
+  --color-brand-100: #d1fae5;
+  --color-brand-200: #a7f3d0;
+  --color-brand-300: #6ee7b7;
+  --color-brand-400: #34d399;
+  --color-brand-500: #10b981;
+  --color-brand-600: #059669;
+  --color-brand-700: #047857;
+  --color-brand-800: #065f46;
+  --color-brand-900: #064e3b;
+  --color-brand-950: #022c22;
+}
+
 :root {
   --background: #f6f7f9;
   --foreground: #0f172a;
   color-scheme: light;
 }
 
+/* Papel & Areia: warm cream/sand light palette with botanical sage & terracotta */
+:root[data-theme="paper"] {
+  --background: #f2ece1;
+  --foreground: #231f1a;
+  --color-white: #fdfbf7;
+  color-scheme: light;
+
+  /* Warm sand & charcoal stone neutral scale */
+  --color-slate-50: #f7f2e8;
+  --color-slate-100: #efe8da;
+  --color-slate-200: #e3d9c8;
+  --color-slate-300: #cfc3af;
+  --color-slate-400: #8d8272;
+  --color-slate-500: #696054;
+  --color-slate-600: #524a40;
+  --color-slate-700: #3f3830;
+  --color-slate-800: #2e2922;
+  --color-slate-900: #231f1a;
+  --color-slate-950: #191612;
+
+  /* Botanical forest green for primary UI accent */
+  --color-brand-50: #edf4ef;
+  --color-brand-100: #d7e7dc;
+  --color-brand-200: #b2d1bc;
+  --color-brand-300: #82b494;
+  --color-brand-400: #53946e;
+  --color-brand-500: #397d5b;
+  --color-brand-600: #2b694e;
+  --color-brand-700: #22563f;
+  --color-brand-800: #1d4534;
+  --color-brand-900: #18382b;
+  --color-brand-950: #0e221a;
+
+  /* Botanical green for positive financial values */
+  --color-emerald-50: #edf4ef;
+  --color-emerald-100: #d7e7dc;
+  --color-emerald-200: #b2d1bc;
+  --color-emerald-300: #82b494;
+  --color-emerald-400: #53946e;
+  --color-emerald-500: #2f7a5a;
+  --color-emerald-600: #2b694e;
+  --color-emerald-700: #22563f;
+  --color-emerald-800: #1d4534;
+  --color-emerald-900: #18382b;
+  --color-emerald-950: #0e221a;
+
+  /* Warm terracotta red */
+  --color-rose-50: #fbf0ee;
+  --color-rose-100: #f6deda;
+  --color-rose-200: #ecc0b9;
+  --color-rose-300: #dd998f;
+  --color-rose-400: #cb6d61;
+  --color-rose-500: #c05144;
+  --color-rose-600: #b53d32;
+  --color-rose-700: #963027;
+  --color-rose-800: #7c2922;
+  --color-rose-900: #66241f;
+  --color-rose-950: #3a120f;
+
+  /* Warm ochre amber */
+  --color-amber-50: #fbf4e6;
+  --color-amber-100: #f4e4c5;
+  --color-amber-200: #e8c98e;
+  --color-amber-300: #daa955;
+  --color-amber-400: #cc8f30;
+  --color-amber-500: #b8781d;
+  --color-amber-600: #a56817;
+  --color-amber-700: #8c5514;
+  --color-amber-800: #734416;
+  --color-amber-900: #5e3815;
+  --color-amber-950: #361d09;
+
+  /* Muted slate-teal for Tomorrow / Caixinhas */
+  --color-teal-50: #ecf4f4;
+  --color-teal-100: #d3e7e7;
+  --color-teal-200: #aad0d1;
+  --color-teal-300: #78b2b4;
+  --color-teal-400: #4c9396;
+  --color-teal-500: #33797d;
+  --color-teal-600: #276a6e;
+  --color-teal-700: #1f575b;
+  --color-teal-800: #1c474b;
+  --color-teal-900: #193b3f;
+  --color-teal-950: #0d2326;
+
+  --color-sky-50: #edf4f7;
+  --color-sky-100: #d7e6ee;
+  --color-sky-200: #b3d0df;
+  --color-sky-300: #84b2ca;
+  --color-sky-400: #5592b1;
+  --color-sky-500: #357799;
+  --color-sky-600: #2a6382;
+  --color-sky-700: #23506a;
+  --color-sky-800: #204357;
+  --color-sky-900: #1e3848;
+  --color-sky-950: #12232e;
+
+  --color-indigo-50: #f1eff7;
+  --color-indigo-100: #e2ddf0;
+  --color-indigo-200: #c8bfe2;
+  --color-indigo-300: #a697ce;
+  --color-indigo-400: #8673b7;
+  --color-indigo-500: #6f5ca3;
+  --color-indigo-600: #5c4b8c;
+  --color-indigo-700: #4d3e74;
+  --color-indigo-800: #413561;
+  --color-indigo-900: #362d4f;
+  --color-indigo-950: #211b31;
+
+  --color-violet-50: #f3eff7;
+  --color-violet-100: #e6def0;
+  --color-violet-200: #d0c0e3;
+  --color-violet-300: #b299cf;
+  --color-violet-400: #9374b7;
+  --color-violet-500: #7b5ea7;
+  --color-violet-600: #674c8f;
+  --color-violet-700: #553e76;
+  --color-violet-800: #463461;
+  --color-violet-900: #3a2c4f;
+  --color-violet-950: #231932;
+}
+
 /* Café & Pedra: low-contrast warm stone dark palette with muted olive & terracotta */
-.dark {
+.dark,
+:root[data-theme="dark"] {
   --background: #181715;
   --foreground: #e6e2da;
   color-scheme: dark;
@@ -32,7 +170,19 @@
   --color-slate-100: #e6e2da;
   --color-slate-50: #f0ece5;
 
-  /* Muted earthy olive green */
+  /* Muted earthy olive green (primary UI accent + positive values) */
+  --color-brand-950: #212e24;
+  --color-brand-900: #283f2f;
+  --color-brand-800: #304e39;
+  --color-brand-700: #3e6b4c;
+  --color-brand-600: #4a7d5a;
+  --color-brand-500: #699f77;
+  --color-brand-400: #7eb88c;
+  --color-brand-300: #99c7a4;
+  --color-brand-200: #b8d8c0;
+  --color-brand-100: #d6e9db;
+  --color-brand-50: #edf5ef;
+
   --color-emerald-950: #212e24;
   --color-emerald-900: #283f2f;
   --color-emerald-800: #304e39;
@@ -70,6 +220,18 @@
   --color-amber-200: #ebd4ab;
   --color-amber-100: #f4e6cc;
 
+  --color-teal-950: #1c2c2b;
+  --color-teal-900: #243b39;
+  --color-teal-800: #2e4c49;
+  --color-teal-700: #3c6965;
+  --color-teal-600: #497c77;
+  --color-teal-500: #609993;
+  --color-teal-400: #78b3ad;
+  --color-teal-300: #95c7c2;
+  --color-teal-200: #b7dad6;
+  --color-teal-100: #d7ecea;
+  --color-teal-50: #eef7f6;
+
   --color-sky-950: #1e2a30;
   --color-sky-900: #253842;
   --color-sky-800: #304c5a;
@@ -96,6 +258,232 @@
   --color-violet-500: #9580b4;
   --color-violet-400: #ae9bc9;
   --color-violet-300: #c3b4d9;
+}
+
+/* Dracula: official Dracula dark scheme (#282a36 canvas, #bd93f9 UI accent, #50fa7b positive) */
+:root[data-theme="dracula"] {
+  --background: #282a36;
+  --foreground: #f8f8f2;
+  color-scheme: dark;
+
+  /* Dracula neutral scale (#282a36 -> #44475a -> #6272a4 -> #f8f8f2) */
+  --color-slate-950: #282a36;
+  --color-slate-900: #313442;
+  --color-slate-800: #3a3d4f;
+  --color-slate-700: #44475a;
+  --color-slate-600: #555973;
+  --color-slate-500: #6272a4;
+  --color-slate-400: #9aa4cf;
+  --color-slate-300: #c5cbe3;
+  --color-slate-200: #e2e5f0;
+  --color-slate-100: #f8f8f2;
+  --color-slate-50: #ffffff;
+
+  /* Dracula Purple (#bd93f9) primary UI accent with WCAG AA button fills */
+  --color-brand-950: #2e2544;
+  --color-brand-900: #3d305c;
+  --color-brand-800: #4e3b7a;
+  --color-brand-700: #6038b3;
+  --color-brand-600: #7349c7;
+  --color-brand-500: #a475f5;
+  --color-brand-400: #bd93f9;
+  --color-brand-300: #d1b3fb;
+  --color-brand-200: #e2cffd;
+  --color-brand-100: #f0e6fe;
+  --color-brand-50: #f8f3ff;
+
+  /* Dracula Green (#50fa7b) for positive financial indicators */
+  --color-emerald-950: #1d382b;
+  --color-emerald-900: #214a35;
+  --color-emerald-800: #245e3f;
+  --color-emerald-700: #237c47;
+  --color-emerald-600: #279b52;
+  --color-emerald-500: #3de06c;
+  --color-emerald-400: #50fa7b;
+  --color-emerald-300: #7dfc9d;
+  --color-emerald-200: #a9fdc0;
+  --color-emerald-100: #d4fee0;
+  --color-emerald-50: #edfff2;
+
+  /* Dracula Red (#ff5555) with WCAG AA lightened text tint (#ff7a85) */
+  --color-rose-950: #3d232b;
+  --color-rose-900: #572a36;
+  --color-rose-800: #733140;
+  --color-rose-700: #a63442;
+  --color-rose-600: #c93b47;
+  --color-rose-500: #ff5555;
+  --color-rose-400: #ff7a85;
+  --color-rose-300: #ff9aa3;
+  --color-rose-200: #ffc0c6;
+  --color-rose-100: #ffe0e3;
+  --color-rose-50: #fff2f3;
+
+  /* Dracula Orange (#ffb86c) / Yellow (#f1fa8c) for Today pillar & warnings */
+  --color-amber-950: #3c2f24;
+  --color-amber-900: #543e29;
+  --color-amber-800: #6f4f2f;
+  --color-amber-700: #996934;
+  --color-amber-600: #bd803b;
+  --color-amber-500: #e59c4f;
+  --color-amber-400: #ffb86c;
+  --color-amber-300: #ffca8f;
+  --color-amber-200: #ffdeb5;
+  --color-amber-100: #ffeed8;
+  --color-amber-50: #fff7ed;
+
+  /* Dracula Cyan (#8be9fd) for Tomorrow / Caixinhas pillar */
+  --color-teal-950: #1e353f;
+  --color-teal-900: #234756;
+  --color-teal-800: #285b70;
+  --color-teal-700: #27738d;
+  --color-teal-600: #288ba8;
+  --color-teal-500: #55cbe6;
+  --color-teal-400: #8be9fd;
+  --color-teal-300: #abefee;
+  --color-teal-200: #cbf5fe;
+  --color-teal-100: #e4fafe;
+  --color-teal-50: #f2fdff;
+
+  --color-sky-950: #1e353f;
+  --color-sky-900: #234756;
+  --color-sky-800: #285b70;
+  --color-sky-700: #2a7591;
+  --color-sky-600: #3391b3;
+  --color-sky-500: #5ecae8;
+  --color-sky-400: #8be9fd;
+  --color-sky-300: #adeffd;
+
+  --color-indigo-950: #2e2544;
+  --color-indigo-900: #3d305c;
+  --color-indigo-800: #4e3b7a;
+  --color-indigo-700: #664aa3;
+  --color-indigo-600: #8262cc;
+  --color-indigo-500: #a475f5;
+  --color-indigo-400: #bd93f9;
+  --color-indigo-300: #d1b3fb;
+
+  /* Dracula Pink (#ff79c6) / Violet */
+  --color-violet-950: #3c243a;
+  --color-violet-900: #542d50;
+  --color-violet-800: #6e3768;
+  --color-violet-700: #99468e;
+  --color-violet-600: #c456b2;
+  --color-violet-500: #e869c1;
+  --color-violet-400: #ff79c6;
+  --color-violet-300: #ff9ed6;
+}
+
+/* Nord: Arctic bluish-gray Polar Night (#2e3440) with Frost (#88c0d0) UI accent & Aurora accents */
+:root[data-theme="nord"] {
+  --background: #2e3440;
+  --foreground: #eceff4;
+  color-scheme: dark;
+
+  /* Nord Polar Night (nord0..nord3) -> Snow Storm (nord4..nord6) */
+  --color-slate-950: #2e3440;
+  --color-slate-900: #363d4c;
+  --color-slate-800: #3b4252;
+  --color-slate-700: #434c5e;
+  --color-slate-600: #4c566a;
+  --color-slate-500: #6e7b93;
+  --color-slate-400: #a5b2c7;
+  --color-slate-300: #c8d0de;
+  --color-slate-200: #d8dee9;
+  --color-slate-100: #eceff4;
+  --color-slate-50: #f5f7fa;
+
+  /* Nord Frost (#88c0d0 / #81a1c1 / deepened #436689) primary UI accent */
+  --color-brand-950: #253442;
+  --color-brand-900: #2d4256;
+  --color-brand-800: #36526d;
+  --color-brand-700: #375675;
+  --color-brand-600: #436689;
+  --color-brand-500: #6d93b5;
+  --color-brand-400: #88c0d0;
+  --color-brand-300: #a3d0dd;
+  --color-brand-200: #c1e0e9;
+  --color-brand-100: #dff0f5;
+  --color-brand-50: #f0f8fa;
+
+  /* Nord Aurora Green (#a3be8c) for positive financial values */
+  --color-emerald-950: #263327;
+  --color-emerald-900: #304531;
+  --color-emerald-800: #3d593e;
+  --color-emerald-700: #4c6f48;
+  --color-emerald-600: #5c8152;
+  --color-emerald-500: #82a372;
+  --color-emerald-400: #a3be8c;
+  --color-emerald-300: #b8cea5;
+  --color-emerald-200: #cfe0c1;
+  --color-emerald-100: #e5efe0;
+  --color-emerald-50: #f2f7ef;
+
+  /* Nord Aurora Red (#bf616a) with WCAG AA lightened text tint (#e7949c) */
+  --color-rose-950: #392529;
+  --color-rose-900: #4f2f35;
+  --color-rose-800: #683b43;
+  --color-rose-700: #8e4750;
+  --color-rose-600: #a8525c;
+  --color-rose-500: #bf616a;
+  --color-rose-400: #e7949c;
+  --color-rose-300: #efb0b6;
+  --color-rose-200: #f5cbd0;
+  --color-rose-100: #fae4e7;
+  --color-rose-50: #fdf3f4;
+
+  /* Nord Aurora Yellow (#ebcb8b) / Orange (#d08770) */
+  --color-amber-950: #393326;
+  --color-amber-900: #4f452e;
+  --color-amber-800: #665838;
+  --color-amber-700: #8d7541;
+  --color-amber-600: #ad8f4d;
+  --color-amber-500: #cfa962;
+  --color-amber-400: #ebcb8b;
+  --color-amber-300: #f0d7a5;
+  --color-amber-200: #f6e5c3;
+  --color-amber-100: #faf2e0;
+  --color-amber-50: #fdf9f0;
+
+  /* Nord Frost Teal (#8fbcbb) for Tomorrow / Caixinhas pillar */
+  --color-teal-950: #233538;
+  --color-teal-900: #2c464a;
+  --color-teal-800: #36595e;
+  --color-teal-700: #417175;
+  --color-teal-600: #4d8588;
+  --color-teal-500: #6fa3a3;
+  --color-teal-400: #8fbcbb;
+  --color-teal-300: #a8cccc;
+  --color-teal-200: #c4dede;
+  --color-teal-100: #e0efef;
+  --color-teal-50: #f0f8f8;
+
+  --color-sky-950: #253442;
+  --color-sky-900: #2d4256;
+  --color-sky-800: #36526d;
+  --color-sky-700: #46688a;
+  --color-sky-600: #5e81ac;
+  --color-sky-500: #81a1c1;
+  --color-sky-400: #88c0d0;
+  --color-sky-300: #a6d1de;
+
+  --color-indigo-950: #2c3144;
+  --color-indigo-900: #363e59;
+  --color-indigo-800: #434f73;
+  --color-indigo-700: #546491;
+  --color-indigo-600: #6679ab;
+  --color-indigo-500: #81a1c1;
+  --color-indigo-400: #9cb6d1;
+  --color-indigo-300: #b8cce0;
+
+  /* Nord Aurora Purple (#b48ead) */
+  --color-violet-950: #352b36;
+  --color-violet-900: #48384a;
+  --color-violet-800: #5e4760;
+  --color-violet-700: #7a5c7b;
+  --color-violet-600: #937092;
+  --color-violet-500: #a782a2;
+  --color-violet-400: #b48ead;
+  --color-violet-300: #c9aac4;
 }
 
 html,

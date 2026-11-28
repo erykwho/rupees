@@ -15,7 +15,7 @@ export default async function LoginPage(props: {
   }
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center bg-[#f6f7f9] px-4 py-12 dark:bg-slate-950">
+    <div className="relative flex min-h-screen flex-col items-center justify-center bg-[var(--background)] px-4 py-12 dark:bg-slate-950">
       <div className="absolute right-4 top-4">
         <ThemeToggle className="h-9 w-9 rounded-xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900" />
       </div>
@@ -69,7 +69,7 @@ export default async function LoginPage(props: {
         </form>
 
         <div className="mt-6 flex items-center justify-center gap-2 text-xs text-slate-400 dark:text-slate-500">
-          <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-500" />
+          <ShieldCheck className="h-4 w-4 text-brand-600 dark:text-brand-400" />
           <span>Acesso restrito a contas autorizadas</span>
         </div>
       </div>

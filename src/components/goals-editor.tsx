@@ -77,7 +77,6 @@ const PAIRS: PairConfig[] = [
 export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
   const router = useRouter();
   const { theme } = useTheme();
-  const isDark = theme === "dark";
   const [activeTab, setActiveTab] = useState<"CLASSES" | "SETORES">("CLASSES");
   const [goal, setGoal] = useState<GoalInput>(initialGoal);
   const [saving, setSaving] = useState(false);
@@ -169,7 +168,7 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
             type="button"
             onClick={handleSave}
             disabled={saving}
-            className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-60"
+            className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700 disabled:opacity-60"
           >
             <Save className="h-3.5 w-3.5" />
             {saving ? "Salvando..." : "Salvar"}
@@ -274,7 +273,7 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
                               Number(e.target.value)
                             )
                           }
-                          className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-sm font-bold text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                          className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                         />
                         <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
                           %
@@ -306,7 +305,7 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
                               100 - Number(e.target.value)
                             )
                           }
-                          className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right font-mono text-sm font-bold text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                          className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right font-mono text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                         />
                         <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
                           %
@@ -329,7 +328,7 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
                         Number(e.target.value)
                       )
                     }
-                    className="mt-3 h-2 w-full cursor-pointer accent-emerald-600"
+                    className="mt-3 h-2 w-full cursor-pointer accent-brand-600"
                   />
                 </section>
               );
@@ -355,7 +354,7 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
                       <span className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-200">
                         <span
                           className="h-2.5 w-2.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: getAssetClassColor(cls, isDark) }}
+                          style={{ backgroundColor: getAssetClassColor(cls, theme) }}
                         />
                         {ASSET_CLASS_LABELS[cls]}
                       </span>
@@ -390,7 +389,7 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
                         className="h-full rounded-full transition-all"
                         style={{
                           width: `${Math.min(100, Math.max(0, actual))}%`,
-                          backgroundColor: getAssetClassColor(cls, isDark),
+                          backgroundColor: getAssetClassColor(cls, theme),
                         }}
                       />
                       {target > 0 && target <= 100 && maxScale > 0 && (

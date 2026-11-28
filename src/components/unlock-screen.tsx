@@ -222,7 +222,7 @@ export function UnlockScreen({
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center bg-[#f6f7f9] px-4 py-10 dark:bg-slate-950">
+    <div className="relative flex min-h-screen flex-col items-center justify-center bg-[var(--background)] px-4 py-10 dark:bg-slate-950">
       <div className="absolute right-4 top-4">
         <ThemeToggle className="h-9 w-9 rounded-xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900" />
       </div>
@@ -233,7 +233,7 @@ export function UnlockScreen({
             <RupeesLogo className="h-9 w-9" />
           </div>
           <div className="flex items-center gap-1.5 text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            <Lock className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            <Lock className="h-4 w-4 text-brand-600 dark:text-brand-400" />
             <span>Rupees bloqueado</span>
           </div>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -263,7 +263,7 @@ export function UnlockScreen({
               type="button"
               disabled={busy}
               onClick={() => void handleBiometricUnlock()}
-              className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-emerald-600 px-4 py-3.5 text-sm font-semibold text-white shadow-xs transition-all hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-60"
+              className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-brand-600 px-4 py-3.5 text-sm font-semibold text-white shadow-xs transition-all hover:bg-brand-700 active:scale-[0.99] disabled:opacity-60"
             >
               {busy ? (
                 <>
@@ -309,7 +309,7 @@ export function UnlockScreen({
                     className={cn(
                       "h-3.5 w-3.5 rounded-full border transition-all",
                       filled
-                        ? "scale-110 border-emerald-600 bg-emerald-600 dark:border-emerald-400 dark:bg-emerald-400"
+                        ? "scale-110 border-brand-600 bg-brand-600 dark:border-brand-400 dark:bg-brand-400"
                         : "border-slate-300 bg-transparent dark:border-slate-600"
                     )}
                   />
@@ -343,7 +343,7 @@ export function UnlockScreen({
                     }}
                     title="Usar biometria"
                     aria-label="Usar biometria"
-                    className="flex h-14 w-full items-center justify-center rounded-2xl border border-emerald-200/80 bg-emerald-50/80 text-emerald-700 transition-all hover:bg-emerald-100 active:scale-95 disabled:opacity-40 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-300"
+                    className="flex h-14 w-full items-center justify-center rounded-2xl border border-brand-200/80 bg-brand-50/80 text-brand-700 transition-all hover:bg-brand-100 active:scale-95 disabled:opacity-40 dark:border-brand-900/60 dark:bg-brand-950/50 dark:text-brand-300"
                   >
                     <Fingerprint className="h-5 w-5" />
                   </button>

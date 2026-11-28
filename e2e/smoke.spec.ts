@@ -55,7 +55,7 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
     expect(errors).toEqual([]);
   });
 
-  test("/login renders AccessDenied feedback and theme toggle persists across reload", async ({
+  test("/login renders AccessDenied feedback and 5-theme popover persists across reload", async ({
     page,
   }) => {
     const errors = trackRuntimeErrors(page);
@@ -67,43 +67,112 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
       )
     ).toBeVisible();
 
-    const initialIsDark = await page
-      .locator("html")
-      .evaluate((el) => el.classList.contains("dark"));
+    const trigger = page.getByRole("button", { name: "Selecionar tema" });
 
-    await page
-      .getByRole("button", {
-        name: initialIsDark
-          ? "Mudar para tema claro"
-          : "Mudar para tema escuro",
-      })
-      .click();
+    // Select Dracula theme via popover and verify persistence across reload
+    await trigger.click();
+    await page.getByRole("menuitemradio", { name: "Dracula" }).click();
 
     await expect
       .poll(() =>
-        page.locator("html").evaluate((el) => el.classList.contains("dark"))
+        page.locator("html").evaluate((el) => ({
+          theme: el.dataset.theme ?? null,
+          isDark: el.classList.contains("dark"),
+        }))
       )
-      .toBe(!initialIsDark);
+      .toEqual({ theme: "dracula", isDark: true });
 
     await page.reload();
-    const afterReloadIsDark = await page
-      .locator("html")
-      .evaluate((el) => el.classList.contains("dark"));
-    expect(afterReloadIsDark).toBe(!initialIsDark);
 
-    if (afterReloadIsDark) {
-      const darkStyleCheck = await page.evaluate(() => ({
-        bg: getComputedStyle(document.body).backgroundColor,
-        fontFamily: getComputedStyle(document.body).fontFamily,
-        themeColor:
-          document
-            .querySelector('meta[name="theme-color"]')
-            ?.getAttribute("content") ?? null,
-      }));
-      expect(darkStyleCheck.bg).toBe("rgb(24, 23, 21)");
-      expect(darkStyleCheck.themeColor).toBe("#181715");
-      expect(darkStyleCheck.fontFamily.toLowerCase()).toContain("geist");
-    }
+    const draculaCheck = await page.evaluate(() => ({
+      theme: document.documentElement.dataset.theme ?? null,
+      isDark: document.documentElement.classList.contains("dark"),
+      bg: getComputedStyle(document.body).backgroundColor,
+      brandAccent: getComputedStyle(document.documentElement)
+        .getPropertyValue("--color-brand-400")
+        .trim()
+        .toLowerCase(),
+      fontFamily: getComputedStyle(document.body).fontFamily,
+      themeColor:
+        document
+          .querySelector('meta[name="theme-color"]')
+          ?.getAttribute("content") ?? null,
+    }));
+    expect(draculaCheck.theme).toBe("dracula");
+    expect(draculaCheck.isDark).toBe(true);
+    expect(draculaCheck.bg).toBe("rgb(40, 42, 54)");
+    expect(draculaCheck.brandAccent).toBe("#bd93f9");
+    expect(draculaCheck.themeColor).toBe("#282a36");
+    expect(draculaCheck.fontFamily.toLowerCase()).toContain("geist");
+
+    // Switch to Papel & Areia (warm light theme) and verify light mode contract
+    await trigger.click();
+    await page.getByRole("menuitemradio", { name: "Papel & Areia" }).click();
+
+    await expect
+      .poll(() =>
+        page.evaluate(() => ({
+          theme: document.documentElement.dataset.theme ?? null,
+          isDark: document.documentElement.classList.contains("dark"),
+          bg: getComputedStyle(document.body).backgroundColor,
+          themeColor:
+            document
+              .querySelector('meta[name="theme-color"]')
+              ?.getAttribute("content") ?? null,
+        }))
+      )
+      .toEqual({
+        theme: "paper",
+        isDark: false,
+        bg: "rgb(242, 236, 225)",
+        themeColor: "#f2ece1",
+      });
+
+    // Switch to Nord (Arctic dark theme) and verify computed styles & theme-color
+    await trigger.click();
+    await page.getByRole("menuitemradio", { name: "Nord" }).click();
+
+    await expect
+      .poll(() =>
+        page.evaluate(() => ({
+          theme: document.documentElement.dataset.theme ?? null,
+          isDark: document.documentElement.classList.contains("dark"),
+          bg: getComputedStyle(document.body).backgroundColor,
+          themeColor:
+            document
+              .querySelector('meta[name="theme-color"]')
+              ?.getAttribute("content") ?? null,
+        }))
+      )
+      .toEqual({
+        theme: "nord",
+        isDark: true,
+        bg: "rgb(46, 52, 64)",
+        themeColor: "#2e3440",
+      });
+
+    // Switch to Café & Pedra (legacy "dark" ID) and verify backward-compatible palette
+    await trigger.click();
+    await page.getByRole("menuitemradio", { name: "Café & Pedra" }).click();
+
+    await expect
+      .poll(() =>
+        page.evaluate(() => ({
+          theme: document.documentElement.dataset.theme ?? null,
+          isDark: document.documentElement.classList.contains("dark"),
+          bg: getComputedStyle(document.body).backgroundColor,
+          themeColor:
+            document
+              .querySelector('meta[name="theme-color"]')
+              ?.getAttribute("content") ?? null,
+        }))
+      )
+      .toEqual({
+        theme: "dark",
+        isDark: true,
+        bg: "rgb(24, 23, 21)",
+        themeColor: "#181715",
+      });
 
     expect(errors).toEqual([]);
   });

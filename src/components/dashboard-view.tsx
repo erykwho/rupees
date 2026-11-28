@@ -55,7 +55,6 @@ export function DashboardView({
   const router = useRouter();
   const { theme } = useTheme();
   const { isPrivate } = usePrivacy();
-  const isDark = theme === "dark";
 
   const [overridePortfolio, setOverridePortfolio] = useState<{
     base: PortfolioSummary | null;
@@ -177,7 +176,7 @@ export function DashboardView({
             summary={portfolioSummary}
             options={widget.options}
             isPrivate={isPrivate}
-            isDark={isDark}
+            theme={theme}
             spanFull={spanFull}
           />
         );
@@ -188,7 +187,7 @@ export function DashboardView({
             key={widget.id}
             summary={portfolioSummary}
             options={widget.options}
-            isDark={isDark}
+            theme={theme}
             spanFull={spanFull}
           />
         );
@@ -243,7 +242,7 @@ export function DashboardView({
           {config.showQuickTransactionButton && (
             <Link
               href="/lancamentos?novo=1"
-              className="inline-flex h-8 items-center gap-1 rounded-xl bg-emerald-600 px-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 sm:px-3"
+              className="inline-flex h-8 items-center gap-1 rounded-xl bg-brand-600 px-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700 sm:px-3"
             >
               <Plus className="h-3.5 w-3.5" />
               <span className="whitespace-nowrap">Lançamento</span>
@@ -277,7 +276,7 @@ export function DashboardView({
       {/* Configurable Modular Feed — 1 col mobile, 2 cols desktop, last odd card spans full width */}
       {activeWidgets.length === 0 ? (
         <section className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center shadow-2xs dark:border-slate-700 dark:bg-slate-900">
-          <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+          <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 dark:bg-brand-950/60 dark:text-brand-400">
             <LayoutGrid className="h-5 w-5" />
           </span>
           <h2 className="mt-3 text-base font-bold text-slate-900 dark:text-slate-100">
@@ -289,7 +288,7 @@ export function DashboardView({
           </p>
           <Link
             href="/configuracoes"
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
             <span>Personalizar Visão Geral</span>

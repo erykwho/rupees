@@ -1,10 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { PrivacyProvider } from "@/components/privacy-provider";
-import {
-  THEME_STORAGE_KEY,
-  ThemeProvider,
-} from "@/components/theme-provider";
+import { ThemeProvider } from "@/components/theme-provider";
+import { buildThemeInitScript } from "@/lib/themes";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -51,7 +49,7 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var k=${JSON.stringify(THEME_STORAGE_KEY)};var s=localStorage.getItem(k);var d=s==="dark"||(s!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);var r=document.documentElement;if(d){r.classList.add("dark");r.style.colorScheme="dark";}else{r.classList.remove("dark");r.style.colorScheme="light";}var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute("content",d?"#181715":"#059669");}}catch(e){}})();`;
+const THEME_INIT_SCRIPT = buildThemeInitScript();
 
 export default function RootLayout({
   children,
@@ -67,7 +65,7 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="min-h-screen bg-[#f6f7f9] text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
+      <body className="min-h-screen bg-[var(--background)] text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
         <ThemeProvider>
           <PrivacyProvider>{children}</PrivacyProvider>
         </ThemeProvider>

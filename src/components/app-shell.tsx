@@ -185,7 +185,7 @@ function NavPendingDot() {
     <span
       aria-hidden="true"
       className={cn(
-        "ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500 transition-opacity duration-150",
+        "ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-brand-500 transition-opacity duration-150",
         pending ? "animate-pulse opacity-100 delay-100" : "opacity-0"
       )}
     />
@@ -198,7 +198,7 @@ function MobileNavPendingBar() {
     <span
       aria-hidden="true"
       className={cn(
-        "pointer-events-none absolute inset-x-3 top-0 h-0.5 rounded-full bg-emerald-500 transition-opacity duration-150",
+        "pointer-events-none absolute inset-x-3 top-0 h-0.5 rounded-full bg-brand-500 transition-opacity duration-150",
         pending ? "animate-pulse opacity-100 delay-100" : "opacity-0"
       )}
     />
@@ -375,7 +375,7 @@ export function AppShell({
                   "flex items-center rounded-xl py-2 text-sm font-medium transition-colors",
                   collapsed ? "justify-center px-2" : "gap-3 px-3.5",
                   active
-                    ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    ? "bg-brand-50 text-brand-800 dark:bg-brand-950/60 dark:text-brand-300"
                     : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
                 )}
               >
@@ -383,7 +383,7 @@ export function AppShell({
                   className={cn(
                     "h-[18px] w-[18px] shrink-0",
                     active
-                      ? "text-emerald-600 dark:text-emerald-400"
+                      ? "text-brand-600 dark:text-brand-400"
                       : "text-slate-400 dark:text-slate-500"
                   )}
                 />
@@ -412,7 +412,7 @@ export function AppShell({
   ) : (
     <div
       title={user.name ?? user.email ?? "Investidor"}
-      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-100 text-xs font-bold text-brand-700 dark:bg-brand-950 dark:text-brand-300"
     >
       {(user.name ?? user.email ?? "U").slice(0, 2).toUpperCase()}
     </div>
@@ -447,7 +447,7 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-screen bg-[#f6f7f9] text-slate-900 dark:bg-slate-950 dark:text-slate-100 lg:flex">
+    <div className="min-h-screen bg-[var(--background)] text-slate-900 dark:bg-slate-950 dark:text-slate-100 lg:flex">
       {/* Desktop Sidebar */}
       <aside
         className={cn(
@@ -517,7 +517,7 @@ export function AppShell({
           {desktopCollapsed ? (
             <div className="flex flex-col items-center gap-2">
               <PrivacyToggle />
-              <ThemeToggle />
+              <ThemeToggle placement="top-start" />
               {userAvatar}
               {signOutButton}
             </div>
@@ -654,7 +654,7 @@ export function AppShell({
                 className={cn(
                   "relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium transition-colors",
                   active
-                    ? "text-emerald-700 dark:text-emerald-400"
+                    ? "text-brand-700 dark:text-brand-400"
                     : "text-slate-500 dark:text-slate-400"
                 )}
               >
@@ -663,7 +663,7 @@ export function AppShell({
                   className={cn(
                     "h-5 w-5",
                     active
-                      ? "text-emerald-600 dark:text-emerald-400"
+                      ? "text-brand-600 dark:text-brand-400"
                       : "text-slate-400 dark:text-slate-500"
                   )}
                 />

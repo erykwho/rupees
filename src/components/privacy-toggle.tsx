@@ -25,7 +25,7 @@ export function PrivacyToggle({ className }: PrivacyToggleProps) {
       className={cn(
         "inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors",
         isPrivate
-          ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
+          ? "bg-brand-50 text-brand-700 hover:bg-brand-100 dark:bg-brand-950/60 dark:text-brand-300 dark:hover:bg-brand-900/60"
           : "text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100",
         className
       )}

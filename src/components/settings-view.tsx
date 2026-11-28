@@ -40,6 +40,7 @@ import {
 import { PillarBadge } from "@/components/dashboard-widgets/widget-card";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
+import { THEMES } from "@/lib/themes";
 import { cn } from "@/lib/utils";
 
 interface SettingsViewProps {
@@ -67,9 +68,9 @@ function ToggleSwitch({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 disabled:cursor-not-allowed disabled:opacity-50",
+        "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-50",
         checked
-          ? "bg-emerald-600 dark:bg-emerald-500"
+          ? "bg-brand-600 dark:bg-brand-500"
           : "bg-slate-200 dark:bg-slate-700"
       )}
     >
@@ -292,7 +293,7 @@ export function SettingsView({
                     className={cn(
                       "inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-50",
                       selected
-                        ? "border-emerald-500/60 bg-emerald-50 text-emerald-800 dark:border-emerald-600/60 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        ? "border-brand-500/60 bg-brand-50 text-brand-800 dark:border-brand-600/60 dark:bg-brand-950/60 dark:text-brand-300"
                         : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
                     )}
                   >
@@ -348,7 +349,7 @@ export function SettingsView({
                     className={cn(
                       "inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-50",
                       cat.checked
-                        ? "border-emerald-500/60 bg-emerald-50 text-emerald-800 dark:border-emerald-600/60 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        ? "border-brand-500/60 bg-brand-50 text-brand-800 dark:border-brand-600/60 dark:bg-brand-950/60 dark:text-brand-300"
                         : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
                     )}
                   >
@@ -541,7 +542,7 @@ export function SettingsView({
                     className={cn(
                       "inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-50",
                       selected
-                        ? "border-emerald-500/60 bg-emerald-50 text-emerald-800 dark:border-emerald-600/60 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        ? "border-brand-500/60 bg-brand-50 text-brand-800 dark:border-brand-600/60 dark:bg-brand-950/60 dark:text-brand-300"
                         : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
                     )}
                   >
@@ -670,7 +671,7 @@ export function SettingsView({
       <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 dark:border-slate-800">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-950/60 dark:text-brand-400">
               <SlidersHorizontal className="h-4 w-4" />
             </span>
             <div className="min-w-0">
@@ -849,7 +850,7 @@ export function SettingsView({
               type="button"
               disabled={!isDirty || saving}
               onClick={handleSave}
-              className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               <span className="whitespace-nowrap">Salvar alterações</span>
@@ -870,44 +871,123 @@ export function SettingsView({
         </div>
 
         <div className="divide-y divide-slate-100 dark:divide-slate-800">
-          {/* Theme Selector */}
-          <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+          {/* Visual 5-Theme Selector */}
+          <div className="space-y-3 px-4 py-3.5">
             <div className="min-w-0">
               <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Tema
               </p>
               <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                Escolha entre modo claro e Café &amp; Pedra escuro.
+                Escolha a paleta de cores para este dispositivo.
               </p>
             </div>
 
-            <div className="grid shrink-0 grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-950/60">
-              <button
-                type="button"
-                onClick={() => setTheme("light")}
-                className={cn(
-                  "inline-flex items-center justify-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition-colors",
-                  theme === "light"
-                    ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-800 dark:text-slate-100"
-                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-                )}
-              >
-                <Sun className="h-3.5 w-3.5" />
-                <span>Claro</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTheme("dark")}
-                className={cn(
-                  "inline-flex items-center justify-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition-colors",
-                  theme === "dark"
-                    ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-800 dark:text-slate-100"
-                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-                )}
-              >
-                <Moon className="h-3.5 w-3.5" />
-                <span>Escuro</span>
-              </button>
+            <div
+              role="radiogroup"
+              aria-label="Selecionar tema de aparência"
+              className="grid grid-cols-2 gap-2.5 sm:grid-cols-3"
+            >
+              {THEMES.map((item) => {
+                const isSelected = theme === item.id;
+                const ModeIcon = item.mode === "dark" ? Moon : Sun;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    onClick={() => setTheme(item.id)}
+                    className={cn(
+                      "group relative flex flex-col overflow-hidden rounded-xl border p-2 text-left transition-all",
+                      isSelected
+                        ? "border-brand-500 bg-brand-50/40 ring-2 ring-brand-500/25 dark:border-brand-400 dark:bg-brand-950/30 dark:ring-brand-400/25"
+                        : "border-slate-200 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900/60 dark:hover:border-slate-700"
+                    )}
+                  >
+                    {/* Miniature Schematic UI Preview */}
+                    <div
+                      aria-hidden="true"
+                      className="relative mb-2 h-14 w-full overflow-hidden rounded-lg border p-1.5"
+                      style={{
+                        backgroundColor: item.preview.background,
+                        borderColor: item.preview.border,
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span
+                          className="h-1.5 w-8 rounded-full"
+                          style={{ backgroundColor: item.preview.text, opacity: 0.7 }}
+                        />
+                        <span
+                          className="h-2.5 w-6 rounded-full"
+                          style={{ backgroundColor: item.preview.accentFill }}
+                        />
+                      </div>
+
+                      <div
+                        className="mt-1.5 rounded-md border p-1.5"
+                        style={{
+                          backgroundColor: item.preview.surface,
+                          borderColor: item.preview.border,
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span
+                            className="h-1.5 w-10 rounded-full"
+                            style={{ backgroundColor: item.preview.accent }}
+                          />
+                          <span className="flex items-center gap-1">
+                            <span
+                              className="h-1.5 w-3 rounded-full"
+                              style={{ backgroundColor: item.preview.positive }}
+                            />
+                            <span
+                              className="h-1.5 w-2 rounded-full"
+                              style={{ backgroundColor: item.preview.negative }}
+                            />
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center gap-1">
+                          <span
+                            className="h-1 w-7 rounded-full"
+                            style={{
+                              backgroundColor: item.preview.mutedText,
+                              opacity: 0.6,
+                            }}
+                          />
+                          <span
+                            className="h-1 w-4 rounded-full"
+                            style={{
+                              backgroundColor: item.preview.mutedText,
+                              opacity: 0.35,
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      {isSelected && (
+                        <span className="absolute right-1 bottom-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-brand-600 text-white shadow-xs">
+                          <Check className="h-2.5 w-2.5 stroke-[3]" />
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
+                        {item.name}
+                      </span>
+                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                        <ModeIcon className="h-2.5 w-2.5" />
+                        <span>{item.mode === "dark" ? "Escuro" : "Claro"}</span>
+                      </span>
+                    </div>
+
+                    <p className="mt-0.5 truncate text-[10px] text-slate-500 dark:text-slate-400">
+                      {item.description}
+                    </p>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -940,7 +1020,7 @@ export function SettingsView({
             className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
           >
             <div className="flex min-w-0 items-center gap-2.5">
-              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-950/60 dark:text-brand-400">
                 <Shield className="h-4 w-4" />
               </span>
               <div className="min-w-0">

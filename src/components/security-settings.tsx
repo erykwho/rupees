@@ -528,7 +528,7 @@ export function SecuritySettings({
                     value={newPin}
                     onChange={(e) => setNewPin(sanitizePinInput(e.target.value))}
                     placeholder="••••••"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 font-mono text-sm tracking-[0.35em] text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 font-mono text-sm tracking-[0.35em] text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
                   />
                 </div>
                 <div>
@@ -545,7 +545,7 @@ export function SecuritySettings({
                       setConfirmPin(sanitizePinInput(e.target.value))
                     }
                     placeholder="••••••"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 font-mono text-sm tracking-[0.35em] text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 font-mono text-sm tracking-[0.35em] text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -560,7 +560,7 @@ export function SecuritySettings({
                       className={cn(
                         "rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors",
                         timeoutMinutes === option
-                          ? "border-emerald-600 bg-emerald-50 text-emerald-700 dark:border-emerald-500 dark:bg-emerald-950/60 dark:text-emerald-300"
+                          ? "border-brand-600 bg-brand-50 text-brand-700 dark:border-brand-500 dark:bg-brand-950/60 dark:text-brand-300"
                           : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300"
                       )}
                     >
@@ -572,7 +572,7 @@ export function SecuritySettings({
                 <button
                   type="submit"
                   disabled={busyAction !== null}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700 disabled:opacity-60"
                 >
                   {busyAction === "enable" ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -651,7 +651,7 @@ export function SecuritySettings({
                     <button
                       type="submit"
                       disabled={busyAction !== null}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
                     >
                       {busyAction === "change" && (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -724,7 +724,7 @@ export function SecuritySettings({
                     className={cn(
                       "rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-60",
                       timeoutMinutes === option
-                        ? "border-emerald-600 bg-emerald-50 text-emerald-700 dark:border-emerald-500 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        ? "border-brand-600 bg-brand-50 text-brand-700 dark:border-brand-500 dark:bg-brand-950/60 dark:text-brand-300"
                         : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300"
                     )}
                   >
@@ -755,7 +755,7 @@ export function SecuritySettings({
                 className={cn(
                   "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-60",
                   requirePinOnly
-                    ? "bg-emerald-600"
+                    ? "bg-brand-600"
                     : "bg-slate-200 dark:bg-slate-700"
                 )}
               >
@@ -771,7 +771,7 @@ export function SecuritySettings({
             {/* Row 4: Biometrics / Passkeys */}
             <div className="space-y-3 p-4">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-950/60 dark:text-brand-400">
                   <Fingerprint className="h-4 w-4" />
                 </div>
                 <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -787,13 +787,13 @@ export function SecuritySettings({
                     value={deviceName}
                     onChange={(e) => setDeviceName(e.target.value)}
                     placeholder={`Nome (ex: ${suggestedDeviceName})`}
-                    className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
+                    className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
                   />
                   <button
                     type="button"
                     disabled={busyAction !== null}
                     onClick={() => void handleRegisterBiometrics()}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-60"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700 disabled:opacity-60"
                   >
                     {busyAction === "registerBiometrics" ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
