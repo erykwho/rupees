@@ -39,6 +39,7 @@ Mobile-first personal investment tracker (**PWA**) for Brazilian equities & FIIs
    - `localStorage` readers (theme and privacy mode) MUST gracefully handle missing, corrupted, or legacy shapes with safe defaults — never throw on parse or when `window` is undefined.
 7. **React 19 & Next.js 16 Guardrails:**
    - Use `src/proxy.ts` (Next.js 16 convention instead of `middleware.ts`).
+   - Keep `experimental.turbopackFileSystemCacheForBuild: false` in `next.config.ts` (and `@tailwindcss/turbopack` >= `4.3.5`) to prevent Vercel warm-cache deploys from emitting stale `globals.css` chunks (`vercel/next.js#100326`).
    - Do not call `setState` synchronously inside a `useEffect` body; use `useSyncExternalStore`, `queueMicrotask`, or async callbacks.
    - Keep friendly `pt-BR` Error Boundaries (`src/app/error.tsx` and `src/app/global-error.tsx`) and `/api/health` (`Cache-Control: no-store`, with optional `?db=1` Neon connectivity check).
 8. **Per-User Caching & Read-Your-Own-Writes Consistency (`src/lib/server-cache.ts`, `next.config.ts`):**
