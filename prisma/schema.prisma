@@ -84,6 +84,18 @@ enum TickerValidationStatus {
   INVALID
 }
 
+enum DividendEventType {
+  DIVIDEND
+  JCP
+  FII_YIELD
+  OTHER
+}
+
+enum DividendDataSource {
+  B3
+  YAHOO
+}
+
 model User {
   id                     String                  @id @default(cuid())
   email                  String                  @unique
@@ -96,6 +108,7 @@ model User {
   appLockFailedAttempts  Int                     @default(0)
   appLockLockedUntil     DateTime?
   dashboardConfigJson    Json?
+  dividendMonthlyGoalBRL Decimal?                @db.Decimal(18, 2)
   createdAt              DateTime                @default(now())
   updatedAt              DateTime                @updatedAt
   goal                   AllocationGoal?
@@ -212,6 +225,35 @@ model HistoricalQuoteSync {
   coveredFrom String   // Formato "YYYY-MM-DD"
   coveredTo   String   // Formato "YYYY-MM-DD"
   updatedAt   DateTime @updatedAt
+}
+
+model DividendEventCache {
+  id              String             @id @default(cuid())
+  symbol          String
+  eventKey        String
+  exDate          String             // Format "YYYY-MM-DD" (first ex-dividend day)
+  dataCom         String?            // Format "YYYY-MM-DD" (inclusive last day with rights, when known)
+  paymentDate     String?            // Format "YYYY-MM-DD" (null when source omits payment date)
+  eventType       DividendEventType  @default(DIVIDEND)
+  amountPerShare  Decimal            @db.Decimal(18, 8)
+  currency        Currency           @default(BRL)
+  source          DividendDataSource
+  relatedTo       String?
+  isSplitAdjusted Boolean            @default(false)
+  updatedAt       DateTime           @updatedAt
+
+  @@unique([symbol, source, eventKey])
+  @@index([symbol, paymentDate])
+  @@index([symbol, exDate])
+}
+
+model DividendSync {
+  symbol        String              @id
+  primarySource DividendDataSource?
+  coveredFrom   String              // Format "YYYY-MM-DD"
+  coveredTo     String              // Format "YYYY-MM-DD"
+  lastError     String?
+  updatedAt     DateTime            @updatedAt
 }
 
 model AuditEvent {

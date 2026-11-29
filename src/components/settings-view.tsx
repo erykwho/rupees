@@ -627,6 +627,88 @@ export function SettingsView({
           </div>
         );
       }
+
+      case "dividends_summary":
+        return (
+          <div className="space-y-2.5">
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Base tributária exibida:
+              </p>
+              <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-950/60">
+                {(
+                  [
+                    { value: "NET", label: "Líquido est." },
+                    { value: "GROSS", label: "Bruto" },
+                  ] as const
+                ).map((mode) => (
+                  <button
+                    key={mode.value}
+                    type="button"
+                    onClick={() =>
+                      updateWidget("dividends_summary", (w) =>
+                        w.id === "dividends_summary"
+                          ? {
+                              ...w,
+                              options: { ...w.options, taxMode: mode.value },
+                            }
+                          : w
+                      )
+                    }
+                    className={cn(
+                      "rounded-lg py-1 text-xs font-semibold whitespace-nowrap transition-colors",
+                      widget.options.taxMode === mode.value
+                        ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-800 dark:text-slate-100"
+                        : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                    )}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs text-slate-700 dark:text-slate-300">
+                Mostrar barra de progresso da meta mensal
+              </span>
+              <ToggleSwitch
+                checked={widget.options.showGoalProgress}
+                label="Mostrar barra de progresso da meta mensal"
+                onChange={(next) =>
+                  updateWidget("dividends_summary", (w) =>
+                    w.id === "dividends_summary"
+                      ? {
+                          ...w,
+                          options: { ...w.options, showGoalProgress: next },
+                        }
+                      : w
+                  )
+                }
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs text-slate-700 dark:text-slate-300">
+                Mostrar próximo pagamento / mês recente
+              </span>
+              <ToggleSwitch
+                checked={widget.options.showNextPayment}
+                label="Mostrar próximo pagamento ou mês recente"
+                onChange={(next) =>
+                  updateWidget("dividends_summary", (w) =>
+                    w.id === "dividends_summary"
+                      ? {
+                          ...w,
+                          options: { ...w.options, showNextPayment: next },
+                        }
+                      : w
+                  )
+                }
+              />
+            </div>
+          </div>
+        );
     }
   }
 

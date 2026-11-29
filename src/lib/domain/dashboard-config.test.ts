@@ -37,6 +37,7 @@ describe("dashboard-config domain", () => {
       today: true,
       tomorrow: true,
       longTerm: true,
+      dividends: false,
     });
   });
 
@@ -95,6 +96,7 @@ describe("dashboard-config domain", () => {
       "rebalance_next",
       "monthly_pending",
       "savings_goals",
+      "dividends_summary",
     ]);
 
     expect(normalized.widgets[0]).toEqual({
@@ -147,6 +149,11 @@ describe("dashboard-config domain", () => {
           enabled: true,
           options: { metrics: [] },
         },
+        {
+          id: "dividends_summary",
+          enabled: true,
+          options: { showGoalProgress: "nope", taxMode: "INVALID" },
+        },
       ],
     });
 
@@ -194,6 +201,19 @@ describe("dashboard-config domain", () => {
       enabled: true,
       options: { metrics: ["totalInvested", "profitLoss", "counts"] },
     });
+
+    const dividendsSummary = normalized.widgets.find(
+      (w) => w.id === "dividends_summary"
+    );
+    expect(dividendsSummary).toEqual({
+      id: "dividends_summary",
+      enabled: true,
+      options: {
+        showGoalProgress: true,
+        showNextPayment: true,
+        taxMode: "NET",
+      },
+    });
   });
 
   it("computes required pillars exclusively from enabled widgets", () => {
@@ -210,6 +230,7 @@ describe("dashboard-config domain", () => {
       today: true,
       tomorrow: false,
       longTerm: false,
+      dividends: false,
     });
 
     const onlyTomorrow: DashboardConfig = {
@@ -223,6 +244,21 @@ describe("dashboard-config domain", () => {
       today: false,
       tomorrow: true,
       longTerm: false,
+      dividends: false,
+    });
+
+    const onlyDividends: DashboardConfig = {
+      ...base,
+      widgets: base.widgets.map((w) => ({
+        ...w,
+        enabled: w.id === "dividends_summary",
+      })),
+    };
+    expect(getRequiredPillars(onlyDividends)).toEqual({
+      today: false,
+      tomorrow: false,
+      longTerm: false,
+      dividends: true,
     });
 
     const allDisabled: DashboardConfig = {
@@ -233,6 +269,7 @@ describe("dashboard-config domain", () => {
       today: false,
       tomorrow: false,
       longTerm: false,
+      dividends: false,
     });
   });
 

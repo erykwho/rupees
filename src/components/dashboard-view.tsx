@@ -15,6 +15,7 @@ import type {
   DashboardConfig,
   DashboardWidgetConfig,
 } from "@/lib/domain/dashboard-config";
+import type { DividendHomeSummary } from "@/lib/domain/dividends";
 import type { SavingsSummary } from "@/lib/domain/savings";
 import {
   formatBRL,
@@ -28,6 +29,7 @@ import {
 } from "@/components/dashboard-widgets/monthly-widgets";
 import {
   AllocationOverviewWidget,
+  DividendsSummaryWidget,
   PortfolioSummaryWidget,
   RebalanceNextWidget,
 } from "@/components/dashboard-widgets/portfolio-widgets";
@@ -44,6 +46,7 @@ interface DashboardViewProps {
   initialPortfolioSummary: PortfolioSummary | null;
   savingsSummary: SavingsSummary | null;
   monthlySummary: MonthlyBudgetHomeSummary | null;
+  dividendsSummary?: DividendHomeSummary | null;
 }
 
 export function DashboardView({
@@ -51,6 +54,7 @@ export function DashboardView({
   initialPortfolioSummary,
   savingsSummary,
   monthlySummary,
+  dividendsSummary = null,
 }: DashboardViewProps) {
   const router = useRouter();
   const { theme } = useTheme();
@@ -187,6 +191,18 @@ export function DashboardView({
             key={widget.id}
             summary={portfolioSummary}
             options={widget.options}
+            theme={theme}
+            spanFull={spanFull}
+          />
+        );
+      case "dividends_summary":
+        if (!dividendsSummary) return null;
+        return (
+          <DividendsSummaryWidget
+            key={widget.id}
+            summary={dividendsSummary}
+            options={widget.options}
+            isPrivate={isPrivate}
             theme={theme}
             spanFull={spanFull}
           />

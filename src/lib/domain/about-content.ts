@@ -174,6 +174,11 @@ export const ABOUT_PILLARS: AboutPillarDoc[] = [
         detail:
           "Reconstrói patrimônio, ganho e retorno histórico, projeta rendimentos de Renda Fixa (CDI, Selic, IPCA e Prefixado com IR) e simula o longo prazo.",
       },
+      {
+        title: "Proventos automáticos e renda passiva",
+        detail:
+          "Estima dividendos, JCP (-15% IR), rendimentos de FIIs e dividendos dos EUA (-30% IR) pela quantidade exata na Data-Com via B3 + Yahoo, com DY, Yield on Cost, agenda, sazonalidade e meta mensal.",
+      },
     ],
     routes: [
       {
@@ -184,7 +189,7 @@ export const ABOUT_PILLARS: AboutPillarDoc[] = [
       {
         href: "/carteira",
         label: "Carteira",
-        summary: "Posição atual, preço médio, cotações e desvios da meta",
+        summary: "Posição atual, preço médio, cotações, DY/YoC e desvios da meta",
       },
       {
         href: "/aporte",
@@ -200,6 +205,11 @@ export const ABOUT_PILLARS: AboutPillarDoc[] = [
         href: "/evolucao",
         label: "Evolução",
         summary: "Histórico patrimonial, Projeção RF e Projeção de Longo Prazo",
+      },
+      {
+        href: "/proventos",
+        label: "Proventos",
+        summary: "Histórico de dividendos, DY/YoC, agenda, sazonalidade e simulador",
       },
     ],
   },
@@ -622,6 +632,7 @@ export function getAboutResourcesCatalog(): AboutResourceDoc[] {
       bullets: [
         "Validação de tickers na criação/edição e cache de 15 minutos com fallback para a última cotação válida.",
         "Atualização em segundo plano (Stale-While-Revalidate) para manter a navegação rápida no celular.",
+        "Proventos automáticos da Renda Variável via B3 + Yahoo (cache de 12h), separando Dividendos, JCP (-15% IR), FIIs e EUA (-30% IR).",
         "Projeção de Renda Fixa (CDI, Selic, IPCA e Prefixado com IR progressivo ou isento) e Projeção de Longo Prazo com inflação.",
       ],
       routes: [
@@ -634,6 +645,11 @@ export function getAboutResourcesCatalog(): AboutResourceDoc[] {
           href: "/evolucao",
           label: "Abrir Evolução e Projeções",
           summary: "Série histórica, Projeção RF e Longo Prazo",
+        },
+        {
+          href: "/proventos",
+          label: "Abrir Proventos",
+          summary: "Dividendos estimados, DY/YoC, agenda e simulador",
         },
       ],
     },

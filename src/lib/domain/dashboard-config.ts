@@ -11,7 +11,8 @@ export type DashboardWidgetId =
   | "savings_goals"
   | "portfolio_summary"
   | "rebalance_next"
-  | "allocation_overview";
+  | "allocation_overview"
+  | "dividends_summary";
 
 export type MonthlySummaryMetricKey =
   | "realAvailableCash"
@@ -31,6 +32,7 @@ export type PortfolioSummaryMetricKey =
 export type ItemLimitOption = 3 | 5 | 8;
 export type SavingsGoalsLimitOption = 3 | 5 | "all";
 export type AllocationOverviewMode = "class" | "macro";
+export type DividendsWidgetTaxMode = "NET" | "GROSS";
 
 export interface MonthlySummaryWidgetOptions {
   metrics: MonthlySummaryMetricKey[];
@@ -64,6 +66,12 @@ export interface RebalanceNextWidgetOptions {
 
 export interface AllocationOverviewWidgetOptions {
   mode: AllocationOverviewMode;
+}
+
+export interface DividendsSummaryWidgetOptions {
+  showGoalProgress: boolean;
+  showNextPayment: boolean;
+  taxMode: DividendsWidgetTaxMode;
 }
 
 export type DashboardWidgetConfig =
@@ -101,6 +109,11 @@ export type DashboardWidgetConfig =
       id: "allocation_overview";
       enabled: boolean;
       options: AllocationOverviewWidgetOptions;
+    }
+  | {
+      id: "dividends_summary";
+      enabled: boolean;
+      options: DividendsSummaryWidgetOptions;
     };
 
 export interface DashboardConfig {
@@ -113,6 +126,7 @@ export interface RequiredDashboardPillars {
   today: boolean;
   tomorrow: boolean;
   longTerm: boolean;
+  dividends: boolean;
 }
 
 export interface DashboardWidgetMetadata {
@@ -220,6 +234,15 @@ export const DASHBOARD_WIDGET_METADATA: Record<
     href: "/objetivos",
     linkLabel: "Alocação",
   },
+  dividends_summary: {
+    id: "dividends_summary",
+    pillar: "LONG_TERM",
+    title: "Proventos Estimados",
+    description:
+      "Renda mensal estimada 12M, DY, progresso da meta e próximo pagamento.",
+    href: "/proventos",
+    linkLabel: "Proventos",
+  },
 };
 
 export const ALL_DASHBOARD_WIDGET_IDS: readonly DashboardWidgetId[] = [
@@ -230,6 +253,7 @@ export const ALL_DASHBOARD_WIDGET_IDS: readonly DashboardWidgetId[] = [
   "monthly_pending",
   "savings_goals",
   "allocation_overview",
+  "dividends_summary",
 ];
 
 const MONTHLY_SUMMARY_METRIC_KEYS = new Set<MonthlySummaryMetricKey>(
@@ -305,6 +329,16 @@ export function createDefaultWidgetConfig(
         enabled: enabledOverride ?? false,
         options: {
           mode: "class",
+        },
+      };
+    case "dividends_summary":
+      return {
+        id: "dividends_summary",
+        enabled: enabledOverride ?? false,
+        options: {
+          showGoalProgress: true,
+          showNextPayment: true,
+          taxMode: "NET",
         },
       };
   }
@@ -429,6 +463,16 @@ const allocationOverviewWidgetSchema = z.object({
   }),
 });
 
+const dividendsSummaryWidgetSchema = z.object({
+  id: z.literal("dividends_summary"),
+  enabled: z.boolean(),
+  options: z.object({
+    showGoalProgress: z.boolean(),
+    showNextPayment: z.boolean(),
+    taxMode: z.enum(["NET", "GROSS"]),
+  }),
+});
+
 export const dashboardWidgetConfigSchema = z.discriminatedUnion("id", [
   monthlySummaryWidgetSchema,
   monthlyPendingWidgetSchema,
@@ -437,6 +481,7 @@ export const dashboardWidgetConfigSchema = z.discriminatedUnion("id", [
   portfolioSummaryWidgetSchema,
   rebalanceNextWidgetSchema,
   allocationOverviewWidgetSchema,
+  dividendsSummaryWidgetSchema,
 ]);
 
 /**
@@ -639,6 +684,29 @@ function normalizeSingleWidget(raw: unknown): DashboardWidgetConfig | null {
         options: { mode },
       };
     }
+    case "dividends_summary": {
+      const def = createDefaultWidgetConfig("dividends_summary");
+      if (def.id !== "dividends_summary") return def;
+      const taxMode: DividendsWidgetTaxMode =
+        rawOptions.taxMode === "NET" || rawOptions.taxMode === "GROSS"
+          ? rawOptions.taxMode
+          : def.options.taxMode;
+      return {
+        id: "dividends_summary",
+        enabled,
+        options: {
+          showGoalProgress:
+            typeof rawOptions.showGoalProgress === "boolean"
+              ? rawOptions.showGoalProgress
+              : def.options.showGoalProgress,
+          showNextPayment:
+            typeof rawOptions.showNextPayment === "boolean"
+              ? rawOptions.showNextPayment
+              : def.options.showNextPayment,
+          taxMode,
+        },
+      };
+    }
   }
 }
 
@@ -686,7 +754,7 @@ export function normalizeDashboardConfig(raw: unknown): DashboardConfig {
 
 /**
  * Determines which pillar loaders the overview Server Component needs to invoke.
- * Pillars with zero active widgets are skipped completely.
+ * Pillars with zero active widgets (and dividends when disabled) are skipped completely.
  */
 export function getRequiredPillars(
   config: DashboardConfig
@@ -694,16 +762,21 @@ export function getRequiredPillars(
   let today = false;
   let tomorrow = false;
   let longTerm = false;
+  let dividends = false;
 
   for (const widget of config.widgets) {
     if (!widget.enabled) continue;
+    if (widget.id === "dividends_summary") {
+      dividends = true;
+      continue;
+    }
     const pillar = DASHBOARD_WIDGET_METADATA[widget.id].pillar;
     if (pillar === "TODAY") today = true;
     if (pillar === "TOMORROW") tomorrow = true;
     if (pillar === "LONG_TERM") longTerm = true;
   }
 
-  return { today, tomorrow, longTerm };
+  return { today, tomorrow, longTerm, dividends };
 }
 
 export function moveDashboardWidget(
@@ -767,6 +840,15 @@ export function describeWidgetOptions(widget: DashboardWidgetConfig): string {
       return `Top ${widget.options.limit} ativos`;
     case "allocation_overview":
       return widget.options.mode === "class" ? "Por classe" : "Visão macro";
+    case "dividends_summary": {
+      const modeLabel = widget.options.taxMode === "NET" ? "Líquido" : "Bruto";
+      const extras: string[] = [];
+      if (widget.options.showGoalProgress) extras.push("Meta");
+      if (widget.options.showNextPayment) extras.push("Agenda");
+      return extras.length > 0
+        ? `${modeLabel} · ${extras.join(" + ")}`
+        : modeLabel;
+    }
   }
 }
 

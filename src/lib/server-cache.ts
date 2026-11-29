@@ -14,6 +14,10 @@ export function userFixedIncomeTag(userId: string): string {
   return `fixed-income:${userId}`;
 }
 
+export function userDividendsTag(userId: string): string {
+  return `dividends:${userId}`;
+}
+
 export function userSavingsTag(userId: string): string {
   return `savings:${userId}`;
 }
@@ -27,6 +31,7 @@ export function getAllUserFinancialTags(userId: string): string[] {
     userPortfolioTag(userId),
     userEvolutionTag(userId),
     userFixedIncomeTag(userId),
+    userDividendsTag(userId),
   ];
 }
 
