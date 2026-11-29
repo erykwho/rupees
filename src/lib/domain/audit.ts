@@ -1,6 +1,7 @@
 import {
   ASSET_CLASS_LABELS,
   type AssetClassKey,
+  type AssetThesisStatusKey,
   type CurrencyCode,
   FIXED_INCOME_INDEX_LABELS,
   type FixedIncomeIndexKey,
@@ -11,6 +12,7 @@ import {
   formatPct,
   formatQty,
 } from "./types";
+import { ASSET_THESIS_STATUS_LABELS } from "./asset-thesis";
 import {
   SAVINGS_MOVEMENT_TYPE_LABELS,
   type SavingsMovementTypeKey,
@@ -93,6 +95,9 @@ export interface AssetSnapshot {
   priceMode: PriceModeKey;
   manualPrice: number | null;
   isActive: boolean;
+  thesisStatus?: AssetThesisStatusKey;
+  thesisSummary?: string | null;
+  lastReviewedAt?: string | null;
   fixedIncomeIndex?: FixedIncomeIndexKey | null;
   fixedIncomeRate?: number | null;
   maturityDate?: string | null;
@@ -110,6 +115,8 @@ export interface GoalSnapshot {
   brFiisPct: number;
   usStocksPct: number;
   usReitsPct: number;
+  rebalanceAbsBandPp?: number;
+  rebalanceRelBandPct?: number;
 }
 
 export interface SectorGoalSnapshot {
@@ -312,6 +319,31 @@ export function computeAuditDiffs(
       before?.isActive === after?.isActive,
       before ? (before.isActive ? "Ativo" : "Inativo") : null,
       after ? (after.isActive ? "Ativo" : "Inativo") : null
+    );
+    pushIfChanged(
+      "thesisStatus",
+      "Status da tese",
+      (before?.thesisStatus ?? "BUY_OK") === (after?.thesisStatus ?? "BUY_OK"),
+      before?.thesisStatus
+        ? ASSET_THESIS_STATUS_LABELS[before.thesisStatus]
+        : null,
+      after?.thesisStatus
+        ? ASSET_THESIS_STATUS_LABELS[after.thesisStatus]
+        : null
+    );
+    pushIfChanged(
+      "thesisSummary",
+      "Resumo da tese",
+      (before?.thesisSummary ?? null) === (after?.thesisSummary ?? null),
+      before?.thesisSummary ?? null,
+      after?.thesisSummary ?? null
+    );
+    pushIfChanged(
+      "lastReviewedAt",
+      "Última revisão",
+      (before?.lastReviewedAt ?? null) === (after?.lastReviewedAt ?? null),
+      before?.lastReviewedAt ?? null,
+      after?.lastReviewedAt ?? null
     );
     pushIfChanged(
       "fixedIncomeIndex",
@@ -674,7 +706,12 @@ export function computeAuditDiffs(
   // GOAL
   const before = beforeState as GoalSnapshot | null;
   const after = afterState as GoalSnapshot | null;
-  const goalFields: Array<{ key: keyof Omit<GoalSnapshot, "id">; label: string }> = [
+  const goalFields: Array<{
+    key: keyof Omit<GoalSnapshot, "id">;
+    label: string;
+    optional?: boolean;
+    formatValue?: (v: number) => string;
+  }> = [
     { key: "fixedIncomePct", label: "Renda Fixa" },
     { key: "variableIncomePct", label: "Renda Variável" },
     { key: "brazilPct", label: "Brasil (RV)" },
@@ -683,18 +720,35 @@ export function computeAuditDiffs(
     { key: "brFiisPct", label: "FIIs (BR)" },
     { key: "usStocksPct", label: "Stocks (EUA)" },
     { key: "usReitsPct", label: "REITs (EUA)" },
+    {
+      key: "rebalanceAbsBandPp",
+      label: "Banda absoluta",
+      optional: true,
+      formatValue: (v) =>
+        `±${v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} pp`,
+    },
+    {
+      key: "rebalanceRelBandPct",
+      label: "Banda relativa",
+      optional: true,
+      formatValue: (v) => `±${formatPct(v, 0)}`,
+    },
   ];
 
   const diffs: AuditDiffField[] = [];
   for (const field of goalFields) {
-    const bVal = before ? before[field.key] : null;
-    const aVal = after ? after[field.key] : null;
+    const bRaw = before ? before[field.key] : undefined;
+    const aRaw = after ? after[field.key] : undefined;
+    const bVal = bRaw !== undefined ? bRaw : null;
+    const aVal = aRaw !== undefined ? aRaw : null;
+    if (field.optional && bVal === null && aVal === null) continue;
     if (before && after && numbersEqual(bVal, aVal)) continue;
+    const fmt = field.formatValue ?? ((v: number) => formatPct(v, 1));
     diffs.push({
       key: field.key,
       label: field.label,
-      before: bVal !== null ? formatPct(bVal, 1) : null,
-      after: aVal !== null ? formatPct(aVal, 1) : null,
+      before: bVal !== null ? fmt(bVal) : null,
+      after: aVal !== null ? fmt(aVal) : null,
       sensitive: false,
     });
   }

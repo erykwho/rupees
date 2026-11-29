@@ -128,4 +128,41 @@ describe("API /api/goals", () => {
       })
     );
   });
+
+  it("valida limites de bandas de tolerância (400) e persiste bandas customizadas", async () => {
+    expect(
+      (
+        await PUT(
+          putRequest({ ...VALID_GOALS, rebalanceAbsBandPp: 0.1 })
+        )
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await PUT(
+          putRequest({ ...VALID_GOALS, rebalanceRelBandPct: 150 })
+        )
+      ).status
+    ).toBe(400);
+
+    const payloadWithBands = {
+      ...VALID_GOALS,
+      rebalanceAbsBandPp: 4,
+      rebalanceRelBandPct: 20,
+    };
+    txMock.allocationGoal.findUnique.mockResolvedValue({ id: "g1" });
+    txMock.allocationGoal.upsert.mockResolvedValue({
+      id: "g1",
+      userId: USER_A.id,
+      ...payloadWithBands,
+    });
+
+    const okRes = await PUT(putRequest(payloadWithBands));
+    expect(okRes.status).toBe(200);
+    expect(txMock.allocationGoal.upsert).toHaveBeenCalledWith({
+      where: { userId: USER_A.id },
+      update: payloadWithBands,
+      create: { userId: USER_A.id, ...payloadWithBands },
+    });
+  });
 });

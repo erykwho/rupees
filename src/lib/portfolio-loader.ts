@@ -1,6 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import { scheduleBackgroundWork } from "@/lib/background-work";
-import { computePortfolioSummary } from "@/lib/domain/calculations";
+import {
+  type PortfolioTaxContext,
+  buildPortfolioTaxContext,
+  computePortfolioSummary,
+} from "@/lib/domain/calculations";
 import {
   computeEstimatedFixedIncomeValuesAsOf,
   toISODate,
@@ -23,6 +27,7 @@ import {
 import {
   type AssetClassKey,
   type AssetInput,
+  type AssetThesisStatusKey,
   type CurrencyCode,
   type GoalInput,
   type PortfolioSummary,
@@ -39,6 +44,7 @@ export interface LoadedPortfolio {
   summary: PortfolioSummary;
   goal: GoalInput;
   sectorGoals: SectorGoalInput[];
+  taxContext: PortfolioTaxContext;
   refreshedQuotesCount: number;
 }
 
@@ -119,6 +125,8 @@ async function loadPortfolioInternal(
     brFiisPct: Number(goalRow.brFiisPct),
     usStocksPct: Number(goalRow.usStocksPct),
     usReitsPct: Number(goalRow.usReitsPct),
+    rebalanceAbsBandPp: Number(goalRow.rebalanceAbsBandPp),
+    rebalanceRelBandPct: Number(goalRow.rebalanceRelBandPct),
   };
 
   const sectorGoals: SectorGoalInput[] = sectorGoalRows.map((sg) => ({
@@ -139,6 +147,11 @@ async function loadPortfolioInternal(
     manualPrice: a.manualPrice !== null ? Number(a.manualPrice) : null,
     isActive: a.isActive,
     tickerValidationStatus: a.tickerValidationStatus,
+    thesisStatus: a.thesisStatus as AssetThesisStatusKey,
+    thesisSummary: a.thesisSummary ?? null,
+    lastReviewedAt: a.lastReviewedAt
+      ? a.lastReviewedAt.toISOString().slice(0, 10)
+      : null,
     fixedIncomeIndex: a.fixedIncomeIndex ?? null,
     fixedIncomeRate:
       a.fixedIncomeRate !== null ? Number(a.fixedIncomeRate) : null,
@@ -214,6 +227,11 @@ async function loadPortfolioInternal(
       })
     : undefined;
 
+  const taxContext = buildPortfolioTaxContext({
+    assets: assetsWithFreshStatus,
+    transactions,
+  });
+
   const summary = computePortfolioSummary({
     assets: assetsWithFreshStatus,
     transactions,
@@ -223,12 +241,14 @@ async function loadPortfolioInternal(
     usdBrl: quoteResult.usdBrl,
     usdBrlUpdatedAt: quoteResult.usdBrlUpdatedAt,
     estimatedFixedIncomeValues,
+    asOfDateISO: taxContext.referenceDateISO,
   });
 
   return {
     summary,
     goal,
     sectorGoals,
+    taxContext,
     refreshedQuotesCount:
       quoteResult.refreshedCount +
       (fixedIncomeRatesResult?.fetchedSeriesCount ?? 0),
@@ -263,6 +283,7 @@ export async function loadUserPortfolio(
     summary: result.summary,
     goal: result.goal,
     sectorGoals: result.sectorGoals,
+    taxContext: result.taxContext,
     refreshedQuotesCount: result.refreshedQuotesCount,
   };
 }
@@ -321,6 +342,7 @@ export async function loadCachedUserPortfolio(
     summary: snapshot.summary,
     goal: snapshot.goal,
     sectorGoals: snapshot.sectorGoals,
+    taxContext: snapshot.taxContext,
     refreshedQuotesCount: snapshot.refreshedQuotesCount,
   };
 }

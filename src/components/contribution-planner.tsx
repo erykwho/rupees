@@ -3,25 +3,43 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
+  ArrowDownCircle,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Compass,
+  Info,
+  Layers,
+  PauseCircle,
   PlusCircle,
   RotateCcw,
+  ShieldAlert,
   SlidersHorizontal,
   TrendingDown,
 } from "lucide-react";
-import { computeContributionPlan } from "@/lib/domain/calculations";
+import {
+  type PortfolioTaxContext,
+  type TaxAwareRebalanceResult,
+  type TaxAwareSellSuggestion,
+  type TaxAwareTargetMode,
+  type TaxReasonCode,
+  computeContributionPlan,
+  computeTaxAwareRebalancePlan,
+} from "@/lib/domain/calculations";
 import {
   ASSET_CLASS_LABELS,
   INVESTMENT_CLASSES,
+  type AssetSummary,
+  type AssetThesisStatusKey,
   type ContributionPlanResult,
   type ContributionSuggestion,
   type InvestmentClassKey,
   type PortfolioSummary,
   type RebalanceStrategy,
+  type ToleranceBandStatus,
   formatBRL,
+  formatPct,
   getAssetClassColor,
 } from "@/lib/domain/types";
 import { usePrivacy } from "@/components/privacy-provider";
@@ -29,9 +47,13 @@ import { useTheme } from "@/components/theme-provider";
 import { maskBRL, maskQty, maskUSD } from "@/lib/privacy";
 import { cn } from "@/lib/utils";
 
+type PlannerMode = "BUY_ONLY" | "TAX_AWARE";
+
 interface ContributionPlannerProps {
   initialSummary: PortfolioSummary;
+  initialTaxContext: PortfolioTaxContext;
   initialAmountBRL?: number;
+  initialMode?: PlannerMode;
 }
 
 function formatPpNumber(value: number): string {
@@ -50,19 +72,83 @@ function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
+function bandStatusLabel(status: ToleranceBandStatus): string {
+  if (status === "OVER_BAND") return "Acima da banda";
+  if (status === "UNDER_BAND") return "Abaixo da banda";
+  return "Na banda";
+}
+
+function renderTaxReasonBadge(
+  s: TaxAwareSellSuggestion,
+  isPrivate: boolean
+): { label: string; className: string } {
+  const map: Record<TaxReasonCode, { label: string; className: string }> = {
+    LOSS_HARVEST: {
+      label: "Prejuízo · IR R$ 0",
+      className:
+        "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
+    },
+    BREAK_EVEN: {
+      label: "Sem ganho · IR R$ 0",
+      className:
+        "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
+    },
+    EXEMPT_BR_STOCK_20K: {
+      label: "Isento (≤ R$ 20k)",
+      className:
+        "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
+    },
+    TAX_EXEMPT_FI: {
+      label: "RF Isenta · IR R$ 0",
+      className:
+        "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
+    },
+    TAXABLE_BR_STOCK: {
+      label: `IR est. ${maskBRL(s.estimatedTaxBRL, isPrivate)} (${formatPct(s.effectiveTaxRatePct, 1)})`,
+      className:
+        "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
+    },
+    TAXABLE_BR_FII: {
+      label: `IR 20% · ${maskBRL(s.estimatedTaxBRL, isPrivate)}`,
+      className:
+        "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
+    },
+    TAXABLE_US: {
+      label: `IR 15% EUA · ${maskBRL(s.estimatedTaxBRL, isPrivate)}`,
+      className:
+        "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
+    },
+    TAXABLE_FI_REGRESSIVE: {
+      label: `IR RF · ${maskBRL(s.estimatedTaxBRL, isPrivate)}`,
+      className:
+        "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
+    },
+  };
+  return map[s.taxReason];
+}
+
 export function ContributionPlanner({
   initialSummary,
+  initialTaxContext,
   initialAmountBRL,
+  initialMode = "BUY_ONLY",
 }: ContributionPlannerProps) {
   const router = useRouter();
   const { isPrivate } = usePrivacy();
   const { theme } = useTheme();
+
   const [summary, setSummary] = useState<PortfolioSummary>(initialSummary);
-  const [amountInput, setAmountInput] = useState(
-    initialAmountBRL && initialAmountBRL > 0 ? String(initialAmountBRL) : "1000"
-  );
+  const [taxContext, setTaxContext] =
+    useState<PortfolioTaxContext>(initialTaxContext);
+  const [mode, setMode] = useState<PlannerMode>(initialMode);
+
+  const [amountInput, setAmountInput] = useState(() => {
+    if (initialAmountBRL !== undefined) return String(initialAmountBRL);
+    return initialMode === "TAX_AWARE" ? "0" : "1000";
+  });
   const [maxAssets, setMaxAssets] = useState(3);
   const [strategy, setStrategy] = useState<RebalanceStrategy>("RELATIVE");
+  const [respectSectorGoals, setRespectSectorGoals] = useState(true);
   const [ignoredClasses, setIgnoredClasses] = useState<InvestmentClassKey[]>(
     []
   );
@@ -70,17 +156,55 @@ export function ContributionPlanner({
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [impactOpen, setImpactOpen] = useState(false);
 
-  // Freeze plan snapshot once the user begins recording buys in a session
-  // so remaining rows do not shift while tapping "Registrar" sequentially
-  const [sessionPlan, setSessionPlan] = useState<ContributionPlanResult | null>(
-    null
-  );
-  const [recordingId, setRecordingId] = useState<string | null>(null);
-  const [recordedIds, setRecordedIds] = useState<string[]>([]);
+  // Tax-Aware specific controls
+  const [targetMode, setTargetMode] = useState<TaxAwareTargetMode>("BAND_EDGE");
+  const [zeroTaxOnly, setZeroTaxOnly] = useState(false);
+  const [respectBr20kExemption, setRespectBr20kExemption] = useState(true);
+  const [includeExitPlannedSells, setIncludeExitPlannedSells] = useState(true);
+  const [includeFixedIncomeSells, setIncludeFixedIncomeSells] = useState(false);
+  const [reserveTaxFromProceeds, setReserveTaxFromProceeds] = useState(true);
+  const [maxSellAssets, setMaxSellAssets] = useState(5);
+
+  // Freeze plan snapshot once the user begins recording transactions in a session
+  const [sessionBuyPlan, setSessionBuyPlan] =
+    useState<ContributionPlanResult | null>(null);
+  const [sessionTaxPlan, setSessionTaxPlan] =
+    useState<TaxAwareRebalanceResult | null>(null);
+  const [recordingKey, setRecordingKey] = useState<string | null>(null);
+  const [confirmingSellId, setConfirmingSellId] = useState<string | null>(null);
+  const [recordedBuyIds, setRecordedBuyIds] = useState<string[]>([]);
+  const [recordedSellIds, setRecordedSellIds] = useState<string[]>([]);
+  const [updatingThesisId, setUpdatingThesisId] = useState<string | null>(null);
 
   const amountBRL = Math.max(0, Number(amountInput.replace(",", ".")) || 0);
 
-  const livePlan = useMemo(() => {
+  const hasAnySectorGoals = useMemo(
+    () => summary.classes.some((c) => c.hasSectorGoals),
+    [summary.classes]
+  );
+
+  const overBandClassCount = useMemo(
+    () => summary.classes.filter((c) => c.bandStatus === "OVER_BAND").length,
+    [summary.classes]
+  );
+
+  const exitPlannedCount = useMemo(
+    () =>
+      summary.assets.filter(
+        (a) =>
+          a.assetClass !== "EMERGENCY_RESERVE" &&
+          a.thesisStatus === "EXIT_PLANNED" &&
+          a.quantity > 1e-8
+      ).length,
+    [summary.assets]
+  );
+
+  const assetById = useMemo(
+    () => new Map(summary.assets.map((a) => [a.id, a])),
+    [summary.assets]
+  );
+
+  const liveBuyPlan = useMemo(() => {
     return computeContributionPlan({
       summary,
       amountBRL,
@@ -88,10 +212,58 @@ export function ContributionPlanner({
       ignoredClasses,
       ignoredTickers,
       strategy,
+      respectSectorGoals,
     });
-  }, [summary, amountBRL, maxAssets, ignoredClasses, ignoredTickers, strategy]);
+  }, [
+    summary,
+    amountBRL,
+    maxAssets,
+    ignoredClasses,
+    ignoredTickers,
+    strategy,
+    respectSectorGoals,
+  ]);
 
-  const plan = sessionPlan ?? livePlan;
+  const liveTaxPlan = useMemo(() => {
+    return computeTaxAwareRebalancePlan({
+      summary,
+      taxContext,
+      newCashBRL: amountBRL,
+      targetMode,
+      zeroTaxOnly,
+      respectBr20kExemption,
+      includeExitPlannedSells,
+      includeFixedIncomeSells,
+      reserveTaxFromProceeds,
+      respectSectorGoals,
+      maxSellAssets,
+      maxBuyAssets: maxAssets,
+      buyStrategy: strategy,
+      ignoredSellClasses: ignoredClasses,
+      ignoredSellTickers: ignoredTickers,
+      ignoredBuyClasses: ignoredClasses,
+      ignoredBuyTickers: ignoredTickers,
+    });
+  }, [
+    summary,
+    taxContext,
+    amountBRL,
+    targetMode,
+    zeroTaxOnly,
+    respectBr20kExemption,
+    includeExitPlannedSells,
+    includeFixedIncomeSells,
+    reserveTaxFromProceeds,
+    respectSectorGoals,
+    maxSellAssets,
+    maxAssets,
+    strategy,
+    ignoredClasses,
+    ignoredTickers,
+  ]);
+
+  const buyPlan = sessionBuyPlan ?? liveBuyPlan;
+  const taxPlan = sessionTaxPlan ?? liveTaxPlan;
 
   const eligibleFilterAssets = useMemo(() => {
     const ignoredClassSet = new Set<string>(ignoredClasses);
@@ -99,51 +271,82 @@ export function ContributionPlanner({
       .filter(
         (a) =>
           a.assetClass !== "EMERGENCY_RESERVE" &&
-          a.isActive &&
-          a.globalTargetPct > 0 &&
+          (a.isActive || (mode === "TAX_AWARE" && a.quantity > 1e-8)) &&
           !ignoredClassSet.has(a.assetClass)
       )
       .sort((a, b) => a.ticker.localeCompare(b.ticker));
-  }, [summary.assets, ignoredClasses]);
+  }, [summary.assets, ignoredClasses, mode]);
 
   const hasCustomOptions =
     maxAssets !== 3 ||
     strategy !== "RELATIVE" ||
+    !respectSectorGoals ||
     ignoredClasses.length > 0 ||
-    ignoredTickers.length > 0;
+    ignoredTickers.length > 0 ||
+    (mode === "TAX_AWARE" &&
+      (targetMode !== "BAND_EDGE" ||
+        zeroTaxOnly ||
+        !respectBr20kExemption ||
+        !includeExitPlannedSells ||
+        includeFixedIncomeSells ||
+        !reserveTaxFromProceeds ||
+        maxSellAssets !== 5));
 
-  const recordedTotalBRL = useMemo(() => {
-    if (!sessionPlan || recordedIds.length === 0) return 0;
+  const recordedBuyTotalBRL = useMemo(() => {
+    const activeSuggestions =
+      mode === "TAX_AWARE"
+        ? (sessionTaxPlan?.buySuggestions ?? [])
+        : (sessionBuyPlan?.suggestions ?? []);
+    if (recordedBuyIds.length === 0) return 0;
     return round2(
-      sessionPlan.suggestions
-        .filter((s) => recordedIds.includes(s.assetId))
+      activeSuggestions
+        .filter((s) => recordedBuyIds.includes(s.assetId))
         .reduce((sum, s) => sum + s.investBRL, 0)
     );
-  }, [sessionPlan, recordedIds]);
+  }, [mode, sessionBuyPlan, sessionTaxPlan, recordedBuyIds]);
 
   const remainingSessionBudgetBRL = useMemo(() => {
-    if (!sessionPlan) return 0;
-    return Math.max(0, round2(sessionPlan.amountBRL - recordedTotalBRL));
-  }, [sessionPlan, recordedTotalBRL]);
+    if (mode !== "BUY_ONLY" || !sessionBuyPlan) return 0;
+    return Math.max(0, round2(sessionBuyPlan.amountBRL - recordedBuyTotalBRL));
+  }, [mode, sessionBuyPlan, recordedBuyTotalBRL]);
 
-  const fundedClassCount = useMemo(
-    () => plan.classImpacts.filter((c) => c.allocatedBRL > 0).length,
-    [plan.classImpacts]
-  );
+  const activeDriftBefore =
+    mode === "TAX_AWARE"
+      ? taxPlan.totalDriftBeforePp
+      : buyPlan.totalDriftBeforePp;
+  const activeDriftAfter =
+    mode === "TAX_AWARE"
+      ? taxPlan.totalDriftAfterPp
+      : buyPlan.totalDriftAfterPp;
+  const driftImproved = activeDriftAfter < activeDriftBefore - 0.05;
 
-  const visibleClassImpacts = useMemo(
+  const remainingOverBandAfterBuyOnly = useMemo(
     () =>
-      plan.classImpacts.filter(
-        (c) => c.targetPct > 0 || c.actualPctBefore > 0 || c.allocatedBRL > 0
-      ),
-    [plan.classImpacts]
+      buyPlan.classImpacts.filter((c) => c.bandStatusAfter === "OVER_BAND"),
+    [buyPlan.classImpacts]
   );
 
-  const driftImproved = plan.totalDriftAfterPp < plan.totalDriftBeforePp - 0.05;
+  const activeSectorImpacts =
+    mode === "TAX_AWARE" ? taxPlan.sectorImpacts : buyPlan.sectorImpacts;
+  const activeSectorWarnings =
+    mode === "TAX_AWARE" ? taxPlan.sectorWarnings : buyPlan.sectorWarnings;
+  const activeThesisBlockedTickers =
+    mode === "TAX_AWARE"
+      ? taxPlan.thesisBlockedTickers
+      : buyPlan.thesisBlockedTickers;
 
   function resetSession() {
-    setSessionPlan(null);
-    setRecordedIds([]);
+    setSessionBuyPlan(null);
+    setSessionTaxPlan(null);
+    setRecordedBuyIds([]);
+    setRecordedSellIds([]);
+    setConfirmingSellId(null);
+  }
+
+  function switchMode(nextMode: PlannerMode) {
+    if (nextMode === mode) return;
+    resetSession();
+    setMode(nextMode);
   }
 
   function toggleIgnoreClass(cls: InvestmentClassKey) {
@@ -166,11 +369,46 @@ export function ContributionPlanner({
     resetSession();
   }
 
-  async function handleRecordContribution(s: ContributionSuggestion) {
-    if (s.suggestedQty <= 0 || s.investBRL <= 0) return;
-    setRecordingId(s.assetId);
+  async function refreshPortfolioState() {
+    const portRes = await fetch("/api/portfolio");
+    if (portRes.ok) {
+      const data = await portRes.json();
+      setSummary(data.summary);
+      if (data.taxContext) {
+        setTaxContext(data.taxContext);
+      }
+    }
+    router.refresh();
+  }
 
-    const snapshotPlan = sessionPlan ?? livePlan;
+  async function handleQuickThesisAction(
+    asset: AssetSummary,
+    patch: { thesisStatus?: AssetThesisStatusKey; markReviewedNow?: boolean }
+  ) {
+    setUpdatingThesisId(asset.id);
+    try {
+      const res = await fetch(`/api/assets/${asset.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (res.ok) {
+        if (patch.thesisStatus && patch.thesisStatus !== "BUY_OK") {
+          resetSession();
+        }
+        await refreshPortfolioState();
+      }
+    } finally {
+      setUpdatingThesisId(null);
+    }
+  }
+
+  async function handleRecordBuy(s: ContributionSuggestion) {
+    if (s.suggestedQty <= 0 || s.investBRL <= 0) return;
+    setRecordingKey(`BUY:${s.assetId}`);
+
+    const snapshotBuy = sessionBuyPlan ?? liveBuyPlan;
+    const snapshotTax = sessionTaxPlan ?? liveTaxPlan;
 
     try {
       const totalInCurrency =
@@ -187,34 +425,249 @@ export function ContributionPlanner({
           quantity: s.suggestedQty,
           unitPrice: unitInCurrency,
           totalAmount: totalInCurrency,
-          notes: "Aporte via Plano de Aporte",
+          notes:
+            mode === "TAX_AWARE"
+              ? "Recompra via Rebalanceamento Tax-Aware"
+              : "Aporte via Plano de Aporte",
         }),
       });
 
       if (res.ok) {
-        setSessionPlan(snapshotPlan);
-        setRecordedIds((prev) =>
+        if (mode === "TAX_AWARE") {
+          setSessionTaxPlan(snapshotTax);
+        } else {
+          setSessionBuyPlan(snapshotBuy);
+        }
+        setRecordedBuyIds((prev) =>
           prev.includes(s.assetId) ? prev : [...prev, s.assetId]
         );
-        const portRes = await fetch("/api/portfolio");
-        if (portRes.ok) {
-          const data = await portRes.json();
-          setSummary(data.summary);
-        }
-        router.refresh();
+        await refreshPortfolioState();
       }
     } finally {
-      setRecordingId(null);
+      setRecordingKey(null);
     }
+  }
+
+  async function handleRecordSell(s: TaxAwareSellSuggestion) {
+    if (s.sellQty <= 0 || s.grossSellBRL <= 0) return;
+    setRecordingKey(`SELL:${s.assetId}`);
+
+    const snapshotTax = sessionTaxPlan ?? liveTaxPlan;
+
+    try {
+      const totalInCurrency =
+        s.currency === "USD" ? s.grossSellUSD : s.grossSellBRL;
+      const unitInCurrency = s.unitPriceNative;
+
+      const res = await fetch("/api/transactions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          assetId: s.assetId,
+          date: new Date().toISOString().slice(0, 10),
+          type: "SELL",
+          quantity: s.sellQty,
+          unitPrice: unitInCurrency,
+          totalAmount: totalInCurrency,
+          notes: "Venda via Rebalanceamento Tax-Aware",
+        }),
+      });
+
+      if (res.ok) {
+        setSessionTaxPlan(snapshotTax);
+        setRecordedSellIds((prev) =>
+          prev.includes(s.assetId) ? prev : [...prev, s.assetId]
+        );
+        setConfirmingSellId(null);
+        await refreshPortfolioState();
+      }
+    } finally {
+      setRecordingKey(null);
+    }
+  }
+
+  function renderBuySuggestionRow(s: ContributionSuggestion) {
+    const isRecorded = recordedBuyIds.includes(s.assetId);
+    const isRecording = recordingKey === `BUY:${s.assetId}`;
+    const assetMeta = assetById.get(s.assetId);
+    const showThesisBar = Boolean(
+      assetMeta && (assetMeta.reviewNeedsAttention || assetMeta.thesisSummary)
+    );
+
+    return (
+      <div key={s.assetId} className="px-4 py-3.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
+                {s.ticker}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{
+                    backgroundColor: getAssetClassColor(s.assetClass, theme),
+                  }}
+                />
+                {ASSET_CLASS_LABELS[s.assetClass]}
+              </span>
+              {s.sector && s.assetClass !== "FIXED_INCOME" && (
+                <span className="truncate text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                  {s.sector}
+                </span>
+              )}
+            </div>
+            <p className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+              {maskQty(s.suggestedQty, isPrivate, s.assetClass)}{" "}
+              {s.assetClass === "FIXED_INCOME" ? "reais" : "unid."}
+              {s.assetClass !== "FIXED_INCOME" &&
+                ` · ${formatBRL(s.unitPriceBRL)}`}
+              {s.currency === "USD" && (
+                <span className="ml-1 text-slate-400 dark:text-slate-500">
+                  ({maskUSD(s.investUSD, isPrivate)})
+                </span>
+              )}
+            </p>
+            <p className="mt-0.5 font-mono text-[10px] text-slate-400 tabular-nums dark:text-slate-500">
+              Meta: {Math.round(s.currentFillPct)}% →{" "}
+              <span className="font-semibold text-slate-600 dark:text-slate-300">
+                {Math.round(s.postFillPct)}%
+              </span>
+              {" · "}Classe {formatSignedPp(s.classDiffBeforePp)} →{" "}
+              {formatSignedPp(s.classDiffAfterPp)} pp
+            </p>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2.5">
+            <span className="font-mono text-sm font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
+              {maskBRL(s.investBRL, isPrivate)}
+            </span>
+            <button
+              type="button"
+              disabled={isRecording || isRecorded}
+              onClick={() => handleRecordBuy(s)}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors",
+                isRecorded
+                  ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  : "bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-60"
+              )}
+            >
+              {isRecorded ? (
+                <>
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  OK
+                </>
+              ) : isRecording ? (
+                "..."
+              ) : (
+                <>
+                  <PlusCircle className="h-3.5 w-3.5" />
+                  Registrar
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Inline Thesis Check Strip */}
+        {showThesisBar && assetMeta && (
+          <div
+            className={cn(
+              "mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 text-[11px]",
+              assetMeta.reviewNeedsAttention
+                ? "border border-amber-200/80 bg-amber-50/70 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+                : "border border-slate-200/70 bg-slate-50/80 text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300"
+            )}
+          >
+            <div className="min-w-0 flex-1 space-y-0.5">
+              {assetMeta.reviewNeedsAttention && assetMeta.reviewReason && (
+                <p className="font-semibold">{assetMeta.reviewReason}</p>
+              )}
+              {assetMeta.thesisSummary && (
+                <p className="truncate opacity-85" title={assetMeta.thesisSummary}>
+                  Tese: {assetMeta.thesisSummary}
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {assetMeta.reviewNeedsAttention && (
+                <button
+                  type="button"
+                  disabled={updatingThesisId === assetMeta.id}
+                  onClick={() =>
+                    handleQuickThesisAction(assetMeta, {
+                      markReviewedNow: true,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-3 w-3" />
+                  Tese OK hoje
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={updatingThesisId === assetMeta.id}
+                onClick={() =>
+                  handleQuickThesisAction(assetMeta, {
+                    thesisStatus: "HOLD_ONLY",
+                  })
+                }
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <PauseCircle className="h-3 w-3" />
+                Quarentena
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
   }
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Compact Header */}
-      <div className="flex items-center justify-between gap-2">
+      {/* Compact Header + Mode Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl dark:text-slate-100">
           Plano de Aporte
         </h1>
+
+        <div className="grid w-full grid-cols-2 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900">
+          <button
+            type="button"
+            onClick={() => switchMode("BUY_ONLY")}
+            className={cn(
+              "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition",
+              mode === "BUY_ONLY"
+                ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-800 dark:text-slate-100"
+                : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+            )}
+          >
+            <Compass className="h-3.5 w-3.5 shrink-0" />
+            Só Aporte
+          </button>
+          <button
+            type="button"
+            onClick={() => switchMode("TAX_AWARE")}
+            className={cn(
+              "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition",
+              mode === "TAX_AWARE"
+                ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-800 dark:text-slate-100"
+                : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+            )}
+          >
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+            Aporte + Vendas (IR)
+            {(overBandClassCount > 0 || exitPlannedCount > 0) && (
+              <span
+                className="h-1.5 w-1.5 rounded-full bg-rose-500"
+                title="Há classes acima da banda ou ativos em saída gradual"
+              />
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Prominent Amount Input + Collapsible Options */}
@@ -225,7 +678,9 @@ export function ContributionPlanner({
               htmlFor="contribution-amount"
               className="mb-1 block text-xs font-semibold text-slate-500 dark:text-slate-400"
             >
-              Valor do aporte (R$)
+              {mode === "TAX_AWARE"
+                ? "Aporte novo adicional (R$, pode ser 0)"
+                : "Valor do aporte (R$)"}
             </label>
             <input
               id="contribution-amount"
@@ -263,10 +718,183 @@ export function ContributionPlanner({
         {/* Collapsible Options Panel */}
         {optionsOpen && (
           <div className="mt-4 space-y-4 border-t border-slate-100 pt-4 dark:border-slate-800">
-            {/* Strategy Selector (Single-Row Segmented Control) */}
+            {/* Tax-Aware Specific Controls */}
+            {mode === "TAX_AWARE" && (
+              <div className="space-y-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
+                <div>
+                  <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    Alvo das vendas
+                  </p>
+                  <div className="grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-800/60">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTargetMode("BAND_EDGE");
+                        resetSession();
+                      }}
+                      className={cn(
+                        "whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition",
+                        targetMode === "BAND_EDGE"
+                          ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-slate-100"
+                          : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                      )}
+                    >
+                      Borda da banda
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTargetMode("EXACT_TARGET");
+                        resetSession();
+                      }}
+                      className={cn(
+                        "whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition",
+                        targetMode === "EXACT_TARGET"
+                          ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-slate-100"
+                          : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                      )}
+                    >
+                      Meta exata
+                    </button>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    {targetMode === "BAND_EDGE"
+                      ? "Vende apenas o excesso acima do teto da banda 5/25 (menor giro e menor IR)."
+                      : "Traz classes acima da meta de volta ao percentual exato."}
+                  </p>
+                </div>
+
+                <div className="space-y-2 text-xs text-slate-700 dark:text-slate-200">
+                  <label className="flex cursor-pointer items-center gap-2 font-medium">
+                    <input
+                      type="checkbox"
+                      checked={zeroTaxOnly}
+                      onChange={(e) => {
+                        setZeroTaxOnly(e.target.checked);
+                        resetSession();
+                      }}
+                      className="rounded border-slate-300 accent-brand-600"
+                    />
+                    Apenas vendas sem IR (Modo Zero-IR)
+                  </label>
+
+                  <label className="flex cursor-pointer items-start gap-2 font-medium">
+                    <input
+                      type="checkbox"
+                      checked={respectBr20kExemption}
+                      onChange={(e) => {
+                        setRespectBr20kExemption(e.target.checked);
+                        resetSession();
+                      }}
+                      className="mt-0.5 rounded border-slate-300 accent-brand-600"
+                    />
+                    <span>
+                      Respeitar isenção R$ 20k/mês (Ações BR)
+                      <span className="block font-mono text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                        Usado no mês:{" "}
+                        {maskBRL(taxContext.brStockMonthlySoldBRL, isPrivate)} ·
+                        Disponível:{" "}
+                        {maskBRL(
+                          taxContext.brStockExemptionRemainingBRL,
+                          isPrivate
+                        )}
+                      </span>
+                    </span>
+                  </label>
+
+                  <label className="flex cursor-pointer items-center gap-2 font-medium">
+                    <input
+                      type="checkbox"
+                      checked={includeExitPlannedSells}
+                      onChange={(e) => {
+                        setIncludeExitPlannedSells(e.target.checked);
+                        resetSession();
+                      }}
+                      className="rounded border-slate-300 accent-brand-600"
+                    />
+                    Incluir ativos em Saída gradual ({exitPlannedCount})
+                  </label>
+
+                  <label className="flex cursor-pointer items-center gap-2 font-medium">
+                    <input
+                      type="checkbox"
+                      checked={includeFixedIncomeSells}
+                      onChange={(e) => {
+                        setIncludeFixedIncomeSells(e.target.checked);
+                        resetSession();
+                      }}
+                      className="rounded border-slate-300 accent-brand-600"
+                    />
+                    Incluir Renda Fixa nas vendas
+                  </label>
+
+                  <label className="flex cursor-pointer items-center gap-2 font-medium">
+                    <input
+                      type="checkbox"
+                      checked={reserveTaxFromProceeds}
+                      onChange={(e) => {
+                        setReserveTaxFromProceeds(e.target.checked);
+                        resetSession();
+                      }}
+                      className="rounded border-slate-300 accent-brand-600"
+                    />
+                    Descontar IR estimado do valor de recompra
+                  </label>
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300">
+                      Máximo de vendas
+                    </span>
+                    <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                      {maxSellAssets}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={10}
+                    value={maxSellAssets}
+                    onChange={(e) => {
+                      setMaxSellAssets(Number(e.target.value));
+                      resetSession();
+                    }}
+                    aria-label="Quantidade máxima de vendas"
+                    className="h-2 w-full cursor-pointer accent-brand-600"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Sector-Aware Toggle */}
+            {hasAnySectorGoals && (
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 text-xs font-medium text-slate-700 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={respectSectorGoals}
+                  onChange={(e) => {
+                    setRespectSectorGoals(e.target.checked);
+                    resetSession();
+                  }}
+                  className="mt-0.5 rounded border-slate-300 accent-brand-600"
+                />
+                <span>
+                  <span className="font-semibold">
+                    Respeitar metas setoriais (Classe → Setor → Ativo)
+                  </span>
+                  <span className="mt-0.5 block text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                    Nivela setores da Renda Variável antes de escolher ativos,
+                    evitando inflar setores já acima da meta.
+                  </span>
+                </span>
+              </label>
+            )}
+
+            {/* Strategy Selector */}
             <div>
               <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Critério de balanceamento
+                Critério de balanceamento (compras)
               </p>
               <div className="grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-800/60">
                 <button
@@ -302,16 +930,18 @@ export function ContributionPlanner({
               </div>
               <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
                 {strategy === "RELATIVE"
-                  ? "Nivela classes e ativos pelo % de preenchimento da meta (evita viés de tamanho)."
+                  ? "Nivela classes, setores e ativos pelo % de preenchimento da meta (evita viés de tamanho)."
                   : "Prioriza os maiores déficits absolutos em reais (R$) antes de ratear excedentes."}
               </p>
             </div>
 
-            {/* Max Assets Slider */}
+            {/* Max Buy Assets Slider */}
             <div>
               <div className="mb-1.5 flex items-center justify-between text-xs">
                 <span className="font-semibold text-slate-600 dark:text-slate-300">
-                  Máximo de ativos
+                  {mode === "TAX_AWARE"
+                    ? "Máximo de compras"
+                    : "Máximo de ativos"}
                 </span>
                 <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
                   {maxAssets}
@@ -410,45 +1040,171 @@ export function ContributionPlanner({
         )}
       </section>
 
-      {/* Compact 3-Column Summary Strip */}
-      <div className="grid grid-cols-3 divide-x divide-slate-200/70 overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-2xs dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
-        <div className="min-w-0 px-3 py-2.5 sm:px-4">
-          <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Alocado
-          </p>
-          <p className="mt-0.5 truncate font-mono text-sm font-bold text-emerald-700 tabular-nums sm:text-base dark:text-emerald-400">
-            {maskBRL(plan.totalAllocatedBRL, isPrivate)}
-          </p>
-        </div>
-        <div className="min-w-0 px-3 py-2.5 sm:px-4">
-          <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Sobra
-          </p>
-          <p className="mt-0.5 truncate font-mono text-sm font-bold text-slate-700 tabular-nums sm:text-base dark:text-slate-200">
-            {maskBRL(plan.remainingBRL, isPrivate)}
-          </p>
-        </div>
-        <div className="min-w-0 px-3 py-2.5 sm:px-4">
-          <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Desvio
-          </p>
-          <p
-            className={cn(
-              "mt-0.5 truncate font-mono text-xs font-bold tabular-nums sm:text-sm",
-              driftImproved
-                ? "text-emerald-700 dark:text-emerald-400"
-                : "text-slate-700 dark:text-slate-200"
-            )}
+      {/* Contextual Banner in BUY_ONLY when a class stays OVER_BAND even after the contribution */}
+      {mode === "BUY_ONLY" && remainingOverBandAfterBuyOnly.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/90 bg-amber-50/75 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+          <span className="flex items-center gap-2 font-medium">
+            <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>
+              {remainingOverBandAfterBuyOnly.length === 1
+                ? `${remainingOverBandAfterBuyOnly[0].label} segue acima da banda mesmo após o aporte.`
+                : `${remainingOverBandAfterBuyOnly.length} classes seguem acima da banda mesmo após o aporte.`}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => switchMode("TAX_AWARE")}
+            className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-brand-700 shadow-2xs ring-1 ring-amber-200 hover:bg-amber-50 dark:bg-slate-900 dark:text-brand-300 dark:ring-amber-800"
           >
-            {summary.totalInvestedValueBRL > 0
-              ? `${formatPpNumber(plan.totalDriftBeforePp)} → ${formatPpNumber(plan.totalDriftAfterPp)} pp`
-              : `${formatPpNumber(plan.totalDriftAfterPp)} pp`}
-          </p>
+            Simular Tax-Aware →
+          </button>
         </div>
-      </div>
+      )}
 
-      {/* Collapsible Class Impact Preview (Before -> After) */}
-      {plan.totalAllocatedBRL > 0 && visibleClassImpacts.length > 0 && (
+      {/* Thesis-blocked & Sector Warnings Strip */}
+      {(activeThesisBlockedTickers.length > 0 ||
+        activeSectorWarnings.length > 0) && (
+        <div className="space-y-1.5 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-2.5 text-[11px] text-slate-600 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-300">
+          {activeThesisBlockedTickers.length > 0 && (
+            <p className="flex items-center gap-1.5">
+              <PauseCircle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>
+                <strong>Bloqueados por tese</strong> (Quarentena/Saída):{" "}
+                <span className="font-mono">
+                  {activeThesisBlockedTickers.join(", ")}
+                </span>
+              </span>
+            </p>
+          )}
+          {activeSectorWarnings.map((w) => (
+            <p
+              key={`${w.assetClass}::${w.sector}`}
+              className="flex items-center gap-1.5"
+            >
+              <Layers className="h-3.5 w-3.5 shrink-0 text-brand-600 dark:text-brand-400" />
+              <span>{w.message}</span>
+            </p>
+          ))}
+        </div>
+      )}
+
+      {/* Summary KPI Strip */}
+      {mode === "BUY_ONLY" ? (
+        <div className="grid grid-cols-3 divide-x divide-slate-200/70 overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-2xs dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
+          <div className="min-w-0 px-3 py-2.5 sm:px-4">
+            <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Alocado
+            </p>
+            <p className="mt-0.5 truncate font-mono text-sm font-bold text-emerald-700 tabular-nums sm:text-base dark:text-emerald-400">
+              {maskBRL(buyPlan.totalAllocatedBRL, isPrivate)}
+            </p>
+          </div>
+          <div className="min-w-0 px-3 py-2.5 sm:px-4">
+            <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Sobra
+            </p>
+            <p className="mt-0.5 truncate font-mono text-sm font-bold text-slate-700 tabular-nums sm:text-base dark:text-slate-200">
+              {maskBRL(buyPlan.remainingBRL, isPrivate)}
+            </p>
+          </div>
+          <div className="min-w-0 px-3 py-2.5 sm:px-4">
+            <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Desvio
+            </p>
+            <p
+              className={cn(
+                "mt-0.5 truncate font-mono text-xs font-bold tabular-nums sm:text-sm",
+                driftImproved
+                  ? "text-emerald-700 dark:text-emerald-400"
+                  : "text-slate-700 dark:text-slate-200"
+              )}
+            >
+              {summary.totalInvestedValueBRL > 0
+                ? `${formatPpNumber(activeDriftBefore)} → ${formatPpNumber(activeDriftAfter)} pp`
+                : `${formatPpNumber(activeDriftAfter)} pp`}
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 divide-y divide-slate-200/70 overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-2xs sm:grid-cols-4 sm:divide-x sm:divide-y-0 dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
+          <div className="min-w-0 border-r border-slate-200/70 px-3 py-2.5 sm:border-r-0 sm:px-4 dark:border-slate-800">
+            <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Vendas
+            </p>
+            <p className="mt-0.5 truncate font-mono text-sm font-bold text-rose-600 tabular-nums sm:text-base dark:text-rose-400">
+              {maskBRL(taxPlan.totalGrossSellBRL, isPrivate)}
+            </p>
+          </div>
+          <div className="min-w-0 px-3 py-2.5 sm:px-4">
+            <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              IR estimado
+            </p>
+            <p
+              className={cn(
+                "mt-0.5 truncate font-mono text-sm font-bold tabular-nums sm:text-base",
+                taxPlan.totalEstimatedTaxBRL <= 0.005
+                  ? "text-emerald-700 dark:text-emerald-400"
+                  : "text-amber-700 dark:text-amber-400"
+              )}
+            >
+              {maskBRL(taxPlan.totalEstimatedTaxBRL, isPrivate)}
+            </p>
+          </div>
+          <div className="min-w-0 border-r border-slate-200/70 px-3 py-2.5 sm:border-r-0 sm:px-4 dark:border-slate-800">
+            <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Compras
+            </p>
+            <p className="mt-0.5 truncate font-mono text-sm font-bold text-emerald-700 tabular-nums sm:text-base dark:text-emerald-400">
+              {maskBRL(taxPlan.totalBoughtBRL, isPrivate)}
+            </p>
+          </div>
+          <div className="min-w-0 px-3 py-2.5 sm:px-4">
+            <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Desvio
+            </p>
+            <p
+              className={cn(
+                "mt-0.5 truncate font-mono text-xs font-bold tabular-nums sm:text-sm",
+                driftImproved
+                  ? "text-emerald-700 dark:text-emerald-400"
+                  : "text-slate-700 dark:text-slate-200"
+              )}
+            >
+              {formatPpNumber(activeDriftBefore)} →{" "}
+              {formatPpNumber(activeDriftAfter)} pp
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Tax-Aware Warnings */}
+      {mode === "TAX_AWARE" && taxPlan.warnings.length > 0 && (
+        <div className="space-y-1.5">
+          {taxPlan.warnings.map((w) => (
+            <div
+              key={w.code}
+              className={cn(
+                "flex items-start gap-2 rounded-xl border px-3.5 py-2 text-xs",
+                w.severity === "warning"
+                  ? "border-amber-200 bg-amber-50/80 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+                  : "border-slate-200/80 bg-slate-50/80 text-slate-600 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-300"
+              )}
+            >
+              {w.severity === "warning" ? (
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              ) : (
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-600 dark:text-brand-400" />
+              )}
+              <span>{w.message}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Collapsible Class & Sector Impact Preview */}
+      {((mode === "BUY_ONLY" && buyPlan.totalAllocatedBRL > 0) ||
+        (mode === "TAX_AWARE" &&
+          (taxPlan.totalGrossSellBRL > 0 || taxPlan.totalBoughtBRL > 0))) && (
         <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <button
             type="button"
@@ -459,11 +1215,7 @@ export function ContributionPlanner({
             <div className="flex min-w-0 items-center gap-2">
               <TrendingDown className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <span className="truncate text-xs font-bold text-slate-900 sm:text-sm dark:text-slate-100">
-                Impacto por classe
-              </span>
-              <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                {fundedClassCount}{" "}
-                {fundedClassCount === 1 ? "classe" : "classes"}
+                Impacto por classe{activeSectorImpacts.length > 0 ? " e setor" : ""}
               </span>
             </div>
             {impactOpen ? (
@@ -474,74 +1226,299 @@ export function ContributionPlanner({
           </button>
 
           {impactOpen && (
-            <div className="space-y-2.5 border-t border-slate-100 px-4 py-3.5 dark:border-slate-800">
-              {visibleClassImpacts.map((cls) => {
-                const color = getAssetClassColor(cls.assetClass, theme);
-                const beforeWidth = Math.min(
-                  100,
-                  Math.max(0, cls.actualPctBefore)
-                );
-                const afterWidth = Math.min(
-                  100,
-                  Math.max(0, cls.actualPctAfter)
-                );
-                const targetPos = Math.min(100, Math.max(0, cls.targetPct));
-                const closerToTarget =
-                  Math.abs(cls.diffAfterPp) < Math.abs(cls.diffBeforePp) - 0.05;
+            <div className="space-y-4 border-t border-slate-100 px-4 py-3.5 dark:border-slate-800">
+              <div className="space-y-2.5">
+                {(mode === "TAX_AWARE"
+                  ? taxPlan.classImpacts.filter(
+                      (c) =>
+                        c.targetPct > 0 ||
+                        c.actualPctBefore > 0 ||
+                        c.soldBRL > 0 ||
+                        c.boughtBRL > 0
+                    )
+                  : buyPlan.classImpacts
+                      .filter(
+                        (c) =>
+                          c.targetPct > 0 ||
+                          c.actualPctBefore > 0 ||
+                          c.allocatedBRL > 0
+                      )
+                      .map((c) => ({
+                        ...c,
+                        soldBRL: 0,
+                        boughtBRL: c.allocatedBRL,
+                      }))
+                ).map((cls) => {
+                  const color = getAssetClassColor(cls.assetClass, theme);
+                  const beforeWidth = Math.min(
+                    100,
+                    Math.max(0, cls.actualPctBefore)
+                  );
+                  const afterWidth = Math.min(
+                    100,
+                    Math.max(0, cls.actualPctAfter)
+                  );
+                  const targetPos = Math.min(100, Math.max(0, cls.targetPct));
+                  const bandLeft = Math.max(0, Math.min(100, cls.lowerBandPct));
+                  const bandWidth = Math.max(
+                    0,
+                    Math.min(100, cls.upperBandPct) - bandLeft
+                  );
+                  const closerToTarget =
+                    Math.abs(cls.diffAfterPp) < Math.abs(cls.diffBeforePp) - 0.05;
 
-                return (
-                  <div key={cls.assetClass} className="space-y-1">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span
-                          className="h-2 w-2 shrink-0 rounded-full"
-                          style={{ backgroundColor: color }}
-                        />
-                        <span className="truncate font-medium text-slate-800 dark:text-slate-200">
-                          {cls.label}
-                        </span>
-                        {cls.allocatedBRL > 0 && (
-                          <span className="shrink-0 rounded-md bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 tabular-nums dark:bg-emerald-950/60 dark:text-emerald-300">
-                            +{maskBRL(cls.allocatedBRL, isPrivate)}
+                  return (
+                    <div key={cls.assetClass} className="space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: color }}
+                          />
+                          <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                            {cls.label}
                           </span>
-                        )}
+                          {cls.soldBRL > 0 && (
+                            <span className="shrink-0 rounded-md bg-rose-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700 tabular-nums dark:bg-rose-950/60 dark:text-rose-300">
+                              -{maskBRL(cls.soldBRL, isPrivate)}
+                            </span>
+                          )}
+                          {cls.boughtBRL > 0 && (
+                            <span className="shrink-0 rounded-md bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 tabular-nums dark:bg-emerald-950/60 dark:text-emerald-300">
+                              +{maskBRL(cls.boughtBRL, isPrivate)}
+                            </span>
+                          )}
+                          {cls.bandStatusBefore !== cls.bandStatusAfter && (
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                              {bandStatusLabel(cls.bandStatusBefore)} →{" "}
+                              {bandStatusLabel(cls.bandStatusAfter)}
+                            </span>
+                          )}
+                        </div>
+
+                        <span
+                          className={cn(
+                            "shrink-0 font-mono text-[11px] font-semibold tabular-nums",
+                            closerToTarget
+                              ? "text-emerald-700 dark:text-emerald-400"
+                              : "text-slate-500 dark:text-slate-400"
+                          )}
+                        >
+                          {formatSignedPp(cls.diffBeforePp)} →{" "}
+                          {formatSignedPp(cls.diffAfterPp)} pp
+                        </span>
                       </div>
 
-                      <span
-                        className={cn(
-                          "shrink-0 font-mono text-[11px] font-semibold tabular-nums",
-                          closerToTarget
-                            ? "text-emerald-700 dark:text-emerald-400"
-                            : "text-slate-500 dark:text-slate-400"
+                      <div className="relative h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                        {bandWidth > 0 && (
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-y-0 bg-slate-300/60 dark:bg-slate-600/45"
+                            style={{
+                              left: `${bandLeft}%`,
+                              width: `${bandWidth}%`,
+                            }}
+                          />
                         )}
-                      >
-                        {formatSignedPp(cls.diffBeforePp)} →{" "}
-                        {formatSignedPp(cls.diffAfterPp)} pp
-                      </span>
+                        <div
+                          className="absolute inset-y-0 left-0 rounded-full opacity-35"
+                          style={{
+                            width: `${Math.max(beforeWidth, afterWidth)}%`,
+                            backgroundColor: color,
+                          }}
+                        />
+                        <div
+                          className="absolute inset-y-0 left-0 rounded-full transition-[width]"
+                          style={{
+                            width: `${afterWidth}%`,
+                            backgroundColor: color,
+                          }}
+                        />
+                        {targetPos > 0 && targetPos < 100 && (
+                          <span
+                            aria-hidden="true"
+                            title={`Meta: ${formatPpNumber(cls.targetPct)}%`}
+                            className="absolute inset-y-0 w-0.5 bg-slate-900/75 dark:bg-slate-100/80"
+                            style={{ left: `${targetPos}%` }}
+                          />
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Sector Impact Sub-Section */}
+              {respectSectorGoals && activeSectorImpacts.length > 0 && (
+                <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    Impacto por setor (RV)
+                  </p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {activeSectorImpacts
+                      .filter(
+                        (s) =>
+                          s.allocatedBRL > 0 || Math.abs(s.diffBeforePp) > 1
+                      )
+                      .slice(0, 8)
+                      .map((s) => (
+                        <div
+                          key={`${s.assetClass}::${s.sector}`}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-slate-50/80 px-2.5 py-1.5 text-[11px] dark:bg-slate-800/40"
+                        >
+                          <div className="min-w-0">
+                            <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
+                              {s.sector}
+                            </span>
+                            <span className="ml-1 text-[10px] text-slate-400 dark:text-slate-500">
+                              {ASSET_CLASS_LABELS[s.assetClass]}
+                            </span>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
+                            {s.allocatedBRL > 0 && (
+                              <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                                +{maskBRL(s.allocatedBRL, isPrivate)}
+                              </span>
+                            )}
+                            <span className="text-slate-500 dark:text-slate-400">
+                              {formatSignedPp(s.diffBeforePp)} →{" "}
+                              {formatSignedPp(s.diffAfterPp)} pp
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* TAX-AWARE SELL SUGGESTIONS */}
+      {mode === "TAX_AWARE" && (
+        <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 dark:border-slate-800">
+            <div className="flex items-center gap-2">
+              <ArrowDownCircle className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                1. Sugestões de Venda (Tax-Aware)
+              </h2>
+            </div>
+            <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">
+              {targetMode === "BAND_EDGE" ? "Borda 5/25" : "Meta exata"}
+              {zeroTaxOnly && " · Zero IR"}
+              {taxPlan.totalTaxLossHarvestedBRL > 0 &&
+                ` · Crédito prej. ${maskBRL(taxPlan.totalTaxLossHarvestedBRL, isPrivate)}`}
+            </span>
+          </div>
+
+          {taxPlan.sellSuggestions.length === 0 ? (
+            <div className="px-4 py-8 text-center text-sm text-slate-400 dark:text-slate-500">
+              Nenhuma venda necessária — nenhuma classe ultrapassa{" "}
+              {targetMode === "BAND_EDGE"
+                ? "a banda de tolerância após o aporte."
+                : "a meta após o aporte."}
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {taxPlan.sellSuggestions.map((s) => {
+                const isRecorded = recordedSellIds.includes(s.assetId);
+                const isRecording = recordingKey === `SELL:${s.assetId}`;
+                const isConfirming = confirmingSellId === s.assetId;
+                const badge = renderTaxReasonBadge(s, isPrivate);
+
+                return (
+                  <div
+                    key={s.assetId}
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
+                          {s.ticker}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                          <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{
+                              backgroundColor: getAssetClassColor(
+                                s.assetClass,
+                                theme
+                              ),
+                            }}
+                          />
+                          {ASSET_CLASS_LABELS[s.assetClass]}
+                        </span>
+                        {s.isExitPlanned && (
+                          <span className="rounded-md bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
+                            Saída gradual
+                          </span>
+                        )}
+                        <span
+                          className={cn(
+                            "rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold",
+                            badge.className
+                          )}
+                        >
+                          {badge.label}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                        Vender {maskQty(s.sellQty, isPrivate, s.assetClass)}{" "}
+                        {s.assetClass === "FIXED_INCOME" ? "reais" : "unid."}
+                        {s.assetClass !== "FIXED_INCOME" &&
+                          ` · ${formatBRL(s.unitPriceBRL)}`}
+                        {s.currency === "USD" && (
+                          <span className="ml-1 text-slate-400 dark:text-slate-500">
+                            ({maskUSD(s.grossSellUSD, isPrivate)})
+                          </span>
+                        )}
+                      </p>
+                      {s.hasFutureMaturity && (
+                        <p className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                          Atenção: título de Renda Fixa com vencimento futuro —
+                          verifique liquidez/marcação a mercado antes de resgatar.
+                        </p>
+                      )}
                     </div>
 
-                    <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                      <div
-                        className="absolute inset-y-0 left-0 rounded-full opacity-35"
-                        style={{
-                          width: `${Math.max(beforeWidth, afterWidth)}%`,
-                          backgroundColor: color,
-                        }}
-                      />
-                      <div
-                        className="absolute inset-y-0 left-0 rounded-full transition-[width]"
-                        style={{
-                          width: `${afterWidth}%`,
-                          backgroundColor: color,
-                        }}
-                      />
-                      {targetPos > 0 && targetPos < 100 && (
-                        <span
-                          aria-hidden="true"
-                          title={`Meta: ${formatPpNumber(cls.targetPct)}%`}
-                          className="absolute inset-y-0 w-0.5 bg-slate-900/75 dark:bg-slate-100/80"
-                          style={{ left: `${targetPos}%` }}
-                        />
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="font-mono text-sm font-bold text-rose-600 tabular-nums dark:text-rose-400">
+                        -{maskBRL(s.grossSellBRL, isPrivate)}
+                      </span>
+                      {isRecorded ? (
+                        <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          OK
+                        </span>
+                      ) : isConfirming ? (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={isRecording}
+                            onClick={() => handleRecordSell(s)}
+                            className="rounded-xl bg-rose-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+                          >
+                            {isRecording ? "..." : "Confirmar"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isRecording}
+                            onClick={() => setConfirmingSellId(null)}
+                            className="rounded-xl border border-slate-200 px-2 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                          >
+                            Não
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmingSellId(s.assetId)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-950"
+                        >
+                          Registrar venda
+                        </button>
                       )}
                     </div>
                   </div>
@@ -552,17 +1529,20 @@ export function ContributionPlanner({
         </section>
       )}
 
-      {/* Suggestions */}
+      {/* BUY SUGGESTIONS (BOTH MODES) */}
       <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 dark:border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <Compass className="h-4 w-4 text-brand-600 dark:text-brand-400" />
             <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              Sugestão de Compras
+              {mode === "TAX_AWARE"
+                ? "2. Sugestão de Compras (Aporte + Vendas)"
+                : "Sugestão de Compras"}
             </h2>
           </div>
           <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">
-            {plan.strategy === "RELATIVE" ? "Proporcional" : "Déficit R$"} ·{" "}
+            {strategy === "RELATIVE" ? "Proporcional" : "Déficit R$"}
+            {hasAnySectorGoals && respectSectorGoals && " · Setores"} ·{" "}
             {maxAssets} {maxAssets === 1 ? "ativo" : "ativos"}
             {ignoredClasses.length > 0 && ` · -${ignoredClasses.length} cl.`}
             {ignoredTickers.length > 0 && ` · -${ignoredTickers.length} at.`}
@@ -570,17 +1550,17 @@ export function ContributionPlanner({
         </div>
 
         {/* Active Session Recording Banner */}
-        {sessionPlan && recordedIds.length > 0 && (
+        {((mode === "BUY_ONLY" && sessionBuyPlan && recordedBuyIds.length > 0) ||
+          (mode === "TAX_AWARE" &&
+            sessionTaxPlan &&
+            (recordedSellIds.length > 0 || recordedBuyIds.length > 0))) && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 bg-emerald-50/70 px-4 py-2.5 text-xs dark:border-emerald-900/50 dark:bg-emerald-950/40">
             <span className="font-medium text-emerald-800 dark:text-emerald-200">
-              {recordedIds.length} de {sessionPlan.suggestions.length}{" "}
-              {recordedIds.length === 1 ? "registrado" : "registrados"} (
-              <strong className="font-mono tabular-nums">
-                {maskBRL(recordedTotalBRL, isPrivate)}
-              </strong>
-              )
+              {mode === "TAX_AWARE"
+                ? `${recordedSellIds.length}/${sessionTaxPlan?.sellSuggestions.length ?? 0} vendas · ${recordedBuyIds.length}/${sessionTaxPlan?.buySuggestions.length ?? 0} compras registradas`
+                : `${recordedBuyIds.length} de ${sessionBuyPlan?.suggestions.length ?? 0} ${recordedBuyIds.length === 1 ? "registrado" : "registrados"} (${maskBRL(recordedBuyTotalBRL, isPrivate)})`}
             </span>
-            {remainingSessionBudgetBRL > 0.01 ? (
+            {mode === "BUY_ONLY" && remainingSessionBudgetBRL > 0.01 ? (
               <button
                 type="button"
                 onClick={handleRecalculateRemaining}
@@ -588,6 +1568,15 @@ export function ContributionPlanner({
               >
                 <RotateCcw className="h-3 w-3" />
                 Recalcular ({maskBRL(remainingSessionBudgetBRL, isPrivate)})
+              </button>
+            ) : mode === "TAX_AWARE" ? (
+              <button
+                type="button"
+                onClick={resetSession}
+                className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-700 shadow-2xs ring-1 ring-emerald-200 transition-colors hover:bg-emerald-50 dark:bg-slate-900 dark:text-emerald-300 dark:ring-emerald-800 dark:hover:bg-slate-800"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Atualizar simulação
               </button>
             ) : (
               <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300">
@@ -598,97 +1587,37 @@ export function ContributionPlanner({
           </div>
         )}
 
-        {plan.suggestions.length === 0 ? (
+        {(mode === "TAX_AWARE"
+          ? taxPlan.buySuggestions
+          : buyPlan.suggestions
+        ).length === 0 ? (
           <div className="px-4 py-10 text-center text-sm text-slate-400 dark:text-slate-500">
-            {amountBRL <= 0
-              ? "Informe um valor para calcular as sugestões."
-              : "Valor insuficiente para o lote mínimo dos ativos elegíveis (1 cota B3 ou US$ 5 nos EUA)."}
+            {mode === "TAX_AWARE" && taxPlan.buyBudgetBRL <= 0
+              ? "Sem caixa de compra (sem vendas sugeridas e aporte novo zerado)."
+              : amountBRL <= 0 && mode === "BUY_ONLY"
+                ? "Informe um valor para calcular as sugestões."
+                : "Valor insuficiente para o lote mínimo dos ativos elegíveis (1 cota B3 ou US$ 5 nos EUA)."}
           </div>
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {plan.suggestions.map((s) => {
-              const isRecorded = recordedIds.includes(s.assetId);
-              const isRecording = recordingId === s.assetId;
-              return (
-                <div
-                  key={s.assetId}
-                  className="flex items-center justify-between gap-3 px-4 py-3.5"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
-                        {s.ticker}
-                      </span>
-                      <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                        <span
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{
-                            backgroundColor: getAssetClassColor(
-                              s.assetClass,
-                              theme
-                            ),
-                          }}
-                        />
-                        {ASSET_CLASS_LABELS[s.assetClass]}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                      {maskQty(s.suggestedQty, isPrivate, s.assetClass)}{" "}
-                      {s.assetClass === "FIXED_INCOME" ? "reais" : "unid."}
-                      {s.assetClass !== "FIXED_INCOME" &&
-                        ` · ${formatBRL(s.unitPriceBRL)}`}
-                      {s.currency === "USD" && (
-                        <span className="ml-1 text-slate-400 dark:text-slate-500">
-                          ({maskUSD(s.investUSD, isPrivate)})
-                        </span>
-                      )}
-                    </p>
-                    <p className="mt-0.5 font-mono text-[10px] text-slate-400 tabular-nums dark:text-slate-500">
-                      Meta: {Math.round(s.currentFillPct)}% →{" "}
-                      <span className="font-semibold text-slate-600 dark:text-slate-300">
-                        {Math.round(s.postFillPct)}%
-                      </span>
-                      {" · "}Classe {formatSignedPp(s.classDiffBeforePp)} →{" "}
-                      {formatSignedPp(s.classDiffAfterPp)} pp
-                    </p>
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-2.5">
-                    <span className="font-mono text-sm font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
-                      {maskBRL(s.investBRL, isPrivate)}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={isRecording || isRecorded}
-                      onClick={() => handleRecordContribution(s)}
-                      className={cn(
-                        "inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors",
-                        isRecorded
-                          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                          : "bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-60"
-                      )}
-                    >
-                      {isRecorded ? (
-                        <>
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          OK
-                        </>
-                      ) : isRecording ? (
-                        "..."
-                      ) : (
-                        <>
-                          <PlusCircle className="h-3.5 w-3.5" />
-                          Registrar
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+            {(mode === "TAX_AWARE"
+              ? taxPlan.buySuggestions
+              : buyPlan.suggestions
+            ).map((s) => renderBuySuggestionRow(s))}
           </div>
         )}
       </section>
+
+      {/* Transparent Tax Estimation Disclaimer */}
+      {mode === "TAX_AWARE" && (
+        <p className="px-1 text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
+          Estimativa educativa baseada no preço médio registrado: Ações BR (isento
+          até R$ 20 mil/mês em vendas à vista; 15% acima), FIIs (20%), EUA (15%
+          anual pela Lei 14.754/2023) e Renda Fixa (tabela regressiva ou isento).
+          ETFs e BDRs na B3 não têm isenção de R$ 20 mil. Confira sempre seus
+          informes fiscais antes de emitir DARF ou declarar o IR.
+        </p>
+      )}
     </div>
   );
 }

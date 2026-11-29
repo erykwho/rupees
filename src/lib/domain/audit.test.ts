@@ -116,6 +116,46 @@ describe("computeAuditDiffs", () => {
       after: "20,0%",
     });
   });
+
+  it("emite diffs de bandas de tolerância em GOAL e de tese/revisão em ASSET de forma retrocompatível", () => {
+    const goalBefore: GoalSnapshot = {
+      ...baseGoal,
+      rebalanceAbsBandPp: 5,
+      rebalanceRelBandPct: 25,
+    };
+    const goalAfter: GoalSnapshot = {
+      ...goalBefore,
+      rebalanceAbsBandPp: 4,
+      rebalanceRelBandPct: 20,
+    };
+    const goalDiffs = computeAuditDiffs("GOAL", goalBefore, goalAfter);
+    expect(goalDiffs.map((d) => d.key)).toEqual([
+      "rebalanceAbsBandPp",
+      "rebalanceRelBandPct",
+    ]);
+    expect(goalDiffs[0]).toMatchObject({
+      label: "Banda absoluta",
+      before: "±5,0 pp",
+      after: "±4,0 pp",
+    });
+
+    const assetAfter: AssetSnapshot = {
+      ...baseAsset,
+      thesisStatus: "HOLD_ONLY",
+      thesisSummary: "Aguardar resultado do 4T",
+      lastReviewedAt: "2026-11-29",
+    };
+    const assetDiffs = computeAuditDiffs("ASSET", baseAsset, assetAfter);
+    expect(assetDiffs.map((d) => d.key)).toEqual([
+      "thesisStatus",
+      "thesisSummary",
+      "lastReviewedAt",
+    ]);
+    expect(assetDiffs[0]).toMatchObject({
+      label: "Status da tese",
+      after: "Quarentena",
+    });
+  });
 });
 
 describe("buildEventSummary & buildRevertDescription", () => {

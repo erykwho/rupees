@@ -1,13 +1,19 @@
+import { isAssetBuyBlockedByThesis } from "./asset-thesis";
+import { evaluateToleranceBand } from "./tolerance-bands";
 import {
   ASSET_CLASS_LABELS,
   INVESTMENT_CLASSES,
   type AssetSummary,
   type ContributionClassImpact,
   type ContributionPlanResult,
+  type ContributionSectorImpact,
+  type ContributionSectorWarning,
   type ContributionSuggestion,
   type InvestmentClassKey,
   type PortfolioSummary,
   type RebalanceStrategy,
+  formatPct,
+  isVariableIncomeClass,
 } from "./types";
 
 const EPSILON = 1e-8;
@@ -228,22 +234,56 @@ interface EligibleAssetEntry {
   isFractional: boolean;
 }
 
+interface SectorPool {
+  sector: string;
+  currentValue: number; // Full sector current value (includes quarantined/ignored assets)
+  weight: number; // Portfolio-level target weight (classWeight * sectorGoalPct / 100)
+  assets: EligibleAssetEntry[];
+  minCostBRL: number;
+  viabilityFloorBRL: number;
+}
+
 interface ClassPool {
   assetClass: InvestmentClassKey;
   currentValue: number;
   weight: number;
   assets: EligibleAssetEntry[];
+  sectorPools: SectorPool[];
+  useSectorGoals: boolean;
   minCostBRL: number;
   viabilityFloorBRL: number;
+}
+
+function sortEligibleEntries(
+  assets: EligibleAssetEntry[],
+  strategy: RebalanceStrategy,
+  futureTotalBRL: number
+): EligibleAssetEntry[] {
+  return [...assets].sort((a, b) => {
+    if (strategy === "ABSOLUTE") {
+      const defA = a.weight * futureTotalBRL - a.asset.currentValueBRL;
+      const defB = b.weight * futureTotalBRL - b.asset.currentValueBRL;
+      if (Math.abs(defB - defA) > EPSILON) return defB - defA;
+    }
+    const ratioA = a.asset.currentValueBRL / a.weight;
+    const ratioB = b.asset.currentValueBRL / b.weight;
+    if (Math.abs(ratioA - ratioB) > EPSILON) return ratioA - ratioB;
+    if (Math.abs(b.weight - a.weight) > EPSILON) return b.weight - a.weight;
+    return a.asset.ticker.localeCompare(b.asset.ticker);
+  });
 }
 
 function buildClassPools(
   summary: PortfolioSummary,
   eligibleAssets: EligibleAssetEntry[],
   strategy: RebalanceStrategy,
-  futureTotalBRL: number
+  futureTotalBRL: number,
+  respectSectorGoals: boolean
 ): ClassPool[] {
   const classSummaryMap = new Map(summary.classes.map((c) => [c.assetClass, c]));
+  const sectorSummaryMap = new Map(
+    summary.sectors.map((s) => [`${s.assetClass}::${s.sector}`, s])
+  );
   const grouped = new Map<InvestmentClassKey, EligibleAssetEntry[]>();
 
   for (const entry of eligibleAssets) {
@@ -257,28 +297,68 @@ function buildClassPools(
     const cls = classSummaryMap.get(assetClass);
     if (!cls || cls.targetPct <= EPSILON) continue;
 
-    const sortedAssets = [...assets].sort((a, b) => {
-      if (strategy === "ABSOLUTE") {
-        const defA = a.weight * futureTotalBRL - a.asset.currentValueBRL;
-        const defB = b.weight * futureTotalBRL - b.asset.currentValueBRL;
-        if (Math.abs(defB - defA) > EPSILON) return defB - defA;
-      }
-      const ratioA = a.asset.currentValueBRL / a.weight;
-      const ratioB = b.asset.currentValueBRL / b.weight;
-      if (Math.abs(ratioA - ratioB) > EPSILON) return ratioA - ratioB;
-      if (Math.abs(b.weight - a.weight) > EPSILON) return b.weight - a.weight;
-      return a.asset.ticker.localeCompare(b.asset.ticker);
-    });
-
+    const sortedAssets = sortEligibleEntries(assets, strategy, futureTotalBRL);
     const minCostBRL = Math.min(...sortedAssets.map((a) => a.minAmountBRL));
     const hasFractional = sortedAssets.some((a) => a.isFractional);
     const viabilityFloorBRL = hasFractional ? minCostBRL : 0.5 * minCostBRL;
 
+    const classWeight = cls.targetPct / 100;
+    let sectorPools: SectorPool[] = [];
+    let useSectorGoals = false;
+
+    if (
+      respectSectorGoals &&
+      isVariableIncomeClass(assetClass) &&
+      cls.hasSectorGoals
+    ) {
+      const bySector = new Map<string, EligibleAssetEntry[]>();
+      for (const entry of sortedAssets) {
+        const list = bySector.get(entry.asset.sector);
+        if (list) list.push(entry);
+        else bySector.set(entry.asset.sector, [entry]);
+      }
+
+      const candidateSectorPools: SectorPool[] = [];
+      for (const [sector, sectorAssets] of bySector.entries()) {
+        const secSummary = sectorSummaryMap.get(`${assetClass}::${sector}`);
+        // Always measure real sector exposure including quarantined/ignored assets
+        const sectorCurrentVal =
+          secSummary?.currentValueBRL ??
+          sectorAssets.reduce((sum, e) => sum + e.asset.currentValueBRL, 0);
+        const sectorWeight =
+          secSummary && secSummary.goalTargetPct !== null
+            ? secSummary.goalTargetPct > EPSILON
+              ? classWeight * (secSummary.goalTargetPct / 100)
+              : 0
+            : sectorAssets.reduce((sum, e) => sum + e.weight, 0);
+
+        if (sectorWeight <= EPSILON) continue;
+
+        const secMinCost = Math.min(...sectorAssets.map((a) => a.minAmountBRL));
+        const secHasFrac = sectorAssets.some((a) => a.isFractional);
+        candidateSectorPools.push({
+          sector,
+          currentValue: sectorCurrentVal,
+          weight: sectorWeight,
+          assets: sortEligibleEntries(sectorAssets, strategy, futureTotalBRL),
+          minCostBRL: secMinCost,
+          viabilityFloorBRL: secHasFrac ? secMinCost : 0.5 * secMinCost,
+        });
+      }
+
+      if (candidateSectorPools.length > 0) {
+        sectorPools = candidateSectorPools;
+        useSectorGoals = true;
+      }
+    }
+
     pools.push({
       assetClass,
       currentValue: cls.currentValueBRL,
-      weight: cls.targetPct / 100,
+      weight: classWeight,
       assets: sortedAssets,
+      sectorPools,
+      useSectorGoals,
       minCostBRL,
       viabilityFloorBRL,
     });
@@ -357,28 +437,94 @@ function solveStage1Classes(
   return { fundedPools: [], classBudgets: new Map() };
 }
 
-function evaluateIntraClassError(
-  pool: ClassPool,
-  selectedCount: number,
+function solveStageSectorPools(
+  sectorPools: SectorPool[],
   classBudget: number,
+  maxSectors: number,
+  strategy: RebalanceStrategy,
+  futureTotalBRL: number
+): { fundedSectors: SectorPool[]; sectorBudgets: Map<string, number> } {
+  let active = [...sectorPools];
+
+  while (active.length > 0) {
+    const items: WaterFillingItem[] = active.map((s) => ({
+      id: s.sector,
+      currentValue: s.currentValue,
+      weight: s.weight,
+    }));
+    const allocMap = solveWaterFilling(
+      items,
+      classBudget,
+      strategy,
+      futureTotalBRL
+    );
+
+    const funded = active.filter((s) => (allocMap.get(s.sector) ?? 0) > EPSILON);
+    if (funded.length === 0) {
+      return { fundedSectors: [], sectorBudgets: new Map() };
+    }
+
+    if (funded.length > maxSectors) {
+      const prioritized = [...funded].sort((a, b) => {
+        const allocA = allocMap.get(a.sector) ?? 0;
+        const allocB = allocMap.get(b.sector) ?? 0;
+        if (strategy === "ABSOLUTE") {
+          if (Math.abs(allocB - allocA) > EPSILON) return allocB - allocA;
+        }
+        const ratioA = a.currentValue / a.weight;
+        const ratioB = b.currentValue / b.weight;
+        if (Math.abs(ratioA - ratioB) > EPSILON) return ratioA - ratioB;
+        if (Math.abs(allocB - allocA) > EPSILON) return allocB - allocA;
+        if (Math.abs(b.weight - a.weight) > EPSILON) return b.weight - a.weight;
+        return a.sector.localeCompare(b.sector, "pt-BR");
+      });
+      active = prioritized.slice(0, maxSectors);
+      continue;
+    }
+
+    if (funded.length > 1) {
+      const infeasible = funded.filter(
+        (s) => (allocMap.get(s.sector) ?? 0) < s.viabilityFloorBRL - EPSILON
+      );
+      if (infeasible.length > 0) {
+        infeasible.sort((a, b) => {
+          const scoreA = (allocMap.get(a.sector) ?? 0) / a.minCostBRL;
+          const scoreB = (allocMap.get(b.sector) ?? 0) / b.minCostBRL;
+          return scoreA - scoreB;
+        });
+        const dropSector = infeasible[0].sector;
+        active = funded.filter((s) => s.sector !== dropSector);
+        continue;
+      }
+    }
+
+    const sectorBudgets = new Map<string, number>();
+    for (const s of funded) {
+      sectorBudgets.set(s.sector, allocMap.get(s.sector) ?? 0);
+    }
+    return { fundedSectors: funded, sectorBudgets };
+  }
+
+  return { fundedSectors: [], sectorBudgets: new Map() };
+}
+
+function evaluateAssetListError(
+  allAssets: EligibleAssetEntry[],
+  selectedCount: number,
+  budget: number,
   strategy: RebalanceStrategy,
   futureTotalBRL: number
 ): number {
-  const chosen = pool.assets.slice(0, selectedCount);
+  const chosen = allAssets.slice(0, selectedCount);
   const chosenItems: WaterFillingItem[] = chosen.map((entry) => ({
     id: entry.asset.id,
     currentValue: entry.asset.currentValueBRL,
     weight: entry.weight,
   }));
-  const allocMap = solveWaterFilling(
-    chosenItems,
-    classBudget,
-    strategy,
-    futureTotalBRL
-  );
+  const allocMap = solveWaterFilling(chosenItems, budget, strategy, futureTotalBRL);
 
   if (strategy === "ABSOLUTE") {
-    return pool.assets.reduce((sum, entry) => {
+    return allAssets.reduce((sum, entry) => {
       const alloc = allocMap.get(entry.asset.id) ?? 0;
       const diff =
         entry.asset.currentValueBRL + alloc - entry.weight * futureTotalBRL;
@@ -386,22 +532,193 @@ function evaluateIntraClassError(
     }, 0);
   }
 
-  // Weighted chi-squared objective against ideal class-level fill target
-  const totalClassEligibleW = pool.assets.reduce((s, a) => s + a.weight, 0);
-  const totalClassEligibleV = pool.assets.reduce(
-    (s, a) => s + a.asset.currentValueBRL,
-    0
-  );
-  const idealLevel =
-    totalClassEligibleW > EPSILON
-      ? (totalClassEligibleV + classBudget) / totalClassEligibleW
-      : 0;
+  const totalW = allAssets.reduce((s, a) => s + a.weight, 0);
+  const totalV = allAssets.reduce((s, a) => s + a.asset.currentValueBRL, 0);
+  const idealLevel = totalW > EPSILON ? (totalV + budget) / totalW : 0;
 
-  return pool.assets.reduce((sum, entry) => {
+  return allAssets.reduce((sum, entry) => {
     const alloc = allocMap.get(entry.asset.id) ?? 0;
     const diff = entry.asset.currentValueBRL + alloc - entry.weight * idealLevel;
     return sum + (diff * diff) / entry.weight;
   }, 0);
+}
+
+function allocateInsideSectorAwareClass(
+  pool: ClassPool,
+  classSlots: number,
+  classBudget: number,
+  strategy: RebalanceStrategy,
+  futureTotalBRL: number
+): Array<{ entry: EligibleAssetEntry; targetAllocBRL: number }> {
+  if (classSlots <= 0 || classBudget <= EPSILON || pool.sectorPools.length === 0) {
+    return [];
+  }
+
+  const { fundedSectors, sectorBudgets } = solveStageSectorPools(
+    pool.sectorPools,
+    classBudget,
+    classSlots,
+    strategy,
+    futureTotalBRL
+  );
+
+  if (fundedSectors.length === 0) {
+    return [];
+  }
+
+  const sectorSlots = new Map<string, number>();
+  for (const sec of fundedSectors) {
+    sectorSlots.set(sec.sector, 1);
+  }
+
+  let usedSlots = fundedSectors.length;
+
+  while (usedSlots < classSlots) {
+    let bestSector: string | null = null;
+    let bestGain = EPSILON;
+
+    for (const sec of fundedSectors) {
+      const currentSlots = sectorSlots.get(sec.sector) ?? 0;
+      if (currentSlots >= sec.assets.length) continue;
+
+      const secBudget = sectorBudgets.get(sec.sector) ?? 0;
+      if (secBudget <= EPSILON) continue;
+
+      const errNow = evaluateAssetListError(
+        sec.assets,
+        currentSlots,
+        secBudget,
+        strategy,
+        futureTotalBRL
+      );
+      const errNext = evaluateAssetListError(
+        sec.assets,
+        currentSlots + 1,
+        secBudget,
+        strategy,
+        futureTotalBRL
+      );
+      const gain = errNow - errNext;
+
+      if (gain > bestGain) {
+        bestGain = gain;
+        bestSector = sec.sector;
+      }
+    }
+
+    if (!bestSector) break;
+    sectorSlots.set(bestSector, (sectorSlots.get(bestSector) ?? 0) + 1);
+    usedSlots += 1;
+  }
+
+  const selected: Array<{ entry: EligibleAssetEntry; targetAllocBRL: number }> =
+    [];
+
+  for (const sec of fundedSectors) {
+    const count = sectorSlots.get(sec.sector) ?? 0;
+    const secBudget = sectorBudgets.get(sec.sector) ?? 0;
+    if (count <= 0 || secBudget <= EPSILON) continue;
+
+    const chosen = sec.assets.slice(0, count);
+    const allocMap = solveWaterFilling(
+      chosen.map((e) => ({
+        id: e.asset.id,
+        currentValue: e.asset.currentValueBRL,
+        weight: e.weight,
+      })),
+      secBudget,
+      strategy,
+      futureTotalBRL
+    );
+
+    for (const entry of chosen) {
+      const alloc = allocMap.get(entry.asset.id) ?? 0;
+      if (alloc > EPSILON) {
+        selected.push({ entry, targetAllocBRL: alloc });
+      }
+    }
+  }
+
+  return selected;
+}
+
+function evaluateIntraClassError(
+  pool: ClassPool,
+  selectedCount: number,
+  classBudget: number,
+  strategy: RebalanceStrategy,
+  futureTotalBRL: number
+): number {
+  if (!pool.useSectorGoals) {
+    return evaluateAssetListError(
+      pool.assets,
+      selectedCount,
+      classBudget,
+      strategy,
+      futureTotalBRL
+    );
+  }
+
+  const chosen = allocateInsideSectorAwareClass(
+    pool,
+    selectedCount,
+    classBudget,
+    strategy,
+    futureTotalBRL
+  );
+  const allocByAsset = new Map(
+    chosen.map((item) => [item.entry.asset.id, item.targetAllocBRL])
+  );
+  const allocBySector = new Map<string, number>();
+  for (const item of chosen) {
+    allocBySector.set(
+      item.entry.asset.sector,
+      (allocBySector.get(item.entry.asset.sector) ?? 0) + item.targetAllocBRL
+    );
+  }
+
+  if (strategy === "ABSOLUTE") {
+    const sectorErr = pool.sectorPools.reduce((sum, sec) => {
+      const alloc = allocBySector.get(sec.sector) ?? 0;
+      const diff = sec.currentValue + alloc - sec.weight * futureTotalBRL;
+      return sum + diff * diff;
+    }, 0);
+    const assetErr = pool.assets.reduce((sum, entry) => {
+      const alloc = allocByAsset.get(entry.asset.id) ?? 0;
+      const diff =
+        entry.asset.currentValueBRL + alloc - entry.weight * futureTotalBRL;
+      return sum + diff * diff;
+    }, 0);
+    return sectorErr + assetErr;
+  }
+
+  const totalSecW = pool.sectorPools.reduce((s, sec) => s + sec.weight, 0);
+  const totalSecV = pool.sectorPools.reduce((s, sec) => s + sec.currentValue, 0);
+  const idealSecLevel =
+    totalSecW > EPSILON ? (totalSecV + classBudget) / totalSecW : 0;
+
+  const sectorErr = pool.sectorPools.reduce((sum, sec) => {
+    const alloc = allocBySector.get(sec.sector) ?? 0;
+    const diff = sec.currentValue + alloc - sec.weight * idealSecLevel;
+    return sum + (diff * diff) / sec.weight;
+  }, 0);
+
+  const totalAssetW = pool.assets.reduce((s, a) => s + a.weight, 0);
+  const totalAssetV = pool.assets.reduce(
+    (s, a) => s + a.asset.currentValueBRL,
+    0
+  );
+  const idealAssetLevel =
+    totalAssetW > EPSILON ? (totalAssetV + classBudget) / totalAssetW : 0;
+
+  const assetErr = pool.assets.reduce((sum, entry) => {
+    const alloc = allocByAsset.get(entry.asset.id) ?? 0;
+    const diff =
+      entry.asset.currentValueBRL + alloc - entry.weight * idealAssetLevel;
+    return sum + (diff * diff) / entry.weight;
+  }, 0);
+
+  return sectorErr + assetErr;
 }
 
 function allocateSlotsAndStage2(
@@ -425,7 +742,10 @@ function allocateSlotsAndStage2(
 
     for (const pool of fundedPools) {
       const currentSlots = slots.get(pool.assetClass) ?? 0;
-      if (currentSlots >= pool.assets.length) continue;
+      const maxSlotsInClass = pool.useSectorGoals
+        ? pool.sectorPools.reduce((sum, s) => sum + s.assets.length, 0)
+        : pool.assets.length;
+      if (currentSlots >= maxSlotsInClass) continue;
 
       const budget = classBudgets.get(pool.assetClass) ?? 0;
       if (budget <= EPSILON) continue;
@@ -464,6 +784,19 @@ function allocateSlotsAndStage2(
     const count = slots.get(pool.assetClass) ?? 0;
     const budget = classBudgets.get(pool.assetClass) ?? 0;
     if (count <= 0 || budget <= EPSILON) continue;
+
+    if (pool.useSectorGoals) {
+      selected.push(
+        ...allocateInsideSectorAwareClass(
+          pool,
+          count,
+          budget,
+          strategy,
+          futureTotalBRL
+        )
+      );
+      continue;
+    }
 
     const chosen = pool.assets.slice(0, count);
     const allocMap = solveWaterFilling(
@@ -719,6 +1052,21 @@ function buildClassImpacts(
         driftAfterAbsSum += Math.abs(diffAfterPp);
       }
 
+      const bandBefore = evaluateToleranceBand({
+        targetPct,
+        actualPct: actualPctBefore,
+        currentValueBRL: currentVal,
+        totalValueBRL: totalBefore,
+        config: summary.bandConfig,
+      });
+      const bandAfter = evaluateToleranceBand({
+        targetPct,
+        actualPct: actualPctAfter,
+        currentValueBRL: currentVal + allocatedBRL,
+        totalValueBRL: totalAfter,
+        config: summary.bandConfig,
+      });
+
       return {
         assetClass,
         label: ASSET_CLASS_LABELS[assetClass],
@@ -728,6 +1076,10 @@ function buildClassImpacts(
         diffBeforePp: round2(diffBeforePp),
         diffAfterPp: round2(diffAfterPp),
         allocatedBRL,
+        lowerBandPct: bandBefore.lowerPct,
+        upperBandPct: bandBefore.upperPct,
+        bandStatusBefore: bandBefore.status,
+        bandStatusAfter: bandAfter.status,
       };
     }
   );
@@ -739,6 +1091,139 @@ function buildClassImpacts(
   };
 }
 
+function buildSectorImpactsAndWarnings(params: {
+  summary: PortfolioSummary;
+  allocatedByClass: Map<InvestmentClassKey, number>;
+  allocatedBySectorKey: Map<string, number>;
+  ignoredClassSet: Set<string>;
+  ignoredTickerSet: Set<string>;
+  amountBRL: number;
+  respectSectorGoals: boolean;
+}): {
+  sectorImpacts: ContributionSectorImpact[];
+  sectorWarnings: ContributionSectorWarning[];
+} {
+  const {
+    summary,
+    allocatedByClass,
+    allocatedBySectorKey,
+    ignoredClassSet,
+    ignoredTickerSet,
+    amountBRL,
+    respectSectorGoals,
+  } = params;
+
+  const classMap = new Map(summary.classes.map((c) => [c.assetClass, c]));
+  const sectorImpacts: ContributionSectorImpact[] = [];
+  const sectorWarnings: ContributionSectorWarning[] = [];
+
+  for (const sec of summary.sectors) {
+    if (!isVariableIncomeClass(sec.assetClass)) continue;
+    const cls = classMap.get(sec.assetClass);
+    if (!cls || !cls.hasSectorGoals) continue;
+    if (sec.goalTargetPct === null || sec.goalTargetPct <= EPSILON) continue;
+
+    const key = `${sec.assetClass}::${sec.sector}`;
+    const classBefore = cls.currentValueBRL;
+    const classAdded = allocatedByClass.get(sec.assetClass) ?? 0;
+    const classAfter = classBefore + classAdded;
+    const secAdded = round2(allocatedBySectorKey.get(key) ?? 0);
+
+    const actualBefore =
+      classBefore > EPSILON ? (sec.currentValueBRL / classBefore) * 100 : 0;
+    const actualAfter =
+      classAfter > EPSILON
+        ? ((sec.currentValueBRL + secAdded) / classAfter) * 100
+        : 0;
+
+    sectorImpacts.push({
+      assetClass: sec.assetClass,
+      sector: sec.sector,
+      goalTargetPctInClass: round2(sec.goalTargetPct),
+      actualPctBeforeInClass: round2(actualBefore),
+      actualPctAfterInClass: round2(actualAfter),
+      diffBeforePp: round2(actualBefore - sec.goalTargetPct),
+      diffAfterPp: round2(actualAfter - sec.goalTargetPct),
+      allocatedBRL: secAdded,
+    });
+
+    if (
+      respectSectorGoals &&
+      amountBRL > EPSILON &&
+      !ignoredClassSet.has(sec.assetClass) &&
+      secAdded <= EPSILON &&
+      actualBefore < sec.goalTargetPct - 0.5
+    ) {
+      const sectorActiveAssets = summary.assets.filter(
+        (a) =>
+          a.assetClass === sec.assetClass &&
+          a.sector === sec.sector &&
+          a.isActive &&
+          a.globalTargetPct > EPSILON
+      );
+
+      if (sectorActiveAssets.length === 0) {
+        sectorWarnings.push({
+          assetClass: sec.assetClass,
+          sector: sec.sector,
+          goalTargetPctInClass: round2(sec.goalTargetPct),
+          actualPctInClass: round2(actualBefore),
+          reason: "UNCOVERED_UNDERWEIGHT",
+          message: `Setor ${sec.sector} (${ASSET_CLASS_LABELS[sec.assetClass]}) está abaixo da meta (${formatPct(actualBefore, 1)} / ${formatPct(sec.goalTargetPct, 0)}), mas não tem ativos ativos.`,
+        });
+      } else {
+        const unblocked = sectorActiveAssets.filter(
+          (a) =>
+            !isAssetBuyBlockedByThesis(a) &&
+            !ignoredTickerSet.has(a.ticker.toUpperCase())
+        );
+        if (unblocked.length === 0) {
+          sectorWarnings.push({
+            assetClass: sec.assetClass,
+            sector: sec.sector,
+            goalTargetPctInClass: round2(sec.goalTargetPct),
+            actualPctInClass: round2(actualBefore),
+            reason: "ALL_BLOCKED_UNDERWEIGHT",
+            message: `Setor ${sec.sector} (${ASSET_CLASS_LABELS[sec.assetClass]}) está abaixo da meta, mas seus ativos estão em quarentena/saída ou ignorados.`,
+          });
+        } else {
+          const affordable = unblocked.filter(
+            (a) =>
+              a.currentPriceBRL > EPSILON &&
+              getMinAmountBRL(
+                a as AssetSummary & { assetClass: InvestmentClassKey },
+                summary.usdBrl
+              ) <=
+                amountBRL + EPSILON
+          );
+          if (affordable.length === 0) {
+            sectorWarnings.push({
+              assetClass: sec.assetClass,
+              sector: sec.sector,
+              goalTargetPctInClass: round2(sec.goalTargetPct),
+              actualPctInClass: round2(actualBefore),
+              reason: "PRICE_EXCEEDS_BUDGET",
+              message: `Setor ${sec.sector} (${ASSET_CLASS_LABELS[sec.assetClass]}) está abaixo da meta, mas o lote mínimo excede o valor deste aporte.`,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  sectorImpacts.sort((a, b) => {
+    if (Math.abs(b.allocatedBRL - a.allocatedBRL) > EPSILON) {
+      return b.allocatedBRL - a.allocatedBRL;
+    }
+    if (Math.abs(a.diffBeforePp - b.diffBeforePp) > EPSILON) {
+      return a.diffBeforePp - b.diffBeforePp;
+    }
+    return a.sector.localeCompare(b.sector, "pt-BR");
+  });
+
+  return { sectorImpacts, sectorWarnings };
+}
+
 export function computeContributionPlan(params: {
   summary: PortfolioSummary;
   amountBRL: number;
@@ -746,6 +1231,7 @@ export function computeContributionPlan(params: {
   ignoredClasses?: InvestmentClassKey[];
   ignoredTickers?: string[];
   strategy?: RebalanceStrategy;
+  respectSectorGoals?: boolean;
 }): ContributionPlanResult {
   const {
     summary,
@@ -754,6 +1240,7 @@ export function computeContributionPlan(params: {
     ignoredClasses = [],
     ignoredTickers = [],
     strategy = "RELATIVE",
+    respectSectorGoals = true,
   } = params;
 
   const safeAmount = Math.max(0, round2(amountBRL));
@@ -764,27 +1251,52 @@ export function computeContributionPlan(params: {
   );
   const futureTotalBRL = summary.totalInvestedValueBRL + safeAmount;
 
+  const thesisBlockedTickers = summary.assets
+    .filter(
+      (a) =>
+        a.assetClass !== "EMERGENCY_RESERVE" &&
+        a.isActive &&
+        a.globalTargetPct > EPSILON &&
+        isAssetBuyBlockedByThesis(a)
+    )
+    .map((a) => a.ticker)
+    .sort((a, b) => a.localeCompare(b));
+
   if (safeAmount <= EPSILON) {
     const { classImpacts, totalDriftBeforePp, totalDriftAfterPp } =
       buildClassImpacts(summary, new Map(), 0);
+    const { sectorImpacts, sectorWarnings } = buildSectorImpactsAndWarnings({
+      summary,
+      allocatedByClass: new Map(),
+      allocatedBySectorKey: new Map(),
+      ignoredClassSet,
+      ignoredTickerSet,
+      amountBRL: 0,
+      respectSectorGoals,
+    });
     return {
       amountBRL: 0,
       totalAllocatedBRL: 0,
       remainingBRL: 0,
       usdBrl: summary.usdBrl,
       strategy,
+      respectSectorGoals,
       suggestions: [],
       classImpacts,
+      sectorImpacts,
+      sectorWarnings,
+      thesisBlockedTickers,
       totalDriftBeforePp,
       totalDriftAfterPp,
     };
   }
 
-  // Filter active investment assets with valid target, valid price, and affordable minimum lot
+  // Filter active, thesis-cleared investment assets with valid target, price, and affordable lot
   const eligibleAssets: EligibleAssetEntry[] = summary.assets
     .filter((a): a is AssetSummary & { assetClass: InvestmentClassKey } => {
       if (a.assetClass === "EMERGENCY_RESERVE") return false;
       if (!a.isActive) return false;
+      if (isAssetBuyBlockedByThesis(a)) return false;
       if (a.globalTargetPct <= EPSILON) return false;
       if (a.currentPriceBRL <= EPSILON) return false;
       if (ignoredClassSet.has(a.assetClass)) return false;
@@ -805,25 +1317,39 @@ export function computeContributionPlan(params: {
   if (eligibleAssets.length === 0) {
     const { classImpacts, totalDriftBeforePp, totalDriftAfterPp } =
       buildClassImpacts(summary, new Map(), 0);
+    const { sectorImpacts, sectorWarnings } = buildSectorImpactsAndWarnings({
+      summary,
+      allocatedByClass: new Map(),
+      allocatedBySectorKey: new Map(),
+      ignoredClassSet,
+      ignoredTickerSet,
+      amountBRL: safeAmount,
+      respectSectorGoals,
+    });
     return {
       amountBRL: safeAmount,
       totalAllocatedBRL: 0,
       remainingBRL: safeAmount,
       usdBrl: summary.usdBrl,
       strategy,
+      respectSectorGoals,
       suggestions: [],
       classImpacts,
+      sectorImpacts,
+      sectorWarnings,
+      thesisBlockedTickers,
       totalDriftBeforePp,
       totalDriftAfterPp,
     };
   }
 
-  // Stage 1 + Stage 2: Hierarchical Water-Filling (Class -> Asset)
+  // Stage 1 (+ Stage 1.5 Sector when configured) + Stage 2 Asset Hierarchical Water-Filling
   const initialPools = buildClassPools(
     summary,
     eligibleAssets,
     strategy,
-    futureTotalBRL
+    futureTotalBRL,
+    respectSectorGoals
   );
   const { fundedPools, classBudgets } = solveStage1Classes(
     initialPools,
@@ -865,7 +1391,8 @@ export function computeContributionPlan(params: {
       summary,
       narrowedEntries,
       strategy,
-      futureTotalBRL
+      futureTotalBRL,
+      respectSectorGoals
     );
     const reStage1 = solveStage1Classes(
       narrowedPools,
@@ -887,6 +1414,7 @@ export function computeContributionPlan(params: {
   const investedMap = discretizeAndSweep(selected, safeAmount);
 
   const allocatedByClass = new Map<InvestmentClassKey, number>();
+  const allocatedBySectorKey = new Map<string, number>();
   let totalAllocatedBRL = 0;
 
   for (const { entry } of selected) {
@@ -897,10 +1425,24 @@ export function computeContributionPlan(params: {
       entry.asset.assetClass,
       round2((allocatedByClass.get(entry.asset.assetClass) ?? 0) + investBRL)
     );
+    const secKey = `${entry.asset.assetClass}::${entry.asset.sector}`;
+    allocatedBySectorKey.set(
+      secKey,
+      round2((allocatedBySectorKey.get(secKey) ?? 0) + investBRL)
+    );
   }
 
   const { classImpacts, totalDriftBeforePp, totalDriftAfterPp } =
     buildClassImpacts(summary, allocatedByClass, totalAllocatedBRL);
+  const { sectorImpacts, sectorWarnings } = buildSectorImpactsAndWarnings({
+    summary,
+    allocatedByClass,
+    allocatedBySectorKey,
+    ignoredClassSet,
+    ignoredTickerSet,
+    amountBRL: safeAmount,
+    respectSectorGoals,
+  });
   const impactByClass = new Map(classImpacts.map((c) => [c.assetClass, c]));
 
   const suggestions: ContributionSuggestion[] = [];
@@ -937,6 +1479,7 @@ export function computeContributionPlan(params: {
       assetId: asset.id,
       ticker: asset.ticker,
       assetClass: asset.assetClass,
+      sector: asset.sector,
       currency: asset.currency,
       neededBRL,
       unitPriceBRL: round2(unitPriceBRL),
@@ -968,8 +1511,12 @@ export function computeContributionPlan(params: {
     remainingBRL: round2(Math.max(0, safeAmount - totalAllocatedBRL)),
     usdBrl: summary.usdBrl,
     strategy,
+    respectSectorGoals,
     suggestions,
     classImpacts,
+    sectorImpacts,
+    sectorWarnings,
+    thesisBlockedTickers,
     totalDriftBeforePp,
     totalDriftAfterPp,
   };
@@ -978,10 +1525,9 @@ export function computeContributionPlan(params: {
 /**
  * Selects the top `limit` underweight assets for the Home dashboard widget.
  *
- * Uses iterative class-interleaved selection with virtual fill-ratio updates:
- * once an asset is picked, its balanceNeededBRL is added to its class's virtual
- * coverage so other underweight classes naturally take turns instead of being
- * starved by a single class with many tickers.
+ * Uses iterative class-interleaved selection with virtual fill-ratio updates,
+ * skipping thesis-blocked assets (HOLD_ONLY / EXIT_PLANNED) and respecting
+ * underweight sectors when a Variable Income class has SectorGoals configured.
  */
 export function computeNextRebalanceAssets(
   summary: PortfolioSummary,
@@ -991,6 +1537,9 @@ export function computeNextRebalanceAssets(
   if (safeLimit === 0) return [];
 
   const classMap = new Map(summary.classes.map((c) => [c.assetClass, c]));
+  const sectorMap = new Map(
+    summary.sectors.map((s) => [`${s.assetClass}::${s.sector}`, s])
+  );
   const remainingByClass = new Map<
     InvestmentClassKey,
     Array<AssetSummary & { assetClass: InvestmentClassKey }>
@@ -999,6 +1548,7 @@ export function computeNextRebalanceAssets(
   for (const a of summary.assets) {
     if (a.assetClass === "EMERGENCY_RESERVE") continue;
     if (!a.isActive) continue;
+    if (isAssetBuyBlockedByThesis(a)) continue;
     if (a.globalTargetPct <= EPSILON) continue;
     if (a.balanceNeededBRL <= EPSILON) continue;
 
@@ -1008,7 +1558,6 @@ export function computeNextRebalanceAssets(
     else remainingByClass.set(a.assetClass, [typed]);
   }
 
-  // Sort assets inside each class by lowest fill ratio, tie-breaking by largest BRL deficit
   for (const list of remainingByClass.values()) {
     list.sort((a, b) => {
       const ratioA = a.currentValueBRL / (a.globalTargetPct / 100);
@@ -1022,6 +1571,7 @@ export function computeNextRebalanceAssets(
   }
 
   const virtualCoveredByClass = new Map<InvestmentClassKey, number>();
+  const virtualCoveredBySector = new Map<string, number>();
   const picked: AssetSummary[] = [];
 
   while (picked.length < safeLimit) {
@@ -1062,13 +1612,61 @@ export function computeNextRebalanceAssets(
 
     const chosenClass = activeClasses[0].assetClass;
     const queue = remainingByClass.get(chosenClass);
-    const nextAsset = queue?.shift();
+    if (!queue || queue.length === 0) break;
+
+    const cls = classMap.get(chosenClass);
+    let pickIndex = 0;
+
+    // When SectorGoals are configured for this VI class, pick from the most underweight sector first
+    if (cls?.hasSectorGoals && isVariableIncomeClass(chosenClass)) {
+      const classWeight = cls.targetPct / 100;
+      let bestSectorRatio = Number.POSITIVE_INFINITY;
+      let bestAssetRatio = Number.POSITIVE_INFINITY;
+      let foundSectorCandidate = false;
+
+      for (let i = 0; i < queue.length; i++) {
+        const candidate = queue[i];
+        const secKey = `${chosenClass}::${candidate.sector}`;
+        const secSummary = sectorMap.get(secKey);
+        const secGoalPct = secSummary?.goalTargetPct;
+        if (secGoalPct === null || secGoalPct === undefined || secGoalPct <= EPSILON) {
+          continue;
+        }
+        const secWeight = classWeight * (secGoalPct / 100);
+        const secCovered = virtualCoveredBySector.get(secKey) ?? 0;
+        const secRatio =
+          secWeight > EPSILON
+            ? ((secSummary?.currentValueBRL ?? 0) + secCovered) / secWeight
+            : Number.POSITIVE_INFINITY;
+        const assetRatio =
+          candidate.currentValueBRL / (candidate.globalTargetPct / 100);
+
+        if (
+          !foundSectorCandidate ||
+          secRatio < bestSectorRatio - EPSILON ||
+          (Math.abs(secRatio - bestSectorRatio) <= EPSILON &&
+            assetRatio < bestAssetRatio - EPSILON)
+        ) {
+          foundSectorCandidate = true;
+          bestSectorRatio = secRatio;
+          bestAssetRatio = assetRatio;
+          pickIndex = i;
+        }
+      }
+    }
+
+    const [nextAsset] = queue.splice(pickIndex, 1);
     if (!nextAsset) break;
 
     picked.push(nextAsset);
     virtualCoveredByClass.set(
       chosenClass,
       (virtualCoveredByClass.get(chosenClass) ?? 0) + nextAsset.balanceNeededBRL
+    );
+    const secKey = `${chosenClass}::${nextAsset.sector}`;
+    virtualCoveredBySector.set(
+      secKey,
+      (virtualCoveredBySector.get(secKey) ?? 0) + nextAsset.balanceNeededBRL
     );
   }
 

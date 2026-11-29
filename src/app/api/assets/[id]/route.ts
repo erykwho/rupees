@@ -34,6 +34,10 @@ const updateAssetSchema = z.object({
   priceMode: z.enum(["AUTO_YAHOO", "MANUAL"]).optional(),
   manualPrice: z.coerce.number().positive().nullable().optional(),
   isActive: z.boolean().optional(),
+  thesisStatus: z.enum(["BUY_OK", "HOLD_ONLY", "EXIT_PLANNED"]).optional(),
+  thesisSummary: z.string().trim().max(600).nullable().optional(),
+  lastReviewedAt: z.string().trim().nullable().optional(),
+  markReviewedNow: z.boolean().optional(),
   fixedIncomeIndex: z
     .enum([
       "CDI_PCT",
@@ -51,7 +55,9 @@ const updateAssetSchema = z.object({
   allowUnverifiedOnUnavailable: z.boolean().optional(),
 });
 
-function parseOptionalMaturityDate(raw: string | null | undefined): Date | null | undefined {
+function parseOptionalDate(
+  raw: string | null | undefined
+): Date | null | undefined {
   if (raw === undefined) return undefined;
   if (!raw) return null;
   const parsed = new Date(
@@ -97,6 +103,7 @@ export async function PATCH(
       nextClass === "US_STOCK" || nextClass === "US_REIT" ? "USD" : "BRL";
     const isFixedIncome =
       nextClass === "FIXED_INCOME" || nextClass === "EMERGENCY_RESERVE";
+    const isReserve = nextClass === "EMERGENCY_RESERVE";
 
     const tickerOrClassChanged =
       nextTicker !== existing.ticker || nextClass !== existing.assetClass;
@@ -139,6 +146,18 @@ export async function PATCH(
       }
     }
 
+    const nextLastReviewedAt = isReserve
+      ? null
+      : parsed.data.markReviewedNow
+        ? new Date()
+        : parseOptionalDate(parsed.data.lastReviewedAt);
+
+    const nextThesisSummary = isReserve
+      ? null
+      : parsed.data.thesisSummary !== undefined
+        ? parsed.data.thesisSummary?.trim() || null
+        : undefined;
+
     const updated = await prisma.$transaction(async (tx) => {
       if (
         nextClass === "BR_STOCK" ||
@@ -176,10 +195,13 @@ export async function PATCH(
           manualPrice: parsed.data.manualPrice,
           isActive: parsed.data.isActive,
           tickerValidationStatus: nextValidationStatus,
+          thesisStatus: isReserve ? "BUY_OK" : parsed.data.thesisStatus,
+          thesisSummary: nextThesisSummary,
+          lastReviewedAt: nextLastReviewedAt,
           fixedIncomeIndex: isFixedIncome ? parsed.data.fixedIncomeIndex : null,
           fixedIncomeRate: isFixedIncome ? parsed.data.fixedIncomeRate : null,
           maturityDate: isFixedIncome
-            ? parseOptionalMaturityDate(parsed.data.maturityDate)
+            ? parseOptionalDate(parsed.data.maturityDate)
             : null,
           taxExempt: isFixedIncome ? parsed.data.taxExempt : false,
         },

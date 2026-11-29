@@ -96,6 +96,12 @@ enum DividendDataSource {
   YAHOO
 }
 
+enum AssetThesisStatus {
+  BUY_OK
+  HOLD_ONLY
+  EXIT_PLANNED
+}
+
 model User {
   id                     String                  @id @default(cuid())
   email                  String                  @unique
@@ -129,18 +135,20 @@ model User {
 }
 
 model AllocationGoal {
-  id                String   @id @default(cuid())
-  userId            String   @unique
-  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  fixedIncomePct    Decimal  @default(10) @db.Decimal(6, 2)
-  variableIncomePct Decimal  @default(90) @db.Decimal(6, 2)
-  brazilPct         Decimal  @default(60) @db.Decimal(6, 2)
-  usaPct            Decimal  @default(40) @db.Decimal(6, 2)
-  brStocksPct       Decimal  @default(70) @db.Decimal(6, 2)
-  brFiisPct         Decimal  @default(30) @db.Decimal(6, 2)
-  usStocksPct       Decimal  @default(70) @db.Decimal(6, 2)
-  usReitsPct        Decimal  @default(30) @db.Decimal(6, 2)
-  updatedAt         DateTime @updatedAt
+  id                  String   @id @default(cuid())
+  userId              String   @unique
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fixedIncomePct      Decimal  @default(10) @db.Decimal(6, 2)
+  variableIncomePct   Decimal  @default(90) @db.Decimal(6, 2)
+  brazilPct           Decimal  @default(60) @db.Decimal(6, 2)
+  usaPct              Decimal  @default(40) @db.Decimal(6, 2)
+  brStocksPct         Decimal  @default(70) @db.Decimal(6, 2)
+  brFiisPct           Decimal  @default(30) @db.Decimal(6, 2)
+  usStocksPct         Decimal  @default(70) @db.Decimal(6, 2)
+  usReitsPct          Decimal  @default(30) @db.Decimal(6, 2)
+  rebalanceAbsBandPp  Decimal  @default(5) @db.Decimal(5, 2)
+  rebalanceRelBandPct Decimal  @default(25) @db.Decimal(5, 2)
+  updatedAt           DateTime @updatedAt
 }
 
 model SectorGoal {
@@ -170,6 +178,9 @@ model Asset {
   manualPrice            Decimal?               @db.Decimal(18, 6)
   isActive               Boolean                @default(true)
   tickerValidationStatus TickerValidationStatus @default(VERIFIED)
+  thesisStatus           AssetThesisStatus      @default(BUY_OK)
+  thesisSummary          String?                @db.VarChar(600)
+  lastReviewedAt         DateTime?
   fixedIncomeIndex       FixedIncomeIndex?
   fixedIncomeRate        Decimal?               @db.Decimal(8, 4)
   maturityDate           DateTime?

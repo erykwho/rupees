@@ -301,6 +301,13 @@ export function AllocationOverviewWidget({
               const color = getAssetClassColor(cls.assetClass, theme);
               const actualWidth = Math.min(100, Math.max(0, cls.actualPct));
               const targetPos = Math.min(100, Math.max(0, cls.targetPct));
+              const bandLeft = Math.max(0, Math.min(100, cls.lowerBandPct));
+              const bandWidth = Math.max(
+                0,
+                Math.min(100, cls.upperBandPct) - bandLeft
+              );
+              const isOverBand = cls.bandStatus === "OVER_BAND";
+              const isUnderBand = cls.bandStatus === "UNDER_BAND";
               const isUnder = cls.diffPct < -0.5;
               const isOver = cls.diffPct > 0.5;
 
@@ -313,6 +320,22 @@ export function AllocationOverviewWidget({
                         style={{ backgroundColor: color }}
                       />
                       <span className="truncate">{cls.label}</span>
+                      {isOverBand && (
+                        <span
+                          title={`Acima da banda (${formatPct(cls.lowerBandPct, 1)}–${formatPct(cls.upperBandPct, 1)})`}
+                          className="shrink-0 rounded bg-rose-50 px-1 py-0.5 text-[9px] font-bold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                        >
+                          Banda ↑
+                        </span>
+                      )}
+                      {isUnderBand && (
+                        <span
+                          title={`Abaixo da banda (${formatPct(cls.lowerBandPct, 1)}–${formatPct(cls.upperBandPct, 1)})`}
+                          className="shrink-0 rounded bg-amber-50 px-1 py-0.5 text-[9px] font-bold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                        >
+                          Banda ↓
+                        </span>
+                      )}
                     </span>
 
                     <div className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums">
@@ -325,9 +348,15 @@ export function AllocationOverviewWidget({
                       <span
                         className={cn(
                           "min-w-[46px] text-right text-[10px] font-semibold",
-                          isUnder && "text-amber-700 dark:text-amber-400",
-                          isOver && "text-sky-700 dark:text-sky-400",
-                          !isUnder &&
+                          isOverBand && "text-rose-600 dark:text-rose-400",
+                          !isOverBand &&
+                            isUnder &&
+                            "text-amber-700 dark:text-amber-400",
+                          !isOverBand &&
+                            isOver &&
+                            "text-sky-700 dark:text-sky-400",
+                          !isOverBand &&
+                            !isUnder &&
                             !isOver &&
                             "text-emerald-700 dark:text-emerald-400"
                         )}
@@ -338,8 +367,19 @@ export function AllocationOverviewWidget({
                   </div>
 
                   <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                    {bandWidth > 0 && (
+                      <div
+                        aria-hidden="true"
+                        title={`Faixa: ${formatPct(cls.lowerBandPct, 1)}–${formatPct(cls.upperBandPct, 1)}`}
+                        className="absolute inset-y-0 bg-slate-300/65 dark:bg-slate-600/50"
+                        style={{
+                          left: `${bandLeft}%`,
+                          width: `${bandWidth}%`,
+                        }}
+                      />
+                    )}
                     <div
-                      className="h-full rounded-full transition-[width]"
+                      className="relative h-full rounded-full transition-[width]"
                       style={{
                         width: `${actualWidth}%`,
                         backgroundColor: color,

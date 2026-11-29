@@ -227,6 +227,7 @@ describe("API Analytics, Contribution Plan, Events & Tickers", () => {
       ignoredClasses: undefined,
       ignoredTickers: undefined,
       strategy: "RELATIVE",
+      respectSectorGoals: true,
     });
 
     const explicitRes = await postContributionPlan(
@@ -239,6 +240,7 @@ describe("API Analytics, Contribution Plan, Events & Tickers", () => {
           ignoredClasses: ["US_REIT"],
           ignoredTickers: ["WEGE3"],
           strategy: "ABSOLUTE",
+          respectSectorGoals: false,
         }),
       })
     );
@@ -250,6 +252,7 @@ describe("API Analytics, Contribution Plan, Events & Tickers", () => {
       ignoredClasses: ["US_REIT"],
       ignoredTickers: ["WEGE3"],
       strategy: "ABSOLUTE",
+      respectSectorGoals: false,
     });
   });
 

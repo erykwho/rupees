@@ -28,6 +28,8 @@ const fixedIncomeIndexSchema = z
   .nullable()
   .optional();
 
+const thesisStatusSchema = z.enum(["BUY_OK", "HOLD_ONLY", "EXIT_PLANNED"]);
+
 const createAssetSchema = z.object({
   ticker: z.string().trim().min(1).max(30),
   assetClass: z.enum([
@@ -43,6 +45,10 @@ const createAssetSchema = z.object({
   priceMode: z.enum(["AUTO_YAHOO", "MANUAL"]).optional(),
   manualPrice: z.coerce.number().positive().nullable().optional(),
   isActive: z.boolean().optional(),
+  thesisStatus: thesisStatusSchema.optional(),
+  thesisSummary: z.string().trim().max(600).nullable().optional(),
+  lastReviewedAt: z.string().trim().nullable().optional(),
+  markReviewedNow: z.boolean().optional(),
   fixedIncomeIndex: fixedIncomeIndexSchema,
   fixedIncomeRate: z.coerce.number().min(0).max(1000).nullable().optional(),
   maturityDate: z.string().trim().nullable().optional(),
@@ -50,7 +56,7 @@ const createAssetSchema = z.object({
   allowUnverifiedOnUnavailable: z.boolean().optional(),
 });
 
-function parseOptionalMaturityDate(raw: string | null | undefined): Date | null {
+function parseOptionalDate(raw: string | null | undefined): Date | null {
   if (!raw) return null;
   const parsed = new Date(
     raw.includes("T") ? raw : `${raw.slice(0, 10)}T12:00:00.000Z`
@@ -93,6 +99,10 @@ export async function POST(request: Request) {
       targetPctInClass,
       manualPrice,
       isActive,
+      thesisStatus,
+      thesisSummary,
+      lastReviewedAt,
+      markReviewedNow,
       fixedIncomeIndex,
       fixedIncomeRate,
       maturityDate,
@@ -105,6 +115,7 @@ export async function POST(request: Request) {
       assetClass === "US_STOCK" || assetClass === "US_REIT" ? "USD" : "BRL";
     const isFixedIncome =
       assetClass === "FIXED_INCOME" || assetClass === "EMERGENCY_RESERVE";
+    const isReserve = assetClass === "EMERGENCY_RESERVE";
     const priceMode =
       parsed.data.priceMode ?? (isFixedIncome ? "MANUAL" : "AUTO_YAHOO");
 
@@ -146,6 +157,12 @@ export async function POST(request: Request) {
 
     await ensureAuditBackfill(user.id);
 
+    const resolvedLastReviewedAt = isReserve
+      ? null
+      : markReviewedNow
+        ? new Date()
+        : parseOptionalDate(lastReviewedAt);
+
     const asset = await prisma.$transaction(async (tx) => {
       if (
         assetClass === "BR_STOCK" ||
@@ -184,11 +201,12 @@ export async function POST(request: Request) {
             priceMode === "MANUAL" ? (manualPrice ?? 1) : (manualPrice ?? null),
           isActive: isActive ?? true,
           tickerValidationStatus,
+          thesisStatus: isReserve ? "BUY_OK" : (thesisStatus ?? "BUY_OK"),
+          thesisSummary: isReserve ? null : (thesisSummary?.trim() || null),
+          lastReviewedAt: resolvedLastReviewedAt,
           fixedIncomeIndex: isFixedIncome ? (fixedIncomeIndex ?? null) : null,
           fixedIncomeRate: isFixedIncome ? (fixedIncomeRate ?? null) : null,
-          maturityDate: isFixedIncome
-            ? parseOptionalMaturityDate(maturityDate)
-            : null,
+          maturityDate: isFixedIncome ? parseOptionalDate(maturityDate) : null,
           taxExempt: isFixedIncome ? Boolean(taxExempt) : false,
         },
       });

@@ -72,6 +72,11 @@ export function toAssetSnapshot(
     priceMode: asset.priceMode as PriceModeKey,
     manualPrice: asset.manualPrice !== null ? Number(asset.manualPrice) : null,
     isActive: asset.isActive,
+    thesisStatus: asset.thesisStatus,
+    thesisSummary: asset.thesisSummary ?? null,
+    lastReviewedAt: asset.lastReviewedAt
+      ? asset.lastReviewedAt.toISOString().slice(0, 10)
+      : null,
     fixedIncomeIndex: asset.fixedIncomeIndex ?? null,
     fixedIncomeRate:
       asset.fixedIncomeRate !== null ? Number(asset.fixedIncomeRate) : null,
@@ -117,6 +122,8 @@ export function toGoalSnapshot(goal: AllocationGoal): GoalSnapshot {
     brFiisPct: Number(goal.brFiisPct),
     usStocksPct: Number(goal.usStocksPct),
     usReitsPct: Number(goal.usReitsPct),
+    rebalanceAbsBandPp: Number(goal.rebalanceAbsBandPp),
+    rebalanceRelBandPct: Number(goal.rebalanceRelBandPct),
   };
 }
 
@@ -1026,6 +1033,11 @@ export async function revertAuditEvent(
             priceMode: before.priceMode,
             manualPrice: before.manualPrice,
             isActive: before.isActive,
+            thesisStatus: before.thesisStatus ?? "BUY_OK",
+            thesisSummary: before.thesisSummary ?? null,
+            lastReviewedAt: before.lastReviewedAt
+              ? new Date(`${before.lastReviewedAt.slice(0, 10)}T12:00:00.000Z`)
+              : null,
             fixedIncomeIndex: before.fixedIncomeIndex ?? null,
             fixedIncomeRate: before.fixedIncomeRate ?? null,
             maturityDate: before.maturityDate
@@ -1056,7 +1068,7 @@ export async function revertAuditEvent(
         nextAfterState = before;
         nextLabel = before.ticker;
       } else if (before && after) {
-        // Desfazer edição -> restaura campos anteriores
+        // Undo update -> restore previous fields
         const updated = await tx.asset.update({
           where: { id: target.entityId },
           data: {
@@ -1068,6 +1080,21 @@ export async function revertAuditEvent(
             priceMode: before.priceMode,
             manualPrice: before.manualPrice,
             isActive: before.isActive,
+            ...(before.thesisStatus !== undefined
+              ? { thesisStatus: before.thesisStatus }
+              : {}),
+            ...(before.thesisSummary !== undefined
+              ? { thesisSummary: before.thesisSummary }
+              : {}),
+            ...(before.lastReviewedAt !== undefined
+              ? {
+                  lastReviewedAt: before.lastReviewedAt
+                    ? new Date(
+                        `${before.lastReviewedAt.slice(0, 10)}T12:00:00.000Z`
+                      )
+                    : null,
+                }
+              : {}),
             fixedIncomeIndex: before.fixedIncomeIndex ?? null,
             fixedIncomeRate: before.fixedIncomeRate ?? null,
             maturityDate: before.maturityDate
@@ -1140,6 +1167,12 @@ export async function revertAuditEvent(
           brFiisPct: before.brFiisPct,
           usStocksPct: before.usStocksPct,
           usReitsPct: before.usReitsPct,
+          ...(before.rebalanceAbsBandPp !== undefined
+            ? { rebalanceAbsBandPp: before.rebalanceAbsBandPp }
+            : {}),
+          ...(before.rebalanceRelBandPct !== undefined
+            ? { rebalanceRelBandPct: before.rebalanceRelBandPct }
+            : {}),
         },
       });
       nextLabel = "Objetivos de Alocação";
