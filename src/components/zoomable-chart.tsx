@@ -17,6 +17,10 @@ import {
   stepInertiaVelocity,
   zoomWindowAroundAnchor,
 } from "@/lib/domain/chart-zoom";
+import {
+  type ChartScaleMode,
+  resolveChartPointIndex,
+} from "@/lib/domain/chart-interaction";
 import { cn } from "@/lib/utils";
 
 interface UseChartZoomOptions<T> {
@@ -766,3 +770,61 @@ export function ZoomableChartContainer({
     </div>
   );
 }
+
+/**
+ * Resolves the clicked or touch-scrubbed point index on a Recharts Cartesian chart.
+ *
+ * Uses pointer X against the rendered plot grid (.recharts-cartesian-grid) first so
+ * mobile single-taps are immediate and accurate (avoiding Recharts v3 hover-vs-click
+ * lag on touch devices), falling back to state.activeTooltipIndex when pointer geometry
+ * is unavailable.
+ */
+export function resolveIndexFromChartEvent(
+  state: MouseHandlerDataParam | undefined,
+  event: unknown,
+  pointCount: number,
+  scaleMode: ChartScaleMode,
+  fallbackContainer?: Element | null
+): number | null {
+  let clientX: number | null = null;
+  let plotRect: { left: number; width: number } | null = null;
+
+  if (event && typeof event === "object") {
+    const ev = event as {
+      clientX?: number;
+      touches?: ArrayLike<{ clientX: number }>;
+      changedTouches?: ArrayLike<{ clientX: number }>;
+      currentTarget?: Element | null;
+    };
+
+    if (typeof ev.clientX === "number" && Number.isFinite(ev.clientX)) {
+      clientX = ev.clientX;
+    } else if (ev.touches && ev.touches.length > 0) {
+      clientX = ev.touches[0].clientX;
+    } else if (ev.changedTouches && ev.changedTouches.length > 0) {
+      clientX = ev.changedTouches[0].clientX;
+    }
+
+    const host = ev.currentTarget ?? fallbackContainer ?? null;
+    if (host && typeof host.querySelector === "function") {
+      const grid =
+        host.querySelector(".recharts-cartesian-grid") ??
+        host.querySelector(".recharts-xAxis");
+      if (grid) {
+        const rect = grid.getBoundingClientRect();
+        if (rect.width > 0) {
+          plotRect = { left: rect.left, width: rect.width };
+        }
+      }
+    }
+  }
+
+  return resolveChartPointIndex({
+    pointCount,
+    scaleMode,
+    clientX,
+    plotRect,
+    fallbackTooltipIndex: state?.activeTooltipIndex ?? null,
+  });
+}
+

@@ -1210,7 +1210,7 @@ export function computeDividendDashboard(params: {
         US_STOCK: round2(byClassGross.US_STOCK),
         US_REIT: round2(byClassGross.US_REIT),
       },
-      topContributors: contributors.slice(0, 6),
+      topContributors: contributors.slice(0, 24),
     });
   }
 
