@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Calendar,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Coins,
   Info,
   Percent,
@@ -15,11 +17,14 @@ import {
   Sparkles,
   Target,
   TrendingUp,
+  X,
 } from "lucide-react";
 import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
+  type MouseHandlerDataParam,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -49,6 +54,7 @@ import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import {
   ZoomableChartContainer,
+  resolveIndexFromChartEvent,
   useChartZoom,
 } from "@/components/zoomable-chart";
 import { MASKED_COMPACT, maskBRL, maskCurrency } from "@/lib/privacy";
@@ -165,6 +171,9 @@ function HistoryTooltip({
               </span>
             </div>
           ))}
+        <div className="mt-1 border-t border-slate-100 pt-1 text-[10px] text-slate-400 dark:border-slate-800 dark:text-slate-500">
+          Clique para detalhar
+        </div>
       </div>
     </div>
   );
@@ -267,6 +276,75 @@ export function DividendsView({ initialData }: DividendsViewProps) {
     resetKey: `${range}:${granularity}:${taxMode}:${selectedClasses.join(",")}`,
     getRangeLabel: getChartRangeLabel,
   });
+
+  const [pinnedPeriodKey, setPinnedPeriodKey] = useState<string | null>(null);
+  const lastHistoryTouchScrubAtRef = useRef(0);
+
+  const selectedPeriodIdx = useMemo(() => {
+    if (!pinnedPeriodKey) return -1;
+    return aggregatedHistory.series.findIndex((p) => p.key === pinnedPeriodKey);
+  }, [aggregatedHistory.series, pinnedPeriodKey]);
+
+  const selectedPeriodPoint =
+    selectedPeriodIdx >= 0
+      ? aggregatedHistory.series[selectedPeriodIdx]
+      : null;
+
+  const handleHistoryChartClick = useCallback(
+    (state: MouseHandlerDataParam, event: unknown) => {
+      if (historyZoom.isInteracting) return;
+      if (Date.now() - lastHistoryTouchScrubAtRef.current < 350) return;
+      const idx = resolveIndexFromChartEvent(
+        state,
+        event,
+        historyZoom.visibleData.length,
+        "band",
+        historyZoom.containerRef.current
+      );
+      if (idx === null) return;
+      const clickedKey = historyZoom.visibleData[idx].key;
+      setPinnedPeriodKey((prev) => (prev === clickedKey ? null : clickedKey));
+    },
+    [
+      historyZoom.isInteracting,
+      historyZoom.visibleData,
+      historyZoom.containerRef,
+    ]
+  );
+
+  const handleHistoryChartTouchMove = useCallback(
+    (state: MouseHandlerDataParam, event: unknown) => {
+      if (historyZoom.isZoomed || historyZoom.isInteracting) return;
+      const idx = resolveIndexFromChartEvent(
+        state,
+        event,
+        historyZoom.visibleData.length,
+        "band",
+        historyZoom.containerRef.current
+      );
+      if (idx === null) return;
+      lastHistoryTouchScrubAtRef.current = Date.now();
+      setPinnedPeriodKey(historyZoom.visibleData[idx].key);
+    },
+    [
+      historyZoom.isZoomed,
+      historyZoom.isInteracting,
+      historyZoom.visibleData,
+      historyZoom.containerRef,
+    ]
+  );
+
+  const stepSelectedPeriod = useCallback(
+    (delta: -1 | 1) => {
+      if (selectedPeriodIdx < 0 || aggregatedHistory.series.length === 0) return;
+      const nextIdx = Math.min(
+        aggregatedHistory.series.length - 1,
+        Math.max(0, selectedPeriodIdx + delta)
+      );
+      setPinnedPeriodKey(aggregatedHistory.series[nextIdx].key);
+    },
+    [selectedPeriodIdx, aggregatedHistory.series]
+  );
 
   const filteredAssets = useMemo(() => {
     const q = assetQuery.trim().toUpperCase();
@@ -585,6 +663,7 @@ export function DividendsView({ initialData }: DividendsViewProps) {
                   value={range}
                   onChange={(e) => {
                     setRange(e.target.value as DividendHistoryRange);
+                    setPinnedPeriodKey(null);
                     historyZoom.resetZoom();
                   }}
                   className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 sm:hidden dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
@@ -603,6 +682,7 @@ export function DividendsView({ initialData }: DividendsViewProps) {
                       type="button"
                       onClick={() => {
                         setRange(opt.value);
+                        setPinnedPeriodKey(null);
                         historyZoom.resetZoom();
                       }}
                       className={cn(
@@ -623,6 +703,7 @@ export function DividendsView({ initialData }: DividendsViewProps) {
                     type="button"
                     onClick={() => {
                       setGranularity("MONTHLY");
+                      setPinnedPeriodKey(null);
                       historyZoom.resetZoom();
                     }}
                     className={cn(
@@ -638,6 +719,7 @@ export function DividendsView({ initialData }: DividendsViewProps) {
                     type="button"
                     onClick={() => {
                       setGranularity("YEARLY");
+                      setPinnedPeriodKey(null);
                       historyZoom.resetZoom();
                     }}
                     className={cn(
@@ -697,28 +779,14 @@ export function DividendsView({ initialData }: DividendsViewProps) {
                   isInteracting={historyZoom.isInteracting}
                   rangeLabel={historyZoom.rangeLabel}
                   onResetZoom={historyZoom.resetZoom}
-                  mobileReadout={
-                    historyZoom.displayPoint ? (
-                      <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/80 px-2.5 py-1.5 text-[11px] tabular-nums dark:border-slate-800 dark:bg-slate-800/40">
-                        <span className="font-semibold text-slate-700 dark:text-slate-200">
-                          {historyZoom.displayPoint.tooltipLabel}
-                        </span>
-                        <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">
-                          {maskBRL(
-                            historyZoom.displayPoint.totalBRL,
-                            isPrivate
-                          )}
-                        </span>
-                      </div>
-                    ) : null
-                  }
-                  className="h-56 w-full sm:h-64"
+                  className="h-56 w-full cursor-pointer sm:h-64"
                 >
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart
                       data={historyZoom.visibleData}
                       margin={{ top: 8, right: 6, left: -12, bottom: 0 }}
-                      {...historyZoom.chartEventHandlers}
+                      onClick={handleHistoryChartClick}
+                      onTouchMove={handleHistoryChartTouchMove}
                     >
                       <CartesianGrid
                         strokeDasharray="3 3"
@@ -741,6 +809,12 @@ export function DividendsView({ initialData }: DividendsViewProps) {
                         }
                       />
                       <Tooltip
+                        wrapperStyle={{
+                          pointerEvents: "none",
+                          ...(historyZoom.isInteracting
+                            ? { display: "none" }
+                            : {}),
+                        }}
                         content={
                           <HistoryTooltip
                             activeClasses={selectedClasses}
@@ -750,18 +824,159 @@ export function DividendsView({ initialData }: DividendsViewProps) {
                         }
                         cursor={{ fill: chartPalette.gridSoft, opacity: 0.45 }}
                       />
-                      {selectedClasses.map((cls) => (
-                        <Bar
-                          key={cls}
-                          dataKey={cls}
-                          stackId="dividends"
-                          fill={getAssetClassColor(cls, theme)}
-                          maxBarSize={32}
-                        />
-                      ))}
+                      {selectedClasses.map((cls) => {
+                        const color = getAssetClassColor(cls, theme);
+                        return (
+                          <Bar
+                            key={cls}
+                            dataKey={cls}
+                            stackId="dividends"
+                            fill={color}
+                            maxBarSize={32}
+                            isAnimationActive={
+                              !historyZoom.isInteracting &&
+                              !historyZoom.isZoomed
+                            }
+                          >
+                            {historyZoom.visibleData.map((entry) => {
+                              const isDimmed =
+                                pinnedPeriodKey !== null &&
+                                entry.key !== pinnedPeriodKey;
+                              return (
+                                <Cell
+                                  key={entry.key}
+                                  fill={color}
+                                  fillOpacity={isDimmed ? 0.32 : 1}
+                                />
+                              );
+                            })}
+                          </Bar>
+                        );
+                      })}
                     </BarChart>
                   </ResponsiveContainer>
                 </ZoomableChartContainer>
+
+                {/* Interactive Period Detail Panel (Mobile + Desktop) */}
+                {selectedPeriodPoint ? (
+                  <div className="mt-3 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3 dark:border-emerald-900/60 dark:bg-emerald-950/25">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                          {selectedPeriodPoint.tooltipLabel}
+                        </span>
+                        <span className="font-mono text-sm font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
+                          {maskBRL(selectedPeriodPoint.totalBRL, isPrivate)}
+                        </span>
+                        {aggregatedHistory.periodAverageBRL > 0 && (
+                          <span
+                            className={cn(
+                              "rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums",
+                              selectedPeriodPoint.totalBRL >=
+                                aggregatedHistory.periodAverageBRL
+                                ? "bg-emerald-100/80 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200"
+                                : "bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                            )}
+                          >
+                            {selectedPeriodPoint.totalBRL >=
+                            aggregatedHistory.periodAverageBRL
+                              ? "+"
+                              : ""}
+                            {formatPct(
+                              ((selectedPeriodPoint.totalBRL -
+                                aggregatedHistory.periodAverageBRL) /
+                                aggregatedHistory.periodAverageBRL) *
+                                100,
+                              0
+                            )}{" "}
+                            vs média
+                          </span>
+                        )}
+                        {selectedPeriodPoint.eventCount > 0 && (
+                          <span className="text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                            · {selectedPeriodPoint.eventCount}{" "}
+                            {selectedPeriodPoint.eventCount === 1
+                              ? "pgto"
+                              : "pgtos"}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <button
+                          type="button"
+                          disabled={selectedPeriodIdx <= 0}
+                          onClick={() => stepSelectedPeriod(-1)}
+                          aria-label="Período anterior"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-slate-500 hover:bg-white/80 hover:text-slate-800 disabled:opacity-35 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                        >
+                          <ChevronLeft className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            selectedPeriodIdx >=
+                            aggregatedHistory.series.length - 1
+                          }
+                          onClick={() => stepSelectedPeriod(1)}
+                          aria-label="Próximo período"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-slate-500 hover:bg-white/80 hover:text-slate-800 disabled:opacity-35 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                        >
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPinnedPeriodKey(null)}
+                          aria-label="Limpar período selecionado"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-slate-400 hover:bg-white/80 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Per-class breakdown for selected period */}
+                    {selectedPeriodPoint.totalBRL > 0 && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        {selectedClasses
+                          .filter((cls) => selectedPeriodPoint[cls] > 0)
+                          .map((cls) => {
+                            const sharePct =
+                              (selectedPeriodPoint[cls] /
+                                selectedPeriodPoint.totalBRL) *
+                              100;
+                            return (
+                              <span
+                                key={cls}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200/80 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 tabular-nums dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200"
+                              >
+                                <span
+                                  className="h-2 w-2 rounded-full"
+                                  style={{
+                                    backgroundColor: getAssetClassColor(
+                                      cls,
+                                      theme
+                                    ),
+                                  }}
+                                />
+                                <span>{ASSET_CLASS_LABELS[cls]}:</span>
+                                <strong className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                                  {maskBRL(selectedPeriodPoint[cls], isPrivate)}
+                                </strong>
+                                <span className="font-mono text-[10px] text-slate-400 dark:text-slate-500">
+                                  ({formatPct(sharePct, 0)})
+                                </span>
+                              </span>
+                            );
+                          })}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="mt-2 text-right text-[10px] text-slate-400 dark:text-slate-500">
+                    Toque ou clique em uma barra para detalhar
+                  </p>
+                )}
               </div>
             )}
           </section>
