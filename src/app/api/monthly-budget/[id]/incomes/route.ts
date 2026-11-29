@@ -41,7 +41,14 @@ export async function POST(
       );
     }
 
-    const count = await prisma.monthlyIncome.count({ where: { budgetId } });
+    const lastIncome =
+      parsed.data.sortOrder === undefined
+        ? await prisma.monthlyIncome.findFirst({
+            where: { budgetId, userId: user.id },
+            orderBy: { sortOrder: "desc" },
+            select: { sortOrder: true },
+          })
+        : null;
     const created = await prisma.monthlyIncome.create({
       data: {
         userId: user.id,
@@ -50,7 +57,7 @@ export async function POST(
         amount: roundMoney(parsed.data.amount),
         isReceived: parsed.data.isReceived ?? false,
         isRecurring: parsed.data.isRecurring ?? true,
-        sortOrder: parsed.data.sortOrder ?? count,
+        sortOrder: parsed.data.sortOrder ?? (lastIncome?.sortOrder ?? -1) + 1,
       },
     });
 

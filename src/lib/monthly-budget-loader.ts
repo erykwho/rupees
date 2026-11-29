@@ -79,7 +79,7 @@ export async function loadUserMonthlyBudgetPageData(
       }),
       prisma.savingsGoal.findMany({
         where: { userId, isClosed: false },
-        orderBy: [{ isEmergencyReserve: "desc" }, { sortOrder: "asc" }, { name: "asc" }],
+        orderBy: [{ sortOrder: "asc" }, { isEmergencyReserve: "desc" }, { name: "asc" }],
         select: { id: true, name: true, isEmergencyReserve: true },
       }),
       prisma.savingsVehicle.findMany({

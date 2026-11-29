@@ -44,7 +44,14 @@ export async function POST(
     }
 
     const isUnexpected = parsed.data.isUnexpected ?? false;
-    const count = await prisma.monthlyExpense.count({ where: { budgetId } });
+    const lastExpense =
+      parsed.data.sortOrder === undefined
+        ? await prisma.monthlyExpense.findFirst({
+            where: { budgetId, userId: user.id },
+            orderBy: { sortOrder: "desc" },
+            select: { sortOrder: true },
+          })
+        : null;
     const created = await prisma.monthlyExpense.create({
       data: {
         userId: user.id,
@@ -55,7 +62,7 @@ export async function POST(
         isUnexpected,
         isPaid: parsed.data.isPaid ?? false,
         isRecurring: isUnexpected ? false : (parsed.data.isRecurring ?? true),
-        sortOrder: parsed.data.sortOrder ?? count,
+        sortOrder: parsed.data.sortOrder ?? (lastExpense?.sortOrder ?? -1) + 1,
       },
     });
 

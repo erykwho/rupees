@@ -234,4 +234,74 @@ describe("savings domain engine", () => {
     expect(summary.goals.find((g) => g.id === "g2")?.currentBalanceBRL).toBe(512.34);
     expect(summary.totalActiveBalanceBRL).toBe(812.34);
   });
+
+  it("orders active goals primarily by sortOrder and uses isEmergencyReserve only as a tie-breaker", () => {
+    const customOrdered = computeSavingsSummary({
+      goals: [
+        {
+          id: "g-res",
+          name: "Reserva de Emergência",
+          targetAmount: 100000,
+          targetDate: null,
+          isEmergencyReserve: true,
+          isClosed: false,
+          sortOrder: 2,
+        },
+        {
+          id: "g-trip",
+          name: "Viagem",
+          targetAmount: 10000,
+          targetDate: null,
+          isEmergencyReserve: false,
+          isClosed: false,
+          sortOrder: 0,
+        },
+        {
+          id: "g-car",
+          name: "Carro",
+          targetAmount: 50000,
+          targetDate: null,
+          isEmergencyReserve: false,
+          isClosed: false,
+          sortOrder: 1,
+        },
+      ],
+      vehicles: [],
+      movements: [],
+    });
+
+    expect(customOrdered.activeGoals.map((g) => g.id)).toEqual([
+      "g-trip",
+      "g-car",
+      "g-res",
+    ]);
+    expect(customOrdered.emergencyReserveGoal?.id).toBe("g-res");
+
+    const tiedOrder = computeSavingsSummary({
+      goals: [
+        {
+          id: "g-alpha",
+          name: "Aposentadoria curta",
+          targetAmount: null,
+          targetDate: null,
+          isEmergencyReserve: false,
+          isClosed: false,
+          sortOrder: 0,
+        },
+        {
+          id: "g-res",
+          name: "Reserva de Emergência",
+          targetAmount: null,
+          targetDate: null,
+          isEmergencyReserve: true,
+          isClosed: false,
+          sortOrder: 0,
+        },
+      ],
+      vehicles: [],
+      movements: [],
+    });
+
+    expect(tiedOrder.activeGoals.map((g) => g.id)).toEqual(["g-res", "g-alpha"]);
+  });
 });

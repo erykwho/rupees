@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -38,11 +38,16 @@ import {
   formatMonthShortPtBR,
   getAdjacentYearMonth,
 } from "@/lib/domain/monthly-budget";
+import {
+  assignSequentialSortOrder,
+  reorderListById,
+} from "@/lib/domain/reorder";
 import { roundMoney } from "@/lib/domain/savings";
 import { formatPct } from "@/lib/domain/types";
 import type { MonthlyBudgetPageData } from "@/lib/monthly-budget-loader";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
 import { usePrivacy } from "@/components/privacy-provider";
+import { SortableReorderList } from "@/components/sortable-reorder";
 import { maskBRL } from "@/lib/privacy";
 import { cn } from "@/lib/utils";
 
@@ -51,6 +56,13 @@ interface MonthlyBudgetViewProps {
 }
 
 type MonthlyTab = "EXPENSES" | "INCOMES" | "ALLOCATIONS";
+
+type MonthlyReorderSection =
+  | "INCOMES"
+  | "REGULAR_EXPENSES"
+  | "UNEXPECTED_EXPENSES"
+  | "DEPOSIT_ALLOCATIONS"
+  | "WITHDRAWAL_ALLOCATIONS";
 
 interface PendingBalanceConfirm {
   entityType: "INCOME" | "EXPENSE" | "ALLOCATION";
@@ -208,7 +220,16 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     useState<PendingBalanceConfirm | null>(null);
   const [confirmingBalanceAction, setConfirmingBalanceAction] = useState(false);
 
+  // Monotonic sequence counter to protect optimistic drag-reorder updates from out-of-order responses
+  const reorderSeqRef = useRef(0);
+
   const budget = data.budget;
+  const anyModalOpen =
+    incomeModalOpen ||
+    expenseModalOpen ||
+    allocModalOpen ||
+    Boolean(executeAlloc) ||
+    Boolean(pendingBalanceConfirm);
   const selectedLabelShort = formatMonthShortPtBR(
     data.selectedYear,
     data.selectedMonth
@@ -219,6 +240,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
   );
 
   async function loadMonth(year: number, month: number) {
+    reorderSeqRef.current += 1;
     setLoadingMonth(true);
     setEditingBalance(false);
     try {
@@ -771,11 +793,140 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     }
   }
 
+  async function handleReorderSection(
+    section: MonthlyReorderSection,
+    activeId: string,
+    overId: string
+  ) {
+    if (!budget || activeId === overId) return;
+
+    const previousBudget = budget;
+    const budgetId = budget.id;
+    let nextBudget = budget;
+    let orderedIds: string[] = [];
+
+    if (section === "INCOMES") {
+      const reordered = reorderListById(budget.incomes, activeId, overId);
+      if (reordered === budget.incomes) return;
+      const nextIncomes = assignSequentialSortOrder(reordered, 0);
+      orderedIds = nextIncomes.map((item) => item.id);
+      nextBudget = { ...budget, incomes: nextIncomes };
+    } else if (section === "REGULAR_EXPENSES") {
+      const reordered = reorderListById(budget.regularExpenses, activeId, overId);
+      if (reordered === budget.regularExpenses) return;
+      const nextRegular = assignSequentialSortOrder(reordered, 0);
+      const nextUnexpected = assignSequentialSortOrder(
+        budget.unexpectedExpenses,
+        nextRegular.length
+      );
+      orderedIds = nextRegular.map((item) => item.id);
+      nextBudget = {
+        ...budget,
+        regularExpenses: nextRegular,
+        unexpectedExpenses: nextUnexpected,
+        expenses: [...nextRegular, ...nextUnexpected],
+      };
+    } else if (section === "UNEXPECTED_EXPENSES") {
+      const reordered = reorderListById(
+        budget.unexpectedExpenses,
+        activeId,
+        overId
+      );
+      if (reordered === budget.unexpectedExpenses) return;
+      const nextRegular = assignSequentialSortOrder(budget.regularExpenses, 0);
+      const nextUnexpected = assignSequentialSortOrder(
+        reordered,
+        nextRegular.length
+      );
+      orderedIds = nextUnexpected.map((item) => item.id);
+      nextBudget = {
+        ...budget,
+        regularExpenses: nextRegular,
+        unexpectedExpenses: nextUnexpected,
+        expenses: [...nextRegular, ...nextUnexpected],
+      };
+    } else if (section === "DEPOSIT_ALLOCATIONS") {
+      const reordered = reorderListById(
+        budget.depositAllocations,
+        activeId,
+        overId
+      );
+      if (reordered === budget.depositAllocations) return;
+      const nextDeposits = assignSequentialSortOrder(reordered, 0);
+      const nextWithdrawals = assignSequentialSortOrder(
+        budget.withdrawalAllocations,
+        nextDeposits.length
+      );
+      orderedIds = nextDeposits.map((item) => item.id);
+      nextBudget = {
+        ...budget,
+        depositAllocations: nextDeposits,
+        withdrawalAllocations: nextWithdrawals,
+        allocations: [...nextDeposits, ...nextWithdrawals],
+      };
+    } else {
+      const reordered = reorderListById(
+        budget.withdrawalAllocations,
+        activeId,
+        overId
+      );
+      if (reordered === budget.withdrawalAllocations) return;
+      const nextDeposits = assignSequentialSortOrder(
+        budget.depositAllocations,
+        0
+      );
+      const nextWithdrawals = assignSequentialSortOrder(
+        reordered,
+        nextDeposits.length
+      );
+      orderedIds = nextWithdrawals.map((item) => item.id);
+      nextBudget = {
+        ...budget,
+        depositAllocations: nextDeposits,
+        withdrawalAllocations: nextWithdrawals,
+        allocations: [...nextDeposits, ...nextWithdrawals],
+      };
+    }
+
+    setFeedback(null);
+    setData((prev) =>
+      prev.budget?.id === budgetId ? { ...prev, budget: nextBudget } : prev
+    );
+
+    const seq = ++reorderSeqRef.current;
+    try {
+      const res = await fetch(`/api/monthly-budget/${budgetId}/reorder`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ section, orderedIds }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? "Não foi possível salvar a nova ordem.");
+      }
+      if (seq === reorderSeqRef.current) {
+        router.refresh();
+      }
+    } catch (err) {
+      if (seq === reorderSeqRef.current) {
+        setData((prev) =>
+          prev.budget?.id === budgetId
+            ? { ...prev, budget: previousBudget }
+            : prev
+        );
+        setFeedback({
+          type: "error",
+          message:
+            err instanceof Error
+              ? err.message
+              : "Não foi possível salvar a nova ordem dos itens.",
+        });
+      }
+    }
+  }
+
   const renderExpenseRow = (exp: MonthlyExpenseWithShare) => (
-    <div
-      key={exp.id}
-      className="flex items-center justify-between gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
-    >
+    <div className="flex items-center justify-between gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
       <div className="flex min-w-0 items-center gap-2.5">
         <button
           type="button"
@@ -841,6 +992,271 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
           type="button"
           onClick={() => handleDeleteExpense(exp)}
           aria-label={`Excluir ${exp.name}`}
+          className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+
+  const renderIncomeRow = (inc: MonthlyIncomeItem) => (
+    <div className="flex items-center justify-between gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <button
+          type="button"
+          onClick={() => handleToggleIncome(inc)}
+          aria-label={
+            inc.isReceived
+              ? `Desmarcar ${inc.name} como recebido`
+              : `Marcar ${inc.name} como recebido`
+          }
+          className={cn(
+            "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
+            inc.isReceived
+              ? "border-emerald-600 bg-emerald-600 text-white"
+              : "border-slate-300 bg-white hover:border-emerald-500 dark:border-slate-600 dark:bg-slate-900"
+          )}
+        >
+          {inc.isReceived && <Check className="h-3 w-3 stroke-[3]" />}
+        </button>
+
+        <div className="min-w-0">
+          <p
+            className={cn(
+              "truncate text-xs font-semibold sm:text-sm",
+              inc.isReceived
+                ? "text-slate-400 line-through dark:text-slate-500"
+                : "text-slate-900 dark:text-slate-100"
+            )}
+          >
+            {inc.name}
+          </p>
+          <p className="text-[10px] text-slate-400 dark:text-slate-500">
+            {inc.isReceived ? "Já na conta" : "A receber"}
+            {inc.isRecurring ? " · Recorrente" : " · Pontual"}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-1.5">
+        <span
+          className={cn(
+            "font-mono text-xs font-bold tabular-nums sm:text-sm",
+            inc.isReceived
+              ? "text-slate-400 dark:text-slate-500"
+              : "text-emerald-700 dark:text-emerald-400"
+          )}
+        >
+          {maskBRL(inc.amount, isPrivate)}
+        </span>
+        <button
+          type="button"
+          onClick={() => openIncomeModal(inc)}
+          aria-label={`Editar ${inc.name}`}
+          className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+        >
+          <Pencil className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => handleDeleteIncome(inc)}
+          aria-label={`Excluir ${inc.name}`}
+          className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+
+  const renderDepositAllocRow = (item: MonthlyAllocationItem) => {
+    const isLongTerm = item.kind === "LONG_TERM_DEPOSIT";
+    return (
+      <div className="flex items-center justify-between gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              if (isLongTerm || item.isExecuted) {
+                if (!item.linkedMovementId) {
+                  void handleToggleSimpleAllocation(item);
+                }
+              } else {
+                openAssistedExecuteModal(item);
+              }
+            }}
+            aria-label={
+              item.isExecuted ? `${item.name} executado` : `Executar ${item.name}`
+            }
+            className={cn(
+              "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
+              item.isExecuted
+                ? "border-emerald-600 bg-emerald-600 text-white"
+                : "border-slate-300 bg-white hover:border-emerald-500 dark:border-slate-600 dark:bg-slate-900"
+            )}
+          >
+            {item.isExecuted && <Check className="h-3 w-3 stroke-[3]" />}
+          </button>
+
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className={cn(
+                  "truncate text-xs font-semibold sm:text-sm",
+                  item.isExecuted
+                    ? "text-slate-400 line-through dark:text-slate-500"
+                    : "text-slate-900 dark:text-slate-100"
+                )}
+              >
+                {item.name}
+              </span>
+              {item.linkedMovementId && (
+                <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
+                  Lançado ✓
+                </span>
+              )}
+            </div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[10px] text-slate-400 dark:text-slate-500">
+              <span>
+                {isLongTerm
+                  ? "Carteira (Longo Prazo)"
+                  : item.savingsGoalName
+                    ? `Caixinha: ${item.savingsGoalName}`
+                    : "Caixinha"}
+              </span>
+              {isLongTerm && item.amount > 0 && (
+                <Link
+                  href={`/aporte?valor=${item.amount}`}
+                  className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                >
+                  <Compass className="h-3 w-3" />
+                  Plano de Aporte
+                  <ArrowRight className="h-2.5 w-2.5" />
+                </Link>
+              )}
+              {!isLongTerm && !item.isExecuted && item.amount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => openAssistedExecuteModal(item)}
+                  className="inline-flex items-center gap-0.5 font-semibold text-teal-700 hover:underline dark:text-teal-400"
+                >
+                  <PiggyBank className="h-3 w-3" />
+                  Lançar na caixinha
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="font-mono text-xs font-bold text-slate-900 tabular-nums sm:text-sm dark:text-slate-100">
+            {maskBRL(item.amount, isPrivate)}
+          </span>
+          <button
+            type="button"
+            onClick={() => openAllocModal(item)}
+            aria-label={`Editar ${item.name}`}
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleDeleteAllocation(item)}
+            aria-label={`Excluir ${item.name}`}
+            className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const renderWithdrawalAllocRow = (item: MonthlyAllocationItem) => (
+    <div className="flex items-center justify-between gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <button
+          type="button"
+          onClick={() => {
+            if (item.isExecuted) {
+              if (!item.linkedMovementId) {
+                void handleToggleSimpleAllocation(item);
+              }
+            } else {
+              openAssistedExecuteModal(item);
+            }
+          }}
+          aria-label={
+            item.isExecuted
+              ? `${item.name} sacado`
+              : `Registrar saque ${item.name}`
+          }
+          className={cn(
+            "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
+            item.isExecuted
+              ? "border-emerald-600 bg-emerald-600 text-white"
+              : "border-slate-300 bg-white hover:border-amber-500 dark:border-slate-600 dark:bg-slate-900"
+          )}
+        >
+          {item.isExecuted && <Check className="h-3 w-3 stroke-[3]" />}
+        </button>
+
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className={cn(
+                "truncate text-xs font-semibold sm:text-sm",
+                item.isExecuted
+                  ? "text-slate-400 line-through dark:text-slate-500"
+                  : "text-slate-900 dark:text-slate-100"
+              )}
+            >
+              {item.name}
+            </span>
+            {item.linkedMovementId && (
+              <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
+                Lançado ✓
+              </span>
+            )}
+          </div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[10px] text-slate-400 dark:text-slate-500">
+            <span>
+              {item.isExecuted
+                ? "Já sacado (na conta)"
+                : "A sacar para cobrir caixa"}
+            </span>
+            {!item.isExecuted && item.amount > 0 && (
+              <button
+                type="button"
+                onClick={() => openAssistedExecuteModal(item)}
+                className="inline-flex items-center gap-0.5 font-semibold text-amber-700 hover:underline dark:text-amber-400"
+              >
+                <ArrowDownLeft className="h-3 w-3" />
+                Registrar saque
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-1.5">
+        <span className="font-mono text-xs font-bold text-amber-700 tabular-nums sm:text-sm dark:text-amber-400">
+          +{maskBRL(item.amount, isPrivate)}
+        </span>
+        <button
+          type="button"
+          onClick={() => openAllocModal(item)}
+          aria-label={`Editar ${item.name}`}
+          className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+        >
+          <Pencil className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => handleDeleteAllocation(item)}
+          aria-label={`Excluir ${item.name}`}
           className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
         >
           <Trash2 className="h-3.5 w-3.5" />
@@ -1162,7 +1578,10 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Marque como pago conforme quitar para atualizar o caixa restante.
+                  {budget.regularExpenses.length >= 2 ||
+                  budget.unexpectedExpenses.length >= 2
+                    ? "Marque como pago ao quitar. Segure um item para reordenar."
+                    : "Marque como pago conforme quitar para atualizar o caixa restante."}
                 </p>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
@@ -1203,9 +1622,18 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     Nenhuma despesa cadastrada neste mês.
                   </div>
                 ) : (
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {budget.regularExpenses.map(renderExpenseRow)}
-                  </div>
+                  <SortableReorderList
+                    contextId="monthly-regular-expenses"
+                    items={budget.regularExpenses}
+                    layout="list"
+                    disabled={anyModalOpen || loadingMonth}
+                    containerClassName="divide-y divide-slate-100 dark:divide-slate-800"
+                    overlayClassName="rounded-xl bg-white dark:bg-slate-900"
+                    onReorder={(activeId, overId) =>
+                      void handleReorderSection("REGULAR_EXPENSES", activeId, overId)
+                    }
+                    renderItem={(exp) => renderExpenseRow(exp)}
+                  />
                 )}
               </section>
 
@@ -1225,9 +1653,18 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                       )}
                     </span>
                   </div>
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {budget.unexpectedExpenses.map(renderExpenseRow)}
-                  </div>
+                  <SortableReorderList
+                    contextId="monthly-unexpected-expenses"
+                    items={budget.unexpectedExpenses}
+                    layout="list"
+                    disabled={anyModalOpen || loadingMonth}
+                    containerClassName="divide-y divide-slate-100 dark:divide-slate-800"
+                    overlayClassName="rounded-xl bg-white dark:bg-slate-900"
+                    onReorder={(activeId, overId) =>
+                      void handleReorderSection("UNEXPECTED_EXPENSES", activeId, overId)
+                    }
+                    renderItem={(exp) => renderExpenseRow(exp)}
+                  />
                 </section>
               )}
             </div>
@@ -1238,7 +1675,9 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Marque como recebido quando cair na conta corrente (para não somar duas vezes).
+                  {budget.incomes.length >= 2
+                    ? "Marque como recebido ao cair na conta. Segure um item para reordenar."
+                    : "Marque como recebido quando cair na conta corrente (para não somar duas vezes)."}
                 </p>
                 <button
                   type="button"
@@ -1256,82 +1695,18 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     Nenhuma receita cadastrada neste mês.
                   </div>
                 ) : (
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {budget.incomes.map((inc) => (
-                      <div
-                        key={inc.id}
-                        className="flex items-center justify-between gap-2.5 px-4 py-3"
-                      >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleIncome(inc)}
-                            aria-label={
-                              inc.isReceived
-                                ? `Desmarcar ${inc.name} como recebido`
-                                : `Marcar ${inc.name} como recebido`
-                            }
-                            className={cn(
-                              "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
-                              inc.isReceived
-                                ? "border-emerald-600 bg-emerald-600 text-white"
-                                : "border-slate-300 bg-white hover:border-emerald-500 dark:border-slate-600 dark:bg-slate-900"
-                            )}
-                          >
-                            {inc.isReceived && (
-                              <Check className="h-3 w-3 stroke-[3]" />
-                            )}
-                          </button>
-
-                          <div className="min-w-0">
-                            <p
-                              className={cn(
-                                "truncate text-xs font-semibold sm:text-sm",
-                                inc.isReceived
-                                  ? "text-slate-400 line-through dark:text-slate-500"
-                                  : "text-slate-900 dark:text-slate-100"
-                              )}
-                            >
-                              {inc.name}
-                            </p>
-                            <p className="text-[10px] text-slate-400 dark:text-slate-500">
-                              {inc.isReceived ? "Já na conta" : "A receber"}
-                              {inc.isRecurring ? " · Recorrente" : " · Pontual"}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <span
-                            className={cn(
-                              "font-mono text-xs font-bold tabular-nums sm:text-sm",
-                              inc.isReceived
-                                ? "text-slate-400 dark:text-slate-500"
-                                : "text-emerald-700 dark:text-emerald-400"
-                            )}
-                          >
-                            {maskBRL(inc.amount, isPrivate)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => openIncomeModal(inc)}
-                            aria-label={`Editar ${inc.name}`}
-                            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteIncome(inc)}
-                            aria-label={`Excluir ${inc.name}`}
-                            className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  <SortableReorderList
+                    contextId="monthly-incomes"
+                    items={budget.incomes}
+                    layout="list"
+                    disabled={anyModalOpen || loadingMonth}
+                    containerClassName="divide-y divide-slate-100 dark:divide-slate-800"
+                    overlayClassName="rounded-xl bg-white dark:bg-slate-900"
+                    onReorder={(activeId, overId) =>
+                      void handleReorderSection("INCOMES", activeId, overId)
+                    }
+                    renderItem={(inc) => renderIncomeRow(inc)}
+                  />
                 )}
               </section>
             </div>
@@ -1342,7 +1717,10 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Lance aportes/saques nas Caixinhas em 1 clique ou abra o Plano de Aporte.
+                  {budget.depositAllocations.length >= 2 ||
+                  budget.withdrawalAllocations.length >= 2
+                    ? "Lance em 1 clique nas Caixinhas. Segure um item para reordenar."
+                    : "Lance aportes/saques nas Caixinhas em 1 clique ou abra o Plano de Aporte."}
                 </p>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
@@ -1382,118 +1760,18 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     Nenhum aporte planejado neste mês.
                   </div>
                 ) : (
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {budget.depositAllocations.map((item) => {
-                      const isLongTerm = item.kind === "LONG_TERM_DEPOSIT";
-                      return (
-                        <div
-                          key={item.id}
-                          className="flex items-center justify-between gap-2.5 px-4 py-3"
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (isLongTerm || item.isExecuted) {
-                                  if (!item.linkedMovementId) {
-                                    void handleToggleSimpleAllocation(item);
-                                  }
-                                } else {
-                                  openAssistedExecuteModal(item);
-                                }
-                              }}
-                              aria-label={
-                                item.isExecuted
-                                  ? `${item.name} executado`
-                                  : `Executar ${item.name}`
-                              }
-                              className={cn(
-                                "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
-                                item.isExecuted
-                                  ? "border-emerald-600 bg-emerald-600 text-white"
-                                  : "border-slate-300 bg-white hover:border-emerald-500 dark:border-slate-600 dark:bg-slate-900"
-                              )}
-                            >
-                              {item.isExecuted && (
-                                <Check className="h-3 w-3 stroke-[3]" />
-                              )}
-                            </button>
-
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span
-                                  className={cn(
-                                    "truncate text-xs font-semibold sm:text-sm",
-                                    item.isExecuted
-                                      ? "text-slate-400 line-through dark:text-slate-500"
-                                      : "text-slate-900 dark:text-slate-100"
-                                  )}
-                                >
-                                  {item.name}
-                                </span>
-                                {item.linkedMovementId && (
-                                  <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
-                                    Lançado ✓
-                                  </span>
-                                )}
-                              </div>
-                              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[10px] text-slate-400 dark:text-slate-500">
-                                <span>
-                                  {isLongTerm
-                                    ? "Carteira (Longo Prazo)"
-                                    : item.savingsGoalName
-                                      ? `Caixinha: ${item.savingsGoalName}`
-                                      : "Caixinha"}
-                                </span>
-                                {isLongTerm && item.amount > 0 && (
-                                  <Link
-                                    href={`/aporte?valor=${item.amount}`}
-                                    className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
-                                  >
-                                    <Compass className="h-3 w-3" />
-                                    Plano de Aporte
-                                    <ArrowRight className="h-2.5 w-2.5" />
-                                  </Link>
-                                )}
-                                {!isLongTerm && !item.isExecuted && item.amount > 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => openAssistedExecuteModal(item)}
-                                    className="inline-flex items-center gap-0.5 font-semibold text-teal-700 hover:underline dark:text-teal-400"
-                                  >
-                                    <PiggyBank className="h-3 w-3" />
-                                    Lançar na caixinha
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <span className="font-mono text-xs font-bold text-slate-900 tabular-nums sm:text-sm dark:text-slate-100">
-                              {maskBRL(item.amount, isPrivate)}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => openAllocModal(item)}
-                              aria-label={`Editar ${item.name}`}
-                              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteAllocation(item)}
-                              aria-label={`Excluir ${item.name}`}
-                              className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <SortableReorderList
+                    contextId="monthly-deposit-allocations"
+                    items={budget.depositAllocations}
+                    layout="list"
+                    disabled={anyModalOpen || loadingMonth}
+                    containerClassName="divide-y divide-slate-100 dark:divide-slate-800"
+                    overlayClassName="rounded-xl bg-white dark:bg-slate-900"
+                    onReorder={(activeId, overId) =>
+                      void handleReorderSection("DEPOSIT_ALLOCATIONS", activeId, overId)
+                    }
+                    renderItem={(item) => renderDepositAllocRow(item)}
+                  />
                 )}
               </section>
 
@@ -1513,103 +1791,22 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     Nenhum saque de caixinhas planejado neste mês.
                   </div>
                 ) : (
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {budget.withdrawalAllocations.map((item) => (
-                      <div
-                        key={item.id}
-                        className="flex items-center justify-between gap-2.5 px-4 py-3"
-                      >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (item.isExecuted) {
-                                if (!item.linkedMovementId) {
-                                  void handleToggleSimpleAllocation(item);
-                                }
-                              } else {
-                                openAssistedExecuteModal(item);
-                              }
-                            }}
-                            aria-label={
-                              item.isExecuted
-                                ? `${item.name} sacado`
-                                : `Registrar saque ${item.name}`
-                            }
-                            className={cn(
-                              "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
-                              item.isExecuted
-                                ? "border-emerald-600 bg-emerald-600 text-white"
-                                : "border-slate-300 bg-white hover:border-amber-500 dark:border-slate-600 dark:bg-slate-900"
-                            )}
-                          >
-                            {item.isExecuted && (
-                              <Check className="h-3 w-3 stroke-[3]" />
-                            )}
-                          </button>
-
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span
-                                className={cn(
-                                  "truncate text-xs font-semibold sm:text-sm",
-                                  item.isExecuted
-                                    ? "text-slate-400 line-through dark:text-slate-500"
-                                    : "text-slate-900 dark:text-slate-100"
-                                )}
-                              >
-                                {item.name}
-                              </span>
-                              {item.linkedMovementId && (
-                                <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
-                                  Lançado ✓
-                                </span>
-                              )}
-                            </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[10px] text-slate-400 dark:text-slate-500">
-                              <span>
-                                {item.isExecuted
-                                  ? "Já sacado (na conta)"
-                                  : "A sacar para cobrir caixa"}
-                              </span>
-                              {!item.isExecuted && item.amount > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => openAssistedExecuteModal(item)}
-                                  className="inline-flex items-center gap-0.5 font-semibold text-amber-700 hover:underline dark:text-amber-400"
-                                >
-                                  <ArrowDownLeft className="h-3 w-3" />
-                                  Registrar saque
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <span className="font-mono text-xs font-bold text-amber-700 tabular-nums sm:text-sm dark:text-amber-400">
-                            +{maskBRL(item.amount, isPrivate)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => openAllocModal(item)}
-                            aria-label={`Editar ${item.name}`}
-                            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteAllocation(item)}
-                            aria-label={`Excluir ${item.name}`}
-                            className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  <SortableReorderList
+                    contextId="monthly-withdrawal-allocations"
+                    items={budget.withdrawalAllocations}
+                    layout="list"
+                    disabled={anyModalOpen || loadingMonth}
+                    containerClassName="divide-y divide-slate-100 dark:divide-slate-800"
+                    overlayClassName="rounded-xl bg-white dark:bg-slate-900"
+                    onReorder={(activeId, overId) =>
+                      void handleReorderSection(
+                        "WITHDRAWAL_ALLOCATIONS",
+                        activeId,
+                        overId
+                      )
+                    }
+                    renderItem={(item) => renderWithdrawalAllocRow(item)}
+                  />
                 )}
               </section>
             </div>

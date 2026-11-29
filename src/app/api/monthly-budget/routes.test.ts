@@ -19,14 +19,17 @@ const {
     monthlyIncome: {
       createMany: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
     },
     monthlyExpense: {
       createMany: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
     },
     monthlyAllocation: {
       createMany: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
     },
     savingsMovement: {
       create: vi.fn(),
@@ -48,6 +51,7 @@ const {
       },
       monthlyIncome: {
         findFirst: vi.fn(),
+        findMany: vi.fn(),
         count: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
@@ -55,6 +59,7 @@ const {
       },
       monthlyExpense: {
         findFirst: vi.fn(),
+        findMany: vi.fn(),
         count: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
@@ -62,6 +67,7 @@ const {
       },
       monthlyAllocation: {
         findFirst: vi.fn(),
+        findMany: vi.fn(),
         count: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
@@ -125,6 +131,7 @@ import { PATCH as patchIncome } from "@/app/api/monthly-budget/incomes/[itemId]/
 import { PATCH as patchExpense } from "@/app/api/monthly-budget/expenses/[itemId]/route";
 import { PATCH as patchAllocation } from "@/app/api/monthly-budget/allocations/[itemId]/route";
 import { POST as executeToSavings } from "@/app/api/monthly-budget/allocations/[itemId]/execute-to-savings/route";
+import { PUT as reorderMonthly } from "@/app/api/monthly-budget/[id]/reorder/route";
 
 const USER_A = { id: "user-a", email: "a@example.com" };
 
@@ -511,5 +518,139 @@ describe("API /api/monthly-budget/**", () => {
       { params: Promise.resolve({ itemId: "a-res" }) }
     );
     expect(res.status).toBe(409);
+  });
+
+  it("reorders monthly incomes, expenses, and allocations by section with strict IDOR & validation checks", async () => {
+    // 401 unauthenticated and 423 app locked
+    requireUserMock.mockRejectedValueOnce(new Error("UNAUTHORIZED"));
+    expect(
+      (
+        await reorderMonthly(
+          jsonRequest("http://localhost/api/monthly-budget/b-nov/reorder", "PUT", {
+            section: "INCOMES",
+            orderedIds: ["i1"],
+          }),
+          { params: Promise.resolve({ id: "b-nov" }) }
+        )
+      ).status
+    ).toBe(401);
+
+    requireUserMock.mockRejectedValueOnce(new Error("APP_LOCKED"));
+    expect(
+      (
+        await reorderMonthly(
+          jsonRequest("http://localhost/api/monthly-budget/b-nov/reorder", "PUT", {
+            section: "INCOMES",
+            orderedIds: ["i1"],
+          }),
+          { params: Promise.resolve({ id: "b-nov" }) }
+        )
+      ).status
+    ).toBe(423);
+
+    // 400 invalid section / duplicate IDs
+    const dupRes = await reorderMonthly(
+      jsonRequest("http://localhost/api/monthly-budget/b-nov/reorder", "PUT", {
+        section: "REGULAR_EXPENSES",
+        orderedIds: ["e1", "e1"],
+      }),
+      { params: Promise.resolve({ id: "b-nov" }) }
+    );
+    expect(dupRes.status).toBe(400);
+
+    // 404 budget owned by another user (IDOR)
+    prismaMock.monthlyBudget.findFirst.mockResolvedValueOnce(null);
+    const foreignBudgetRes = await reorderMonthly(
+      jsonRequest("http://localhost/api/monthly-budget/b-other/reorder", "PUT", {
+        section: "INCOMES",
+        orderedIds: ["i1"],
+      }),
+      { params: Promise.resolve({ id: "b-other" }) }
+    );
+    expect(foreignBudgetRes.status).toBe(404);
+
+    // 404 cross-section ID (unexpected expense ID passed to REGULAR_EXPENSES)
+    prismaMock.monthlyBudget.findFirst.mockResolvedValueOnce({ id: "b-nov" });
+    prismaMock.monthlyExpense.findMany.mockResolvedValueOnce([
+      { id: "e-reg-1", isUnexpected: false, sortOrder: 0 },
+      { id: "e-unexp-1", isUnexpected: true, sortOrder: 1 },
+    ]);
+    const crossSectionRes = await reorderMonthly(
+      jsonRequest("http://localhost/api/monthly-budget/b-nov/reorder", "PUT", {
+        section: "REGULAR_EXPENSES",
+        orderedIds: ["e-unexp-1"],
+      }),
+      { params: Promise.resolve({ id: "b-nov" }) }
+    );
+    expect(crossSectionRes.status).toBe(404);
+    expect(txMock.monthlyExpense.updateMany).not.toHaveBeenCalled();
+
+    // 200 valid REGULAR_EXPENSES reorder preserves unexpected partition and updates only changed rows
+    prismaMock.monthlyBudget.findFirst.mockResolvedValueOnce({ id: "b-nov" });
+    prismaMock.monthlyExpense.findMany.mockResolvedValueOnce([
+      { id: "e1", isUnexpected: false, sortOrder: 0 },
+      { id: "e2", isUnexpected: false, sortOrder: 1 },
+      { id: "u1", isUnexpected: true, sortOrder: 2 },
+    ]);
+    const expRes = await reorderMonthly(
+      jsonRequest("http://localhost/api/monthly-budget/b-nov/reorder", "PUT", {
+        section: "REGULAR_EXPENSES",
+        orderedIds: ["e2", "e1"],
+      }),
+      { params: Promise.resolve({ id: "b-nov" }) }
+    );
+    expect(expRes.status).toBe(200);
+    expect(txMock.monthlyExpense.updateMany).toHaveBeenCalledTimes(2);
+    expect(txMock.monthlyExpense.updateMany).toHaveBeenCalledWith({
+      where: { id: "e2", budgetId: "b-nov", userId: USER_A.id },
+      data: { sortOrder: 0 },
+    });
+    expect(txMock.monthlyExpense.updateMany).toHaveBeenCalledWith({
+      where: { id: "e1", budgetId: "b-nov", userId: USER_A.id },
+      data: { sortOrder: 1 },
+    });
+    expect(invalidateUserMonthlyBudgetCachesMock).toHaveBeenCalledWith(USER_A.id);
+
+    // 200 valid DEPOSIT_ALLOCATIONS reorder preserves withdrawals
+    prismaMock.monthlyBudget.findFirst.mockResolvedValueOnce({ id: "b-nov" });
+    prismaMock.monthlyAllocation.findMany.mockResolvedValueOnce([
+      { id: "a1", kind: "LONG_TERM_DEPOSIT", sortOrder: 0 },
+      { id: "a2", kind: "SAVINGS_DEPOSIT", sortOrder: 1 },
+      { id: "w1", kind: "SAVINGS_WITHDRAWAL", sortOrder: 2 },
+    ]);
+    const allocRes = await reorderMonthly(
+      jsonRequest("http://localhost/api/monthly-budget/b-nov/reorder", "PUT", {
+        section: "DEPOSIT_ALLOCATIONS",
+        orderedIds: ["a2", "a1"],
+      }),
+      { params: Promise.resolve({ id: "b-nov" }) }
+    );
+    expect(allocRes.status).toBe(200);
+    expect(txMock.monthlyAllocation.updateMany).toHaveBeenCalledTimes(2);
+    expect(txMock.monthlyAllocation.updateMany).toHaveBeenCalledWith({
+      where: { id: "a2", budgetId: "b-nov", userId: USER_A.id },
+      data: { sortOrder: 0 },
+    });
+    expect(txMock.monthlyAllocation.updateMany).toHaveBeenCalledWith({
+      where: { id: "a1", budgetId: "b-nov", userId: USER_A.id },
+      data: { sortOrder: 1 },
+    });
+
+    // 200 valid INCOMES reorder
+    prismaMock.monthlyBudget.findFirst.mockResolvedValueOnce({ id: "b-nov" });
+    prismaMock.monthlyIncome.findMany.mockResolvedValueOnce([
+      { id: "i1", sortOrder: 0 },
+      { id: "i2", sortOrder: 1 },
+    ]);
+    const incRes = await reorderMonthly(
+      jsonRequest("http://localhost/api/monthly-budget/b-nov/reorder", "PUT", {
+        section: "INCOMES",
+        orderedIds: ["i2", "i1"],
+      }),
+      { params: Promise.resolve({ id: "b-nov" }) }
+    );
+    expect(incRes.status).toBe(200);
+    expect(txMock.monthlyIncome.updateMany).toHaveBeenCalledTimes(2);
+    expect(recordAuditEventMock).not.toHaveBeenCalled();
   });
 });
