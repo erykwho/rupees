@@ -1,9 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   Coins,
   Flag,
   Loader2,
@@ -11,11 +13,14 @@ import {
   Sparkles,
   Target,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   Area,
   AreaChart,
   CartesianGrid,
+  type MouseHandlerDataParam,
+  ReferenceDot,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -31,6 +36,11 @@ import { formatPct } from "@/lib/domain/types";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
+import {
+  ZoomableChartContainer,
+  resolveIndexFromChartEvent,
+  useChartZoom,
+} from "@/components/zoomable-chart";
 import { MASKED_COMPACT, maskBRL } from "@/lib/privacy";
 import { THEME_DEFINITIONS } from "@/lib/themes";
 import { cn } from "@/lib/utils";
@@ -39,6 +49,7 @@ type DisplayBasis = "REAL" | "NOMINAL";
 
 const HORIZON_PRESETS = [5, 10, 15, 20, 30];
 const YIELD_PRESETS = [6, 8, 10];
+const getSimRangeLabel = (pt: DividendProjectionPoint) => pt.tooltipLabel;
 
 function formatCompactBRL(value: number): string {
   const abs = Math.abs(value);
@@ -75,11 +86,13 @@ function SimulatorTooltip({
   payload,
   displayBasis,
   isPrivate,
+  monthlyGoalBRL,
 }: {
   active?: boolean;
   payload?: Array<{ payload?: DividendProjectionPoint }>;
   displayBasis: DisplayBasis;
   isPrivate: boolean;
+  monthlyGoalBRL: number | null;
 }) {
   if (!active || !payload || payload.length === 0) return null;
   const pt = payload[0]?.payload;
@@ -91,15 +104,30 @@ function SimulatorTooltip({
       : pt.nominalMonthlyIncomeBRL;
   const patrimony =
     displayBasis === "REAL" ? pt.realPatrimonyBRL : pt.nominalPatrimonyBRL;
+  const contributed =
+    displayBasis === "REAL"
+      ? pt.cumulativeContributedRealBRL
+      : pt.cumulativeContributedNominalBRL;
   const reinvested =
     displayBasis === "REAL"
       ? pt.cumulativeReinvestedRealBRL
       : pt.cumulativeReinvestedNominalBRL;
+  const goalPct =
+    monthlyGoalBRL !== null && monthlyGoalBRL > 0
+      ? (monthlyIncome / monthlyGoalBRL) * 100
+      : null;
 
   return (
-    <div className="pointer-events-none hidden min-w-[190px] max-w-[240px] rounded-lg border border-slate-200/90 bg-white/95 px-2.5 py-2 text-[11px] shadow-md backdrop-blur-xs sm:block dark:border-slate-700 dark:bg-slate-900/95">
-      <div className="mb-1.5 border-b border-slate-100 pb-1 font-semibold text-slate-800 dark:border-slate-800 dark:text-slate-100">
-        {pt.tooltipLabel}
+    <div className="pointer-events-none hidden min-w-[200px] max-w-[250px] rounded-lg border border-slate-200/90 bg-white/95 px-2.5 py-2 text-[11px] shadow-md backdrop-blur-xs sm:block dark:border-slate-700 dark:bg-slate-900/95">
+      <div className="mb-1.5 flex items-baseline justify-between gap-2 border-b border-slate-100 pb-1 dark:border-slate-800">
+        <span className="font-semibold text-slate-800 dark:text-slate-100">
+          {pt.tooltipLabel}
+        </span>
+        {goalPct !== null && (
+          <span className="font-mono text-[10px] font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
+            {formatPct(goalPct, 0)} meta
+          </span>
+        )}
       </div>
       <div className="space-y-1 tabular-nums">
         <div className="flex items-center justify-between gap-3">
@@ -109,9 +137,17 @@ function SimulatorTooltip({
           </span>
         </div>
         <div className="flex items-center justify-between gap-3">
-          <span className="text-slate-500 dark:text-slate-400">Patrimônio RV</span>
+          <span className="text-slate-500 dark:text-slate-400">
+            Patrimônio RV
+          </span>
           <span className="font-mono font-medium text-slate-900 dark:text-slate-100">
             {maskBRL(patrimony, isPrivate)}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-slate-500 dark:text-slate-400">Aportado</span>
+          <span className="font-mono font-medium text-slate-700 dark:text-slate-300">
+            {maskBRL(contributed, isPrivate)}
           </span>
         </div>
         {reinvested > 0 && (
@@ -124,6 +160,9 @@ function SimulatorTooltip({
             </span>
           </div>
         )}
+        <p className="border-t border-slate-100 pt-1 text-[10px] text-slate-400 dark:border-slate-800 dark:text-slate-500">
+          Clique para fixar este ano
+        </p>
       </div>
     </div>
   );
@@ -181,6 +220,10 @@ export function DividendSimulatorTab({
     useState<boolean>(true);
   const [displayBasis, setDisplayBasis] = useState<DisplayBasis>("REAL");
 
+  // Click/tap pinned point in the simulator chart (by simulation month)
+  const [pinnedMonth, setPinnedMonth] = useState<number | null>(null);
+  const lastTouchScrubAtRef = useRef(0);
+
   const [savingGoal, setSavingGoal] = useState(false);
   const [goalFeedback, setGoalFeedback] = useState<{
     type: "success" | "error";
@@ -229,6 +272,88 @@ export function DividendSimulatorTab({
       adjustContributionForInflation,
       parsedGoal,
     ]
+  );
+
+  const simZoom = useChartZoom(projection.yearlyPoints, {
+    resetKey: `${horizonYears}:${displayBasis}:${reinvestDividends}:${adjustContributionForInflation}`,
+    minVisiblePoints: 4,
+    getRangeLabel: getSimRangeLabel,
+  });
+
+  // Resolve pinned point (yearly point on chart click, or exact month on milestone click)
+  const inspectedPoint = useMemo<DividendProjectionPoint | null>(() => {
+    if (pinnedMonth === null) return null;
+    const exact = projection.yearlyPoints.find((p) => p.month === pinnedMonth);
+    if (exact) return exact;
+    return projection.points.find((p) => p.month === pinnedMonth) ?? null;
+  }, [pinnedMonth, projection.yearlyPoints, projection.points]);
+
+  // For ReferenceDot on the yearly chart, match the yearly point if visible
+  const highlightedChartPoint = useMemo(() => {
+    if (!inspectedPoint) return null;
+    const direct = simZoom.visibleData.find(
+      (p) => p.month === inspectedPoint.month
+    );
+    if (direct) return direct;
+    // If a milestone fell mid-year, snap the dot to the nearest visible yearly point
+    const nearestYearMonth = Math.round(inspectedPoint.month / 12) * 12;
+    return (
+      simZoom.visibleData.find((p) => p.month === nearestYearMonth) ?? null
+    );
+  }, [inspectedPoint, simZoom.visibleData]);
+
+  const handleChartClick = useCallback(
+    (state: MouseHandlerDataParam, event: unknown) => {
+      if (simZoom.isInteracting) return;
+      if (Date.now() - lastTouchScrubAtRef.current < 350) return;
+      const idx = resolveIndexFromChartEvent(
+        state,
+        event,
+        simZoom.visibleData.length,
+        "point",
+        simZoom.containerRef.current
+      );
+      if (idx === null) return;
+      const clicked = simZoom.visibleData[idx];
+      setPinnedMonth((prev) => (prev === clicked.month ? null : clicked.month));
+    },
+    [simZoom.isInteracting, simZoom.visibleData, simZoom.containerRef]
+  );
+
+  const handleChartTouchMove = useCallback(
+    (state: MouseHandlerDataParam, event: unknown) => {
+      // When zoomed, 1-finger drag pans the timeline instead of scrubbing
+      if (simZoom.isZoomed || simZoom.isInteracting) return;
+      const idx = resolveIndexFromChartEvent(
+        state,
+        event,
+        simZoom.visibleData.length,
+        "point",
+        simZoom.containerRef.current
+      );
+      if (idx === null) return;
+      lastTouchScrubAtRef.current = Date.now();
+      setPinnedMonth(simZoom.visibleData[idx].month);
+    },
+    [
+      simZoom.isZoomed,
+      simZoom.isInteracting,
+      simZoom.visibleData,
+      simZoom.containerRef,
+    ]
+  );
+
+  const stepInspectedYear = useCallback(
+    (delta: -1 | 1) => {
+      if (!inspectedPoint || projection.yearlyPoints.length === 0) return;
+      const currentYearIdx = Math.round(inspectedPoint.month / 12);
+      const nextIdx = Math.min(
+        projection.yearlyPoints.length - 1,
+        Math.max(0, currentYearIdx + delta)
+      );
+      setPinnedMonth(projection.yearlyPoints[nextIdx].month);
+    },
+    [inspectedPoint, projection.yearlyPoints]
   );
 
   const milestones =
@@ -289,6 +414,8 @@ export function DividendSimulatorTab({
     setReinvestDividends(true);
     setAdjustContributionForInflation(true);
     setDisplayBasis("REAL");
+    setPinnedMonth(null);
+    simZoom.resetZoom();
   }
 
   const finalMonthly =
@@ -299,6 +426,37 @@ export function DividendSimulatorTab({
     displayBasis === "REAL"
       ? projection.finalPatrimonyRealBRL
       : projection.finalPatrimonyNominalBRL;
+
+  const isReal = displayBasis === "REAL";
+  const inspectedIncome = inspectedPoint
+    ? isReal
+      ? inspectedPoint.realMonthlyIncomeBRL
+      : inspectedPoint.nominalMonthlyIncomeBRL
+    : null;
+  const inspectedAltIncome = inspectedPoint
+    ? isReal
+      ? inspectedPoint.nominalMonthlyIncomeBRL
+      : inspectedPoint.realMonthlyIncomeBRL
+    : null;
+  const inspectedPatrimony = inspectedPoint
+    ? isReal
+      ? inspectedPoint.realPatrimonyBRL
+      : inspectedPoint.nominalPatrimonyBRL
+    : null;
+  const inspectedContributed = inspectedPoint
+    ? isReal
+      ? inspectedPoint.cumulativeContributedRealBRL
+      : inspectedPoint.cumulativeContributedNominalBRL
+    : null;
+  const inspectedReinvested = inspectedPoint
+    ? isReal
+      ? inspectedPoint.cumulativeReinvestedRealBRL
+      : inspectedPoint.cumulativeReinvestedNominalBRL
+    : null;
+  const inspectedGoalPct =
+    inspectedIncome !== null && parsedGoal !== null && parsedGoal > 0
+      ? (inspectedIncome / parsedGoal) * 100
+      : null;
 
   return (
     <div className="space-y-4">
@@ -391,8 +549,7 @@ export function DividendSimulatorTab({
             ),
             highlighted: true,
             valueClassName: "text-emerald-700 dark:text-emerald-400",
-            subtext:
-              displayBasis === "REAL" ? "Poder de compra hoje" : "Valor nominal",
+            subtext: isReal ? "Poder de compra hoje" : "Valor nominal",
           },
           {
             id: "sim-patrimony",
@@ -551,7 +708,10 @@ export function DividendSimulatorTab({
               <button
                 key={h}
                 type="button"
-                onClick={() => setHorizonYears(h)}
+                onClick={() => {
+                  setHorizonYears(h);
+                  setPinnedMonth(null);
+                }}
                 className={cn(
                   "rounded-lg px-2 py-1 text-xs font-semibold tabular-nums transition-colors",
                   horizonYears === h
@@ -617,110 +777,249 @@ export function DividendSimulatorTab({
         </div>
       </section>
 
-      {/* Passive Income Curve Chart */}
+      {/* Interactive Passive Income Curve Chart */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-baseline justify-between gap-2">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Evolução da Renda Mensal Projetada
-          </h3>
-          <span className="text-[11px] text-slate-500 dark:text-slate-400">
-            {displayBasis === "REAL" ? "Valores de hoje" : "Valores nominais"}
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Evolução da Renda Mensal Projetada
+            </h3>
+            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              Toque, arraste ou clique em um ano (ou marco) para inspecionar
+            </p>
+          </div>
+          <span className="shrink-0 text-[11px] text-slate-500 dark:text-slate-400">
+            {isReal ? "Valores de hoje" : "Valores nominais"}
           </span>
         </div>
 
-        <div className="mt-3 h-60 w-full sm:h-72">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart
-              data={projection.yearlyPoints}
-              margin={{ top: 10, right: 10, left: -8, bottom: 0 }}
-            >
-              <defs>
-                <linearGradient id="divSimFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop
-                    offset="5%"
-                    stopColor={chartPalette.positive}
-                    stopOpacity={0.32}
-                  />
-                  <stop
-                    offset="95%"
-                    stopColor={chartPalette.positive}
-                    stopOpacity={0.02}
-                  />
-                </linearGradient>
-              </defs>
-              <CartesianGrid
-                strokeDasharray="3 3"
-                vertical={false}
-                stroke={chartPalette.grid}
-              />
-              <XAxis
-                dataKey="label"
-                tick={{ fontSize: 10, fill: chartPalette.axisTick }}
-                tickLine={false}
-                axisLine={false}
-              />
-              <YAxis
-                tick={{ fontSize: 10, fill: chartPalette.axisTick }}
-                tickLine={false}
-                axisLine={false}
-                width={58}
-                tickFormatter={(v: number) =>
-                  isPrivate ? MASKED_COMPACT : formatCompactBRL(v)
-                }
-              />
-              <Tooltip
-                content={
-                  <SimulatorTooltip
-                    displayBasis={displayBasis}
-                    isPrivate={isPrivate}
-                  />
-                }
-              />
-              {parsedGoal !== null && (
-                <ReferenceLine
-                  y={parsedGoal}
-                  stroke={chartPalette.refLine}
-                  strokeDasharray="5 4"
-                  label={{
-                    value: isPrivate
-                      ? "Meta"
-                      : `Meta ${formatCompactBRL(parsedGoal)}`,
-                    position: "insideTopRight",
-                    fill: chartPalette.axisTick,
-                    fontSize: 10,
-                  }}
+        <div className="mt-3">
+          <ZoomableChartContainer
+            containerRef={simZoom.containerRef}
+            isZoomed={simZoom.isZoomed}
+            isInteracting={simZoom.isInteracting}
+            rangeLabel={simZoom.rangeLabel}
+            onResetZoom={simZoom.resetZoom}
+            className="h-60 w-full cursor-pointer sm:h-72"
+          >
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart
+                data={simZoom.visibleData}
+                margin={{ top: 10, right: 10, left: -8, bottom: 0 }}
+                onClick={handleChartClick}
+                onTouchMove={handleChartTouchMove}
+              >
+                <defs>
+                  <linearGradient id="divSimFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop
+                      offset="5%"
+                      stopColor={chartPalette.positive}
+                      stopOpacity={0.32}
+                    />
+                    <stop
+                      offset="95%"
+                      stopColor={chartPalette.positive}
+                      stopOpacity={0.02}
+                    />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  vertical={false}
+                  stroke={chartPalette.grid}
                 />
-              )}
-              <Area
-                type="monotone"
-                dataKey={
-                  displayBasis === "REAL"
-                    ? "realMonthlyIncomeBRL"
-                    : "nominalMonthlyIncomeBRL"
-                }
-                stroke={chartPalette.positive}
-                strokeWidth={2.2}
-                fill="url(#divSimFill)"
-              />
-            </AreaChart>
-          </ResponsiveContainer>
+                <XAxis
+                  dataKey="label"
+                  tick={{ fontSize: 10, fill: chartPalette.axisTick }}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <YAxis
+                  tick={{ fontSize: 10, fill: chartPalette.axisTick }}
+                  tickLine={false}
+                  axisLine={false}
+                  width={58}
+                  tickFormatter={(v: number) =>
+                    isPrivate ? MASKED_COMPACT : formatCompactBRL(v)
+                  }
+                />
+                <Tooltip
+                  wrapperStyle={{
+                    pointerEvents: "none",
+                    ...(simZoom.isInteracting ? { display: "none" } : {}),
+                  }}
+                  content={
+                    <SimulatorTooltip
+                      displayBasis={displayBasis}
+                      isPrivate={isPrivate}
+                      monthlyGoalBRL={parsedGoal}
+                    />
+                  }
+                />
+                {parsedGoal !== null && (
+                  <ReferenceLine
+                    y={parsedGoal}
+                    stroke={chartPalette.refLine}
+                    strokeDasharray="5 4"
+                    label={{
+                      value: isPrivate
+                        ? "Meta"
+                        : `Meta ${formatCompactBRL(parsedGoal)}`,
+                      position: "insideTopRight",
+                      fill: chartPalette.axisTick,
+                      fontSize: 10,
+                    }}
+                  />
+                )}
+                <Area
+                  type="monotone"
+                  dataKey={
+                    isReal
+                      ? "realMonthlyIncomeBRL"
+                      : "nominalMonthlyIncomeBRL"
+                  }
+                  stroke={chartPalette.positive}
+                  strokeWidth={2.2}
+                  fill="url(#divSimFill)"
+                  isAnimationActive={!simZoom.isInteracting && !simZoom.isZoomed}
+                />
+                {highlightedChartPoint && (
+                  <ReferenceDot
+                    x={highlightedChartPoint.label}
+                    y={
+                      isReal
+                        ? highlightedChartPoint.realMonthlyIncomeBRL
+                        : highlightedChartPoint.nominalMonthlyIncomeBRL
+                    }
+                    r={5}
+                    fill={chartPalette.positive}
+                    stroke="#ffffff"
+                    strokeWidth={2}
+                  />
+                )}
+              </AreaChart>
+            </ResponsiveContainer>
+          </ZoomableChartContainer>
         </div>
 
-        {/* Milestones */}
+        {/* Interactive Point Detail Card (Mobile + Desktop) */}
+        {inspectedPoint && inspectedIncome !== null ? (
+          <div className="mt-3 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3 dark:border-emerald-900/60 dark:bg-emerald-950/25">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  {inspectedPoint.tooltipLabel}
+                </span>
+                {inspectedGoalPct !== null && (
+                  <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-800 tabular-nums dark:bg-emerald-900/70 dark:text-emerald-200">
+                    {formatPct(inspectedGoalPct, 1)} da meta
+                  </span>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-0.5">
+                <button
+                  type="button"
+                  disabled={inspectedPoint.month <= 0}
+                  onClick={() => stepInspectedYear(-1)}
+                  aria-label="Ano anterior"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-slate-500 hover:bg-white/80 hover:text-slate-800 disabled:opacity-35 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={inspectedPoint.month >= horizonYears * 12}
+                  onClick={() => stepInspectedYear(1)}
+                  aria-label="Próximo ano"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-slate-500 hover:bg-white/80 hover:text-slate-800 disabled:opacity-35 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPinnedMonth(null)}
+                  aria-label="Limpar ponto selecionado"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-slate-400 hover:bg-white/80 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-2.5 grid grid-cols-2 gap-2 font-mono tabular-nums sm:grid-cols-4">
+              <div className="rounded-lg bg-white/85 px-2.5 py-1.5 dark:bg-slate-900/80">
+                <p className="font-sans text-[10px] text-slate-500 dark:text-slate-400">
+                  Renda/mês
+                </p>
+                <p className="mt-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                  {maskBRL(inspectedIncome, isPrivate)}
+                </p>
+                {inspectedAltIncome !== null && (
+                  <p className="text-[10px] text-slate-400 dark:text-slate-500">
+                    {isReal ? "Nom." : "Real"}{" "}
+                    {maskBRL(inspectedAltIncome, isPrivate)}
+                  </p>
+                )}
+              </div>
+
+              <div className="rounded-lg bg-white/85 px-2.5 py-1.5 dark:bg-slate-900/80">
+                <p className="font-sans text-[10px] text-slate-500 dark:text-slate-400">
+                  Patrimônio RV
+                </p>
+                <p className="mt-0.5 text-xs font-bold text-slate-900 dark:text-slate-100">
+                  {maskBRL(inspectedPatrimony ?? 0, isPrivate)}
+                </p>
+              </div>
+
+              <div className="rounded-lg bg-white/85 px-2.5 py-1.5 dark:bg-slate-900/80">
+                <p className="font-sans text-[10px] text-slate-500 dark:text-slate-400">
+                  Total Aportado
+                </p>
+                <p className="mt-0.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  {maskBRL(inspectedContributed ?? 0, isPrivate)}
+                </p>
+              </div>
+
+              <div className="rounded-lg bg-white/85 px-2.5 py-1.5 dark:bg-slate-900/80">
+                <p className="font-sans text-[10px] text-slate-500 dark:text-slate-400">
+                  Reinvestido
+                </p>
+                <p className="mt-0.5 text-xs font-semibold text-brand-600 dark:text-brand-400">
+                  {reinvestDividends
+                    ? maskBRL(inspectedReinvested ?? 0, isPrivate)
+                    : "Desligado"}
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Interactive Milestones (click any achieved milestone to inspect on chart) */}
         {milestones.length > 0 && (
           <div className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 sm:grid-cols-4 dark:border-slate-800">
             {milestones.map((ms) => {
               const achieved = ms.month !== null;
+              const isSelected = achieved && pinnedMonth === ms.month;
               return (
-                <div
+                <button
                   key={ms.pctOfGoal}
+                  type="button"
+                  disabled={!achieved}
+                  onClick={() => {
+                    if (ms.month === null) return;
+                    setPinnedMonth((prev) =>
+                      prev === ms.month ? null : ms.month
+                    );
+                  }}
                   className={cn(
-                    "rounded-xl border px-3 py-2",
-                    ms.reachedNow
-                      ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/60 dark:bg-emerald-950/30"
-                      : achieved
-                        ? "border-slate-200/80 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-800/40"
-                        : "border-dashed border-slate-200 bg-transparent dark:border-slate-800"
+                    "rounded-xl border px-3 py-2 text-left transition-colors disabled:cursor-default",
+                    isSelected
+                      ? "border-brand-500 bg-brand-50/60 ring-1 ring-brand-500/40 dark:border-brand-400 dark:bg-brand-950/35"
+                      : ms.reachedNow
+                        ? "border-emerald-200 bg-emerald-50/70 hover:bg-emerald-50 dark:border-emerald-900/60 dark:bg-emerald-950/30"
+                        : achieved
+                          ? "border-slate-200/80 bg-slate-50/70 hover:border-slate-300 hover:bg-slate-100/70 dark:border-slate-800 dark:bg-slate-800/40 dark:hover:border-slate-700"
+                          : "border-dashed border-slate-200 bg-transparent dark:border-slate-800"
                   )}
                 >
                   <div className="flex items-center justify-between text-[11px]">
@@ -747,7 +1046,7 @@ export function DividendSimulatorTab({
                         ? `${ms.dateLabel} (${ms.year}A)`
                         : `> ${horizonYears} anos`}
                   </p>
-                </div>
+                </button>
               );
             })}
           </div>
