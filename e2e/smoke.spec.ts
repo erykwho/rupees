@@ -202,6 +202,16 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
       const res = await request.get(endpoint);
       expect(res.status(), `expected 401 for ${endpoint}`).toBe(401);
     }
+
+    for (const endpoint of [
+      "/api/savings/goals/reorder",
+      "/api/monthly-budget/test-budget/reorder",
+    ]) {
+      const res = await request.put(endpoint, {
+        data: { orderedIds: ["x"] },
+      });
+      expect(res.status(), `expected 401 for PUT ${endpoint}`).toBe(401);
+    }
   });
 
   test("PWA manifest is publicly accessible and valid", async ({ request }) => {

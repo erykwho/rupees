@@ -71,7 +71,14 @@ export async function POST(
           ? "Saque de caixinha"
           : "Aporte em caixinha");
 
-    const count = await prisma.monthlyAllocation.count({ where: { budgetId } });
+    const lastAllocation =
+      data.sortOrder === undefined
+        ? await prisma.monthlyAllocation.findFirst({
+            where: { budgetId, userId: user.id },
+            orderBy: { sortOrder: "desc" },
+            select: { sortOrder: true },
+          })
+        : null;
     const defaultRecurring = data.kind !== "SAVINGS_WITHDRAWAL";
 
     const created = await prisma.monthlyAllocation.create({
@@ -84,7 +91,7 @@ export async function POST(
         amount: roundMoney(data.amount),
         isExecuted: data.isExecuted ?? false,
         isRecurring: data.isRecurring ?? defaultRecurring,
-        sortOrder: data.sortOrder ?? count,
+        sortOrder: data.sortOrder ?? (lastAllocation?.sortOrder ?? -1) + 1,
       },
       include: {
         savingsGoal: { select: { id: true, name: true } },

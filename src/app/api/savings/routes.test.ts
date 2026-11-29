@@ -129,6 +129,7 @@ import {
   PATCH as patchGoal,
   DELETE as deleteGoal,
 } from "@/app/api/savings/goals/[id]/route";
+import { PUT as reorderGoals } from "@/app/api/savings/goals/reorder/route";
 import { POST as createMovement } from "@/app/api/savings/movements/route";
 import { DELETE as deleteMovement } from "@/app/api/savings/movements/[id]/route";
 import { PUT as putReserveCalc } from "@/app/api/savings/reserve-calculator/route";
@@ -354,5 +355,100 @@ describe("API /api/savings/**", () => {
     expect(body.reserveCalculator.recommendedTargetBRL).toBe(120000);
     expect(body.appliedGoalId).toBe("g-res");
     expect(recordAuditEventMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("reorders active savings goals atomically without AuditEvent, rejects IDOR/duplicates, and appends new goals at the end", async () => {
+    // 401 unauthenticated and 423 app locked
+    requireUserMock.mockRejectedValueOnce(new Error("UNAUTHORIZED"));
+    expect(
+      (
+        await reorderGoals(
+          jsonRequest("http://localhost/api/savings/goals/reorder", "PUT", {
+            orderedIds: ["g1"],
+          })
+        )
+      ).status
+    ).toBe(401);
+
+    requireUserMock.mockRejectedValueOnce(new Error("APP_LOCKED"));
+    expect(
+      (
+        await reorderGoals(
+          jsonRequest("http://localhost/api/savings/goals/reorder", "PUT", {
+            orderedIds: ["g1"],
+          })
+        )
+      ).status
+    ).toBe(423);
+
+    // 400 duplicate IDs
+    const dupRes = await reorderGoals(
+      jsonRequest("http://localhost/api/savings/goals/reorder", "PUT", {
+        orderedIds: ["g1", "g1"],
+      })
+    );
+    expect(dupRes.status).toBe(400);
+
+    // 404 IDOR / closed goal ID
+    prismaMock.savingsGoal.findMany.mockResolvedValueOnce([
+      { id: "g-res", sortOrder: 0 },
+      { id: "g-trip", sortOrder: 1 },
+    ]);
+    const idorRes = await reorderGoals(
+      jsonRequest("http://localhost/api/savings/goals/reorder", "PUT", {
+        orderedIds: ["g-trip", "other-user-goal"],
+      })
+    );
+    expect(idorRes.status).toBe(404);
+    expect(txMock.savingsGoal.updateMany).not.toHaveBeenCalled();
+
+    // 200 valid reorder (moving Emergency Reserve after another goal) without AuditEvent
+    prismaMock.savingsGoal.findMany.mockResolvedValueOnce([
+      { id: "g-res", sortOrder: 0 },
+      { id: "g-trip", sortOrder: 1 },
+      { id: "g-car", sortOrder: 2 },
+    ]);
+    const okRes = await reorderGoals(
+      jsonRequest("http://localhost/api/savings/goals/reorder", "PUT", {
+        orderedIds: ["g-trip", "g-res", "g-car"],
+      })
+    );
+    expect(okRes.status).toBe(200);
+    expect(txMock.savingsGoal.updateMany).toHaveBeenCalledTimes(2);
+    expect(txMock.savingsGoal.updateMany).toHaveBeenCalledWith({
+      where: { id: "g-trip", userId: USER_A.id, isClosed: false },
+      data: { sortOrder: 0 },
+    });
+    expect(txMock.savingsGoal.updateMany).toHaveBeenCalledWith({
+      where: { id: "g-res", userId: USER_A.id, isClosed: false },
+      data: { sortOrder: 1 },
+    });
+    expect(recordAuditEventMock).not.toHaveBeenCalled();
+    expect(invalidateUserSavingsCachesMock).toHaveBeenCalledWith(USER_A.id);
+
+    // Creating a new goal without sortOrder appends after max sortOrder
+    prismaMock.savingsGoal.findFirst.mockResolvedValueOnce(null);
+    txMock.savingsGoal.findFirst.mockResolvedValueOnce({ sortOrder: 4 });
+    txMock.savingsGoal.create.mockResolvedValueOnce({
+      id: "g-new",
+      userId: USER_A.id,
+      name: "Nova meta",
+      targetAmount: null,
+      targetDate: null,
+      isEmergencyReserve: false,
+      isClosed: false,
+      sortOrder: 5,
+    });
+    const createRes = await createGoal(
+      jsonRequest("http://localhost/api/savings/goals", "POST", {
+        name: "Nova meta",
+      })
+    );
+    expect(createRes.status).toBe(201);
+    expect(txMock.savingsGoal.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ sortOrder: 5 }),
+      })
+    );
   });
 });

@@ -53,6 +53,16 @@ export async function POST(request: Request) {
         });
       }
 
+      let nextSortOrder = sortOrder;
+      if (nextSortOrder === undefined) {
+        const lastGoal = await tx.savingsGoal.findFirst({
+          where: { userId: user.id, isClosed: false },
+          orderBy: { sortOrder: "desc" },
+          select: { sortOrder: true },
+        });
+        nextSortOrder = (lastGoal?.sortOrder ?? -1) + 1;
+      }
+
       const created = await tx.savingsGoal.create({
         data: {
           userId: user.id,
@@ -65,7 +75,7 @@ export async function POST(request: Request) {
             ? new Date(`${targetDate}T12:00:00.000Z`)
             : null,
           isEmergencyReserve: Boolean(isEmergencyReserve),
-          sortOrder: sortOrder ?? 0,
+          sortOrder: nextSortOrder,
         },
       });
 

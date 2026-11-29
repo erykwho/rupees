@@ -102,6 +102,10 @@ export function PullToRefresh({
         return;
       }
 
+      if (document.documentElement.dataset.dragReordering === "true") {
+        return;
+      }
+
       if (hasScrollableParentNotAtTop(event.target)) {
         return;
       }
@@ -121,6 +125,14 @@ export function PullToRefresh({
         disabledRef.current ||
         refreshingRef.current
       ) {
+        return;
+      }
+
+      if (
+        event.defaultPrevented ||
+        document.documentElement.dataset.dragReordering === "true"
+      ) {
+        resetDrag();
         return;
       }
 

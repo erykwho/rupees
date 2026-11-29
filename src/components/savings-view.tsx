@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Archive,
@@ -34,9 +34,14 @@ import {
   type SavingsVehicleSummary,
   evaluateEmergencyReserveCalculator,
 } from "@/lib/domain/savings";
+import {
+  assignSequentialSortOrder,
+  reorderListById,
+} from "@/lib/domain/reorder";
 import { formatPct } from "@/lib/domain/types";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
 import { usePrivacy } from "@/components/privacy-provider";
+import { SortableReorderList } from "@/components/sortable-reorder";
 import { maskBRL, maskSignedBRL } from "@/lib/privacy";
 import { cn } from "@/lib/utils";
 
@@ -155,6 +160,11 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     null
   );
 
+  // Monotonic sequence counter to protect optimistic drag-reorder updates from out-of-order responses
+  const reorderSeqRef = useRef(0);
+  const anyModalOpen =
+    goalModalOpen || movementModalOpen || vehicleModalOpen || calcModalOpen;
+
   const activeVehicles = useMemo(
     () => summary.vehicles.filter((v) => !v.isArchived),
     [summary.vehicles]
@@ -190,12 +200,65 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
   }, [summary.matrixRows]);
 
   async function refreshSummary() {
+    reorderSeqRef.current += 1;
     const res = await fetch("/api/savings", { cache: "no-store" });
     if (res.ok) {
       const data = await res.json();
       setSummary(data.summary as SavingsSummary);
     }
     router.refresh();
+  }
+
+  async function handleReorderActiveGoals(activeId: string, overId: string) {
+    const reorderedActive = reorderListById(summary.activeGoals, activeId, overId);
+    if (reorderedActive === summary.activeGoals) return;
+
+    const previousSummary = summary;
+    const nextActiveGoals = assignSequentialSortOrder(reorderedActive, 0);
+    const nextGoals = [...nextActiveGoals, ...summary.closedGoals];
+    const orderIndexById = new Map(nextGoals.map((goal, idx) => [goal.id, idx]));
+    const nextMatrixRows = [...summary.matrixRows].sort(
+      (a, b) =>
+        (orderIndexById.get(a.goalId) ?? Number.MAX_SAFE_INTEGER) -
+        (orderIndexById.get(b.goalId) ?? Number.MAX_SAFE_INTEGER)
+    );
+
+    setFeedback(null);
+    setSummary({
+      ...summary,
+      activeGoals: nextActiveGoals,
+      goals: nextGoals,
+      matrixRows: nextMatrixRows,
+    });
+
+    const seq = ++reorderSeqRef.current;
+    try {
+      const res = await fetch("/api/savings/goals/reorder", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderedIds: nextActiveGoals.map((goal) => goal.id),
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? "Não foi possível salvar a nova ordem.");
+      }
+      if (seq === reorderSeqRef.current) {
+        router.refresh();
+      }
+    } catch (err) {
+      if (seq === reorderSeqRef.current) {
+        setSummary(previousSummary);
+        setFeedback({
+          type: "error",
+          message:
+            err instanceof Error
+              ? err.message
+              : "Não foi possível salvar a nova ordem das caixinhas.",
+        });
+      }
+    }
   }
 
   function openCreateGoalModal() {
@@ -734,146 +797,160 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
               </button>
             </div>
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {summary.activeGoals.map((goal) => (
-                <article
-                  key={goal.id}
-                  className={cn(
-                    "flex flex-col justify-between rounded-2xl border bg-white p-4 shadow-2xs transition-colors dark:bg-slate-900",
-                    goal.isEmergencyReserve
-                      ? "border-teal-200/90 dark:border-teal-900/70"
-                      : "border-slate-200/80 dark:border-slate-800"
-                  )}
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          {goal.isEmergencyReserve && (
-                            <Shield className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+            <div className="space-y-2.5">
+              {summary.activeGoals.length >= 2 && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Segure e arraste um card para reordenar suas caixinhas.
+                </p>
+              )}
+              <SortableReorderList
+                contextId="savings-active-goals"
+                items={summary.activeGoals}
+                layout="grid"
+                disabled={anyModalOpen}
+                containerClassName="grid gap-3 sm:grid-cols-2"
+                itemClassName="h-full"
+                overlayClassName="rounded-2xl"
+                onReorder={handleReorderActiveGoals}
+                renderItem={(goal) => (
+                  <article
+                    className={cn(
+                      "flex h-full flex-col justify-between rounded-2xl border bg-white p-4 shadow-2xs transition-colors dark:bg-slate-900",
+                      goal.isEmergencyReserve
+                        ? "border-teal-200/90 dark:border-teal-900/70"
+                        : "border-slate-200/80 dark:border-slate-800"
+                    )}
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            {goal.isEmergencyReserve && (
+                              <Shield className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                            )}
+                            <h2 className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
+                              {goal.name}
+                            </h2>
+                          </div>
+                          {goal.lastVehicleName && (
+                            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                              Último: {goal.lastVehicleName}
+                            </p>
                           )}
-                          <h2 className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
-                            {goal.name}
-                          </h2>
                         </div>
-                        {goal.lastVehicleName && (
-                          <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-                            Último: {goal.lastVehicleName}
-                          </p>
-                        )}
+
+                        <p className="shrink-0 font-mono text-base font-bold text-slate-900 tabular-nums dark:text-slate-100">
+                          {maskBRL(goal.currentBalanceBRL, isPrivate)}
+                        </p>
                       </div>
 
-                      <p className="shrink-0 font-mono text-base font-bold text-slate-900 tabular-nums dark:text-slate-100">
-                        {maskBRL(goal.currentBalanceBRL, isPrivate)}
-                      </p>
-                    </div>
-
-                    {goal.targetAmount !== null ? (
-                      <div className="mt-3 space-y-1.5">
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                          <div
-                            className={cn(
-                              "h-full rounded-full transition-all",
-                              goal.isEmergencyReserve
-                                ? "bg-teal-500"
-                                : "bg-emerald-500"
-                            )}
-                            style={{ width: `${goal.progressPct ?? 0}%` }}
-                          />
+                      {goal.targetAmount !== null ? (
+                        <div className="mt-3 space-y-1.5">
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                            <div
+                              className={cn(
+                                "h-full rounded-full transition-all",
+                                goal.isEmergencyReserve
+                                  ? "bg-teal-500"
+                                  : "bg-emerald-500"
+                              )}
+                              style={{ width: `${goal.progressPct ?? 0}%` }}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                            <span>
+                              {formatPct(goal.progressPct ?? 0, 0)} de{" "}
+                              <strong className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+                                {maskBRL(goal.targetAmount, isPrivate)}
+                              </strong>
+                            </span>
+                            {goal.missingAmountBRL !== null &&
+                              goal.missingAmountBRL > 0 && (
+                                <span>
+                                  Falta{" "}
+                                  <strong className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+                                    {maskBRL(goal.missingAmountBRL, isPrivate)}
+                                  </strong>
+                                </span>
+                              )}
+                          </div>
                         </div>
-                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                          <span>
-                            {formatPct(goal.progressPct ?? 0, 0)} de{" "}
-                            <strong className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                              {maskBRL(goal.targetAmount, isPrivate)}
-                            </strong>
-                          </span>
-                          {goal.missingAmountBRL !== null &&
-                            goal.missingAmountBRL > 0 && (
-                              <span>
-                                Falta{" "}
-                                <strong className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                                  {maskBRL(goal.missingAmountBRL, isPrivate)}
-                                </strong>
+                      ) : (
+                        <p className="mt-2.5 text-[11px] text-slate-400 dark:text-slate-500">
+                          Fundo livre (sem meta fixa)
+                        </p>
+                      )}
+
+                      {(goal.targetDate || goal.requiredMonthlyBRL !== null) && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                          {goal.targetDate && (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                              <Calendar className="h-3 w-3" />
+                              {formatMonthYearPtBR(goal.targetDate)}
+                              {goal.remainingMonths !== null &&
+                                ` · ${goal.remainingMonths} ${goal.remainingMonths === 1 ? "mês" : "meses"}`}
+                            </span>
+                          )}
+                          {goal.requiredMonthlyBRL !== null &&
+                            goal.requiredMonthlyBRL > 0 && (
+                              <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 font-mono font-semibold text-emerald-700 tabular-nums dark:bg-emerald-950/60 dark:text-emerald-300">
+                                {maskBRL(goal.requiredMonthlyBRL, isPrivate)}/mês
                               </span>
                             )}
                         </div>
-                      </div>
-                    ) : (
-                      <p className="mt-2.5 text-[11px] text-slate-400 dark:text-slate-500">
-                        Fundo livre (sem meta fixa)
-                      </p>
-                    )}
-
-                    {(goal.targetDate || goal.requiredMonthlyBRL !== null) && (
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
-                        {goal.targetDate && (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                            <Calendar className="h-3 w-3" />
-                            {formatMonthYearPtBR(goal.targetDate)}
-                            {goal.remainingMonths !== null &&
-                              ` · ${goal.remainingMonths} ${goal.remainingMonths === 1 ? "mês" : "meses"}`}
-                          </span>
-                        )}
-                        {goal.requiredMonthlyBRL !== null &&
-                          goal.requiredMonthlyBRL > 0 && (
-                            <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 font-mono font-semibold text-emerald-700 tabular-nums dark:bg-emerald-950/60 dark:text-emerald-300">
-                              {maskBRL(goal.requiredMonthlyBRL, isPrivate)}/mês
-                            </span>
-                          )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Quick Action Row */}
-                  <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openMovementModal({ mode: "DEPOSIT", goal })
-                        }
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950"
-                      >
-                        <ArrowDownLeft className="h-3 w-3" />
-                        Aportar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openMovementModal({ mode: "WITHDRAWAL", goal })
-                        }
-                        className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition-colors hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                      >
-                        <ArrowUpRight className="h-3 w-3" />
-                        Resgatar
-                      </button>
+                      )}
                     </div>
 
-                    <div className="flex items-center gap-1">
-                      {goal.isEmergencyReserve && (
+                    {/* Quick Action Row */}
+                    <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={openReserveCalculator}
-                          title="Calcular meta da reserva"
-                          className="rounded-lg p-1.5 text-teal-600 transition-colors hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-950/60"
+                          onClick={() =>
+                            openMovementModal({ mode: "DEPOSIT", goal })
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950"
                         >
-                          <Calculator className="h-3.5 w-3.5" />
+                          <ArrowDownLeft className="h-3 w-3" />
+                          Aportar
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => openEditGoalModal(goal)}
-                        title="Editar caixinha"
-                        aria-label={`Editar ${goal.name}`}
-                        className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openMovementModal({ mode: "WITHDRAWAL", goal })
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition-colors hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                        >
+                          <ArrowUpRight className="h-3 w-3" />
+                          Resgatar
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        {goal.isEmergencyReserve && (
+                          <button
+                            type="button"
+                            onClick={openReserveCalculator}
+                            title="Calcular meta da reserva"
+                            className="rounded-lg p-1.5 text-teal-600 transition-colors hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-950/60"
+                          >
+                            <Calculator className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openEditGoalModal(goal)}
+                          title="Editar caixinha"
+                          aria-label={`Editar ${goal.name}`}
+                          className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                </article>
-              ))}
+                  </article>
+                )}
+              />
             </div>
           )}
 

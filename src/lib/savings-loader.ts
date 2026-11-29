@@ -16,7 +16,12 @@ export async function loadUserSavingsSummary(
   const [goals, vehicles, movements, reserveConfig] = await Promise.all([
     prisma.savingsGoal.findMany({
       where: { userId },
-      orderBy: [{ isClosed: "asc" }, { sortOrder: "asc" }, { name: "asc" }],
+      orderBy: [
+        { isClosed: "asc" },
+        { sortOrder: "asc" },
+        { isEmergencyReserve: "desc" },
+        { name: "asc" },
+      ],
     }),
     prisma.savingsVehicle.findMany({
       where: { userId },

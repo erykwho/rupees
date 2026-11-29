@@ -313,10 +313,10 @@ export function computeSavingsSummary(input: {
 
   const orderedGoals = [...input.goals].sort((a, b) => {
     if (a.isClosed !== b.isClosed) return a.isClosed ? 1 : -1;
+    if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
     if (a.isEmergencyReserve !== b.isEmergencyReserve) {
       return a.isEmergencyReserve ? -1 : 1;
     }
-    if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
     return a.name.localeCompare(b.name, "pt-BR");
   });
 
