@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Compass,
   History,
+  Info,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -25,115 +26,33 @@ import { PrivacyToggle } from "@/components/privacy-toggle";
 import { PullToRefresh } from "@/components/pull-to-refresh";
 import { RupeesLogo } from "@/components/rupees-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
+import {
+  APP_NAV_GROUPS,
+  APP_NAV_ITEMS,
+  MOBILE_NAV_HREFS,
+  type AppNavItem,
+  type NavIconKey,
+} from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
-interface NavItem {
-  href: string;
-  label: string;
-  fullLabel: string;
-  icon: typeof LayoutDashboard;
-}
+const NAV_ICONS: Record<NavIconKey, typeof LayoutDashboard> = {
+  "layout-dashboard": LayoutDashboard,
+  "calendar-check": CalendarCheck2,
+  "piggy-bank": PiggyBank,
+  "pie-chart": PieChart,
+  "trending-up": TrendingUp,
+  "arrow-left-right": ArrowLeftRight,
+  compass: Compass,
+  target: Target,
+  history: History,
+  settings: Settings,
+  shield: Shield,
+  info: Info,
+};
 
-interface NavGroup {
-  id: string;
-  title?: string;
-  items: NavItem[];
-}
-
-const NAV_GROUPS: NavGroup[] = [
-  {
-    id: "overview",
-    items: [
-      { href: "/", label: "Início", fullLabel: "Início", icon: LayoutDashboard },
-    ],
-  },
-  {
-    id: "today",
-    title: "Hoje",
-    items: [
-      {
-        href: "/mes",
-        label: "Mês",
-        fullLabel: "Controle do Mês",
-        icon: CalendarCheck2,
-      },
-    ],
-  },
-  {
-    id: "tomorrow",
-    title: "Amanhã",
-    items: [
-      {
-        href: "/caixinhas",
-        label: "Caixinhas",
-        fullLabel: "Caixinhas",
-        icon: PiggyBank,
-      },
-    ],
-  },
-  {
-    id: "long-term",
-    title: "Longo Prazo",
-    items: [
-      {
-        href: "/carteira",
-        label: "Carteira",
-        fullLabel: "Carteira",
-        icon: PieChart,
-      },
-      {
-        href: "/evolucao",
-        label: "Evolução",
-        fullLabel: "Evolução",
-        icon: TrendingUp,
-      },
-      {
-        href: "/lancamentos",
-        label: "Lançamentos",
-        fullLabel: "Lançamentos",
-        icon: ArrowLeftRight,
-      },
-      {
-        href: "/aporte",
-        label: "Aporte",
-        fullLabel: "Plano de Aporte",
-        icon: Compass,
-      },
-      {
-        href: "/objetivos",
-        label: "Alocação",
-        fullLabel: "Alocação",
-        icon: Target,
-      },
-    ],
-  },
-  {
-    id: "system",
-    title: "Sistema",
-    items: [
-      { href: "/eventos", label: "Eventos", fullLabel: "Eventos", icon: History },
-      {
-        href: "/configuracoes",
-        label: "Configurações",
-        fullLabel: "Configurações",
-        icon: Settings,
-      },
-      {
-        href: "/seguranca",
-        label: "Segurança",
-        fullLabel: "Segurança",
-        icon: Shield,
-      },
-    ],
-  },
-];
-
-const NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((group) => group.items);
-
-const MOBILE_NAV_HREFS = ["/", "/mes", "/caixinhas", "/aporte"] as const;
 const MOBILE_NAV_ITEMS = MOBILE_NAV_HREFS.map((href) =>
-  NAV_ITEMS.find((item) => item.href === href)
-).filter((item): item is NavItem => item !== undefined);
+  APP_NAV_ITEMS.find((item) => item.href === href)
+).filter((item): item is AppNavItem => item !== undefined);
 const SIDEBAR_STORAGE_KEY = "rupees-sidebar-collapsed";
 const sidebarListeners = new Set<() => void>();
 
@@ -342,7 +261,7 @@ export function AppShell({
   }) => {
     const collapsed = options?.collapsed ?? false;
 
-    return NAV_GROUPS.map((group, groupIndex) => (
+    return APP_NAV_GROUPS.map((group, groupIndex) => (
       <div
         key={group.id}
         className={cn(groupIndex > 0 && (collapsed ? "pt-2" : "pt-3"))}
@@ -357,7 +276,7 @@ export function AppShell({
         )}
         <div className="space-y-0.5">
           {group.items.map((item) => {
-            const Icon = item.icon;
+            const Icon = NAV_ICONS[item.iconKey];
             const active =
               item.href === "/"
                 ? pathname === "/"
@@ -642,7 +561,7 @@ export function AppShell({
       >
         <div className="grid grid-cols-4">
           {MOBILE_NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
+            const Icon = NAV_ICONS[item.iconKey];
             const active =
               item.href === "/"
                 ? pathname === "/"

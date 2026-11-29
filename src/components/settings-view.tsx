@@ -11,6 +11,7 @@ import {
   ChevronRight,
   ChevronUp,
   EyeOff,
+  Info,
   Loader2,
   Moon,
   RotateCcw,
@@ -1046,6 +1047,28 @@ export function SettingsView({
               </span>
               <ChevronRight className="h-4 w-4 text-slate-400" />
             </div>
+          </Link>
+
+          {/* About / Methodology Shortcut */}
+          <Link
+            href="/sobre"
+            className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                <Info className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Sobre o Rupees
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  Três visões, fundamentos do longo prazo e cálculo de balanceamento.
+                </p>
+              </div>
+            </div>
+
+            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
           </Link>
         </div>
       </section>
