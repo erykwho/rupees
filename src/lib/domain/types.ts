@@ -262,6 +262,8 @@ export interface PortfolioSummary {
   sectors: SectorSummary[];
 }
 
+export type RebalanceStrategy = "RELATIVE" | "ABSOLUTE";
+
 export interface ContributionSuggestion {
   assetId: string;
   ticker: string;
@@ -274,6 +276,21 @@ export interface ContributionSuggestion {
   investUSD: number;
   suggestedQty: number;
   isFractional: boolean;
+  currentFillPct: number;
+  postFillPct: number;
+  classDiffBeforePp: number;
+  classDiffAfterPp: number;
+}
+
+export interface ContributionClassImpact {
+  assetClass: InvestmentClassKey;
+  label: string;
+  targetPct: number;
+  actualPctBefore: number;
+  actualPctAfter: number;
+  diffBeforePp: number;
+  diffAfterPp: number;
+  allocatedBRL: number;
 }
 
 export interface ContributionPlanResult {
@@ -281,7 +298,11 @@ export interface ContributionPlanResult {
   totalAllocatedBRL: number;
   remainingBRL: number;
   usdBrl: number;
+  strategy: RebalanceStrategy;
   suggestions: ContributionSuggestion[];
+  classImpacts: ContributionClassImpact[];
+  totalDriftBeforePp: number;
+  totalDriftAfterPp: number;
 }
 
 export function getYahooSymbol(ticker: string, assetClass: AssetClassKey): string | null {

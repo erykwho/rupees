@@ -21,9 +21,13 @@ import { THEMES } from "@/lib/themes";
 describe("about-content drift guardrails & real-engine examples", () => {
   it("documents every primary authenticated navigation route (excluding /sobre) and references no unknown routes", () => {
     const documented = getDocumentedAboutRoutes();
-    const expectedRoutes = APP_NAV_ROUTES.filter((route) => route !== "/sobre").sort();
+    const expectedRoutes = APP_NAV_ROUTES.filter(
+      (route) => route !== "/sobre"
+    ).sort();
 
-    const missing = expectedRoutes.filter((route) => !documented.includes(route));
+    const missing = expectedRoutes.filter(
+      (route) => !documented.includes(route)
+    );
     const stale = documented.filter((route) => !expectedRoutes.includes(route));
 
     expect(
@@ -52,7 +56,9 @@ describe("about-content drift guardrails & real-engine examples", () => {
     expect(ABOUT_INVESTMENT_CLASS_COUNT).toBe(INVESTMENT_CLASSES.length);
 
     // Every investment class is represented and active asset targets inside each class sum to 100%
-    expect(summary.classes.map((c) => c.assetClass)).toEqual(INVESTMENT_CLASSES);
+    expect(summary.classes.map((c) => c.assetClass)).toEqual(
+      INVESTMENT_CLASSES
+    );
     for (const cls of summary.classes) {
       expect(cls.targetSumInClass).toBe(100);
     }
@@ -65,7 +71,9 @@ describe("about-content drift guardrails & real-engine examples", () => {
     expect(derivedSum).toBeCloseTo(100, 6);
 
     // Hierarchy pairs sum to 100%
-    expect(SAMPLE_GOAL.fixedIncomePct + SAMPLE_GOAL.variableIncomePct).toBe(100);
+    expect(SAMPLE_GOAL.fixedIncomePct + SAMPLE_GOAL.variableIncomePct).toBe(
+      100
+    );
     expect(SAMPLE_GOAL.brazilPct + SAMPLE_GOAL.usaPct).toBe(100);
     expect(SAMPLE_GOAL.brStocksPct + SAMPLE_GOAL.brFiisPct).toBe(100);
     expect(SAMPLE_GOAL.usStocksPct + SAMPLE_GOAL.usReitsPct).toBe(100);
@@ -81,7 +89,7 @@ describe("about-content drift guardrails & real-engine examples", () => {
     expect(reserveAsset?.actualPct).toBe(0);
   });
 
-  it("computes the R$ 3.000 worked example via the real rebalancing engine (B3 integer FLOOR + US fractional)", () => {
+  it("computes the R$ 3.000 worked example via the Hierarchical Water-Filling engine without starving classes", () => {
     const showcase = buildAboutRebalancingShowcase();
 
     expect(showcase.workedAmountBRL).toBe(3000);
@@ -92,7 +100,7 @@ describe("about-content drift guardrails & real-engine examples", () => {
       2
     );
 
-    // Top 3 under-allocated classes in exact priority order
+    // All 3 under-allocated classes start at the exact same fill level (~91.7% of current target)
     expect(
       showcase.classDeficitsAtWorkedAmount
         .filter((c) => c.deficitBRL > 0)
@@ -101,62 +109,86 @@ describe("about-content drift guardrails & real-engine examples", () => {
 
     const [first, second, third] = showcase.workedPlan.suggestions;
 
-    // 1) ITUB4 (B3 integer shares): needed R$ 2,548.80 / R$ 36 = 70.8 -> FLOOR 70 shares = R$ 2,520.00
+    // 1) ITUB4 (B3 integer shares): Stage-1 BR_STOCK allocation ~R$ 1,421.05 -> 39 shares = R$ 1,404.00
     expect(first.ticker).toBe("ITUB4");
     expect(first.isFractional).toBe(false);
-    expect(first.suggestedQty).toBe(70);
-    expect(first.investBRL).toBe(2520);
+    expect(first.suggestedQty).toBe(39);
+    expect(first.investBRL).toBe(1404);
 
-    // 2) AAPL (US fractional): receives remaining R$ 480.00 >= R$ 27.50 (US$ 5)
+    // 2) AAPL (US fractional): receives Stage-1 US_STOCK share + B3 rounding remainder sweep
     expect(second.ticker).toBe("AAPL");
     expect(second.isFractional).toBe(true);
-    expect(second.investBRL).toBe(480);
-    expect(second.investUSD).toBeCloseTo(480 / SAMPLE_USD_BRL, 2);
+    expect(second.investBRL).toBeCloseTo(1122.32, 2);
+    expect(second.investUSD).toBeCloseTo(1122.32 / SAMPLE_USD_BRL, 2);
 
-    // 3) O (US REIT): selected in top-3, 0 remaining in bucket for R$ 3.000
+    // 3) O (US REIT): receives Stage-1 US_REIT share instead of being starved at R$ 0
     expect(third.ticker).toBe("O");
-    expect(third.investBRL).toBe(0);
+    expect(third.isFractional).toBe(true);
+    expect(third.investBRL).toBeCloseTo(473.68, 2);
+    expect(third.investUSD).toBeCloseTo(473.68 / SAMPLE_USD_BRL, 2);
 
-    // Reserve is never suggested
+    // Reserve is never suggested and portfolio drift improves cleanly
     expect(
       showcase.workedPlan.suggestions.some((s) => s.ticker === "RESERVA-CDB")
     ).toBe(false);
     expect(showcase.workedPlan.totalAllocatedBRL).toBe(3000);
     expect(showcase.workedPlan.remainingBRL).toBe(0);
+    expect(showcase.workedPlan.totalDriftBeforePp).toBeCloseTo(3.8, 2);
+    expect(showcase.workedPlan.totalDriftAfterPp).toBeCloseTo(2.1, 2);
+    expect(showcase.workedPlan.totalDriftAfterPp).toBeLessThan(
+      showcase.workedPlan.totalDriftBeforePp
+    );
   });
 
-  it("demonstrates US minimum US$ 5 threshold and Fixed Income allocation in the interactive simulator", () => {
-    // Below US$ 5 minimum (R$ 27.50 at R$ 5.50/USD) when B3 stocks are ignored -> US assets get R$ 0
+  it("demonstrates US$ 5 minimum, strategy toggle, over-allocated fallback, and all presets in the simulator", () => {
+    // Below US$ 5 minimum (R$ 27.50 at R$ 5.50/USD) when only US classes remain eligible -> R$ 0 allocated
     const tinyUsPlan = computeSampleContributionPlan({
       amountBRL: 20,
       maxAssets: 3,
-      ignoredClasses: ["BR_STOCK"],
+      ignoredClasses: ["BR_STOCK", "BR_FII", "FIXED_INCOME"],
     });
     expect(tinyUsPlan.totalAllocatedBRL).toBe(0);
     expect(tinyUsPlan.remainingBRL).toBe(20);
+    expect(tinyUsPlan.suggestions).toEqual([]);
 
-    // All presets produce valid non-empty contribution plans
-    for (const preset of SAMPLE_SIMULATOR_PRESETS) {
-      const plan = computeSampleContributionPlan({
-        amountBRL: preset.amountBRL,
-        maxAssets: preset.maxAssets,
-      });
-      expect(plan.suggestions.length).toBeGreaterThan(0);
-      expect(plan.totalAllocatedBRL).toBeGreaterThan(0);
-      expect(plan.totalAllocatedBRL + plan.remainingBRL).toBeCloseTo(
-        preset.amountBRL,
-        2
-      );
+    // Ignoring all under-allocated classes falls back gracefully to least over-allocated eligible classes
+    const overAllocatedFallback = computeSampleContributionPlan({
+      amountBRL: 1000,
+      maxAssets: 2,
+      ignoredClasses: ["BR_STOCK", "US_STOCK", "US_REIT"],
+    });
+    expect(overAllocatedFallback.totalAllocatedBRL).toBe(1000);
+    expect(overAllocatedFallback.remainingBRL).toBe(0);
+    expect(overAllocatedFallback.suggestions.length).toBeGreaterThan(0);
+
+    // All presets produce valid non-empty contribution plans under both strategies
+    for (const strategy of ["RELATIVE", "ABSOLUTE"] as const) {
+      for (const preset of SAMPLE_SIMULATOR_PRESETS) {
+        const plan = computeSampleContributionPlan({
+          amountBRL: preset.amountBRL,
+          maxAssets: preset.maxAssets,
+          strategy,
+        });
+        expect(plan.strategy).toBe(strategy);
+        expect(plan.suggestions.length).toBeGreaterThan(0);
+        expect(plan.totalAllocatedBRL).toBeGreaterThan(0);
+        expect(plan.totalAllocatedBRL + plan.remainingBRL).toBeCloseTo(
+          preset.amountBRL,
+          2
+        );
+      }
     }
 
-    // R$ 12,000 with maxAssets=5 reaches Fixed Income (TESOURO-IPCA)
+    // R$ 12,000 with maxAssets=5 reaches all 5 classes including Fixed Income (TESOURO-IPCA)
     const fullPlan = computeSampleContributionPlan({
       amountBRL: 12_000,
       maxAssets: 5,
     });
-    expect(fullPlan.suggestions.some((s) => s.assetClass === "FIXED_INCOME")).toBe(
-      true
-    );
+    expect(
+      fullPlan.suggestions.some((s) => s.assetClass === "FIXED_INCOME")
+    ).toBe(true);
+    expect(fullPlan.suggestions).toHaveLength(5);
+    expect(fullPlan.totalDriftAfterPp).toBeLessThan(0.2);
   });
 
   it("reads theme and dashboard widget counts dynamically from production registries", () => {

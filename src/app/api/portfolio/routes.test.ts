@@ -175,7 +175,7 @@ describe("API Analytics, Contribution Plan, Events & Tickers", () => {
     );
   });
 
-  it("valida payload do /api/contribution-plan com Zod (400 em valor negativo ou maxAssets inválido)", async () => {
+  it("valida payload do /api/contribution-plan com Zod (400 em valor negativo, maxAssets ou strategy inválidos)", async () => {
     const res = await postContributionPlan(
       new Request("http://localhost/api/contribution-plan", {
         method: "POST",
@@ -185,6 +185,72 @@ describe("API Analytics, Contribution Plan, Events & Tickers", () => {
     );
     expect(res.status).toBe(400);
     expect(loadUserPortfolioMock).not.toHaveBeenCalled();
+
+    const invalidStrategyRes = await postContributionPlan(
+      new Request("http://localhost/api/contribution-plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amountBRL: 1000, strategy: "UNKNOWN" }),
+      })
+    );
+    expect(invalidStrategyRes.status).toBe(400);
+    expect(loadUserPortfolioMock).not.toHaveBeenCalled();
+  });
+
+  it("encaminha strategy padrão RELATIVE e opções explícitas em POST /api/contribution-plan", async () => {
+    const mockSummary = { totalInvestedValueBRL: 10000 };
+    loadUserPortfolioMock.mockResolvedValue({ summary: mockSummary });
+    computeContributionPlanMock.mockReturnValue({
+      amountBRL: 1000,
+      totalAllocatedBRL: 1000,
+      remainingBRL: 0,
+      usdBrl: 5.5,
+      strategy: "RELATIVE",
+      suggestions: [],
+      classImpacts: [],
+      totalDriftBeforePp: 0,
+      totalDriftAfterPp: 0,
+    });
+
+    const defaultRes = await postContributionPlan(
+      new Request("http://localhost/api/contribution-plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amountBRL: 1000 }),
+      })
+    );
+    expect(defaultRes.status).toBe(200);
+    expect(computeContributionPlanMock).toHaveBeenCalledWith({
+      summary: mockSummary,
+      amountBRL: 1000,
+      maxAssets: 3,
+      ignoredClasses: undefined,
+      ignoredTickers: undefined,
+      strategy: "RELATIVE",
+    });
+
+    const explicitRes = await postContributionPlan(
+      new Request("http://localhost/api/contribution-plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amountBRL: 2500,
+          maxAssets: 5,
+          ignoredClasses: ["US_REIT"],
+          ignoredTickers: ["WEGE3"],
+          strategy: "ABSOLUTE",
+        }),
+      })
+    );
+    expect(explicitRes.status).toBe(200);
+    expect(computeContributionPlanMock).toHaveBeenLastCalledWith({
+      summary: mockSummary,
+      amountBRL: 2500,
+      maxAssets: 5,
+      ignoredClasses: ["US_REIT"],
+      ignoredTickers: ["WEGE3"],
+      strategy: "ABSOLUTE",
+    });
   });
 
   it("propaga status de RevertConflictError em POST /api/events/[id]/revert", async () => {
