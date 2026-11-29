@@ -42,6 +42,7 @@ import {
   ASSET_CLASS_LABELS,
   INVESTMENT_CLASSES,
   type InvestmentClassKey,
+  type RebalanceStrategy,
   formatBRL,
   formatCurrency,
   formatPct,
@@ -53,6 +54,13 @@ import { PillarBadge } from "@/components/dashboard-widgets/widget-card";
 import { RupeesLogo } from "@/components/rupees-logo";
 import { useTheme } from "@/components/theme-provider";
 import { cn } from "@/lib/utils";
+
+function formatPpNumber(value: number): string {
+  return value.toLocaleString("pt-BR", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+}
 
 const PILLAR_ICONS: Record<DashboardPillarKey, typeof CalendarCheck2> = {
   TODAY: CalendarCheck2,
@@ -104,6 +112,7 @@ export function AboutView() {
   const [simMaxAssets, setSimMaxAssets] = useState(
     SAMPLE_WORKED_EXAMPLE_MAX_ASSETS
   );
+  const [simStrategy, setSimStrategy] = useState<RebalanceStrategy>("RELATIVE");
   const [simIgnoredClasses, setSimIgnoredClasses] = useState<
     InvestmentClassKey[]
   >([]);
@@ -124,8 +133,9 @@ export function AboutView() {
         amountBRL: simAmountBRL,
         maxAssets: simMaxAssets,
         ignoredClasses: simIgnoredClasses,
+        strategy: simStrategy,
       }),
-    [simAmountBRL, simMaxAssets, simIgnoredClasses]
+    [simAmountBRL, simMaxAssets, simIgnoredClasses, simStrategy]
   );
 
   const activePreset = useMemo(
@@ -134,9 +144,10 @@ export function AboutView() {
         (preset) =>
           preset.amountBRL === simAmountBRL &&
           preset.maxAssets === simMaxAssets &&
-          simIgnoredClasses.length === 0
+          simIgnoredClasses.length === 0 &&
+          simStrategy === "RELATIVE"
       ) ?? null,
-    [simAmountBRL, simMaxAssets, simIgnoredClasses]
+    [simAmountBRL, simMaxAssets, simIgnoredClasses, simStrategy]
   );
 
   function switchTab(next: AboutTabKey, scrollTop = false) {
@@ -150,6 +161,7 @@ export function AboutView() {
     setSimAmountInput(String(amountBRL));
     setSimMaxAssets(maxAssets);
     setSimIgnoredClasses([]);
+    setSimStrategy("RELATIVE");
   }
 
   function toggleIgnoredClass(cls: InvestmentClassKey) {
@@ -163,6 +175,9 @@ export function AboutView() {
   );
   const workedAapl = showcase.workedPlan.suggestions.find(
     (s) => s.ticker === "AAPL"
+  );
+  const workedO = showcase.workedPlan.suggestions.find(
+    (s) => s.ticker === "O"
   );
 
   const sampleInvestmentAssets = useMemo(
@@ -649,16 +664,28 @@ export function AboutView() {
 
           {/* Step 2: Worked Rebalancing Walkthrough */}
           <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs sm:p-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex h-6 items-center rounded-full bg-emerald-50 px-2.5 text-[10px] font-bold tracking-wider text-emerald-700 uppercase dark:bg-emerald-950/60 dark:text-emerald-300">
-                Passo 2
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-6 items-center rounded-full bg-emerald-50 px-2.5 text-[10px] font-bold tracking-wider text-emerald-700 uppercase dark:bg-emerald-950/60 dark:text-emerald-300">
+                  Passo 2
+                </span>
+                <h2 className="text-sm font-bold text-slate-900 sm:text-base dark:text-slate-100">
+                  Como o Plano de Aporte calcula onde comprar
+                </h2>
+              </div>
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                Desvio {formatPpNumber(showcase.workedPlan.totalDriftBeforePp)} →{" "}
+                {formatPpNumber(showcase.workedPlan.totalDriftAfterPp)} pp
               </span>
-              <h2 className="text-sm font-bold text-slate-900 sm:text-base dark:text-slate-100">
-                Como o Plano de Aporte calcula onde comprar
-              </h2>
             </div>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              Suponha uma carteira ilustrativa de{" "}
+              O motor usa{" "}
+              <strong className="text-slate-900 dark:text-slate-100">
+                Water-Filling Hierárquico em 2 estágios
+              </strong>{" "}
+              (primeiro nivela as{" "}
+              <strong className="text-slate-900 dark:text-slate-100">classes</strong>, depois os{" "}
+              <strong className="text-slate-900 dark:text-slate-100">ativos</strong> dentro de cada classe). Suponha uma carteira ilustrativa de{" "}
               <strong className="tabular-nums text-slate-900 dark:text-slate-100">
                 {formatBRL(showcase.summary.totalInvestedValueBRL)}
               </strong>{" "}
@@ -677,7 +704,7 @@ export function AboutView() {
               {/* 2.1 Future Total */}
               <li className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
                 <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                  1. Projeta o patrimônio futuro após o aporte
+                  1. Projeta o patrimônio futuro e mede o preenchimento de cada classe
                 </p>
                 <p className="mt-1 font-mono text-[11px] tabular-nums text-slate-700 dark:text-slate-300">
                   Patrimônio Futuro = {formatBRL(showcase.summary.totalInvestedValueBRL)} +{" "}
@@ -686,15 +713,8 @@ export function AboutView() {
                     {formatBRL(showcase.futureTotalBRL)}
                   </strong>
                 </p>
-              </li>
-
-              {/* 2.2 Class Deficits */}
-              <li className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
-                <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                  2. Calcula o déficit de cada classe (Meta Futura − Valor Atual)
-                </p>
-                <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-400">
-                  Classes com déficit positivo entram na fila de prioridade da maior falta para a menor:
+                <p className="mt-1.5 text-[11px] text-slate-600 dark:text-slate-400">
+                  No critério padrão (<strong className="text-slate-800 dark:text-slate-200">Proporcional</strong>), o motor compara quanto cada classe já preencheu da própria meta — evitando viés de tamanho:
                 </p>
                 <div className="mt-2 space-y-1.5">
                   {showcase.classDeficitsAtWorkedAmount.map((row) => {
@@ -718,21 +738,21 @@ export function AboutView() {
                             {row.label}
                           </span>
                           <span className="hidden text-[10px] tabular-nums text-slate-400 sm:inline dark:text-slate-500">
-                            Alvo {formatBRL(row.futureTargetBRL)} · Atual{" "}
-                            {formatBRL(row.currentValueBRL)}
+                            {formatPct(row.fillPct, 1)} da meta futura · Falta{" "}
+                            {isUnder ? formatBRL(row.deficitBRL) : "R$ 0,00"}
                           </span>
                         </div>
                         <span
                           className={cn(
                             "shrink-0 font-bold tabular-nums",
-                            isUnder
+                            row.allocatedBRL > 0
                               ? "text-emerald-700 dark:text-emerald-400"
                               : "text-slate-400 dark:text-slate-500"
                           )}
                         >
-                          {isUnder
-                            ? `Falta ${formatBRL(row.deficitBRL)}`
-                            : `Acima (${formatBRL(Math.abs(row.deficitBRL))})`}
+                          {row.allocatedBRL > 0
+                            ? `Recebe ${formatBRL(row.allocatedBRL)}`
+                            : `Acima (${formatPct(row.fillPct, 1)})`}
                         </span>
                       </div>
                     );
@@ -740,22 +760,22 @@ export function AboutView() {
                 </div>
               </li>
 
-              {/* 2.3 Priority */}
+              {/* 2.2 Stage 1 & 2 Water-Filling */}
               <li className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
                 <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                  3. Ordena pelos ativos mais atrasados dentro das classes em déficit
+                  2. Nivela classes e ativos sem deixar uma classe monopolizar o aporte
                 </p>
                 <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
-                  O algoritmo prioriza primeiro as classes com maior déficit e, dentro delas, os ativos com maior déficit individual (ignorando ativos inativos, classes/tickers excluídos e ativos que já estão acima da meta — como{" "}
+                  Pense na metáfora do <strong className="text-slate-800 dark:text-slate-200">nível da água</strong>: o Estágio 1 eleva juntas as classes mais atrasadas (<strong className="text-slate-800 dark:text-slate-200">Ações BR</strong>, <strong className="text-slate-800 dark:text-slate-200">Stocks</strong> e <strong className="text-slate-800 dark:text-slate-200">REITs</strong>) ao mesmo percentual da meta, e o Estágio 2 distribui o orçamento de cada classe nos ativos mais defasados (poupando ativos já acima da meta, como{" "}
                   <strong className="text-slate-800 dark:text-slate-200">WEGE3</strong> e{" "}
-                  <strong className="text-slate-800 dark:text-slate-200">MSFT</strong> neste exemplo).
+                  <strong className="text-slate-800 dark:text-slate-200">MSFT</strong>). Se preferir atacar primeiro os maiores déficits em reais, basta alternar para <strong className="text-slate-800 dark:text-slate-200">Déficit R$</strong>; e mesmo se você ignorar todas as classes atrasadas, o motor aloca proporcionalmente nas classes elegíveis menos sobrealocadas.
                 </p>
               </li>
 
-              {/* 2.4 Market execution rules */}
+              {/* 2.3 Market execution rules & remainder sweep */}
               <li className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
                 <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                  4. Aplica as regras práticas de compra por mercado
+                  3. Discretiza por mercado e reaproveita o troco (Remainder Sweep)
                 </p>
                 <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <div className="rounded-lg border border-slate-200/80 bg-white p-2.5 dark:border-slate-700/80 dark:bg-slate-900">
@@ -763,18 +783,14 @@ export function AboutView() {
                       B3 (Ações e FIIs)
                     </p>
                     <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
-                      Somente quantidades inteiras (arredondadas para baixo).{" "}
+                      Somente cotas inteiras, arredondando para cima apenas quando reduz o erro da carteira.{" "}
                       {workedItub && (
                         <>
-                          Ex.: déficit de{" "}
-                          <span className="font-semibold tabular-nums text-slate-800 dark:text-slate-200">
-                            {formatBRL(workedItub.neededBRL)}
-                          </span>{" "}
-                          em ITUB4 ({formatBRL(workedItub.unitPriceBRL)}) compra{" "}
+                          Ex.: em ITUB4 ({formatBRL(workedItub.unitPriceBRL)}), compra{" "}
                           <strong className="tabular-nums text-emerald-700 dark:text-emerald-400">
                             {workedItub.suggestedQty} ações ({formatBRL(workedItub.investBRL)})
                           </strong>{" "}
-                          e devolve o troco ao pote.
+                          e repassa o troco ao rateio.
                         </>
                       )}
                     </p>
@@ -789,17 +805,17 @@ export function AboutView() {
                       <strong className="tabular-nums text-slate-800 dark:text-slate-200">
                         US$ {showcase.usMinInvestUSD} ({formatBRL(showcase.usMinInvestBRL)})
                       </strong>
-                      .{" "}
-                      {workedAapl && (
+                      , absorvendo o troco da B3 sem desperdício.{" "}
+                      {workedAapl && workedO && (
                         <>
-                          Ex.: os{" "}
+                          Ex.:{" "}
                           <strong className="tabular-nums text-emerald-700 dark:text-emerald-400">
-                            {formatBRL(workedAapl.investBRL)} ({formatUSD(workedAapl.investUSD)})
+                            {formatBRL(workedAapl.investBRL)} em AAPL
                           </strong>{" "}
-                          restantes compram{" "}
-                          <span className="font-semibold tabular-nums text-slate-800 dark:text-slate-200">
-                            {formatQty(workedAapl.suggestedQty, "US_STOCK")} AAPL
-                          </span>
+                          e{" "}
+                          <strong className="tabular-nums text-emerald-700 dark:text-emerald-400">
+                            {formatBRL(workedO.investBRL)} em O
+                          </strong>
                           .
                         </>
                       )}
@@ -811,7 +827,11 @@ export function AboutView() {
                       Renda Fixa & Excedente
                     </p>
                     <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
-                      Renda Fixa aceita qualquer valor em reais (a partir de R$ 1). Se o aporte superar a soma dos déficits selecionados, o excedente é rateado proporcionalmente entre eles.
+                      Renda Fixa aceita qualquer valor a partir de R$ 1. Quando o aporte supera os déficits selecionados, o excedente é sempre distribuído{" "}
+                      <strong className="text-slate-800 dark:text-slate-200">
+                        proporcionalmente às metas
+                      </strong>
+                      .
                     </p>
                   </div>
                 </div>
@@ -943,8 +963,38 @@ export function AboutView() {
               )}
             </div>
 
+            {/* Strategy Toggle (Single Row on Mobile) */}
+            <div className="mt-3">
+              <div className="grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-800/60">
+                <button
+                  type="button"
+                  onClick={() => setSimStrategy("RELATIVE")}
+                  className={cn(
+                    "whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition sm:text-xs",
+                    simStrategy === "RELATIVE"
+                      ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-slate-100"
+                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                  )}
+                >
+                  Proporcional (padrão)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSimStrategy("ABSOLUTE")}
+                  className={cn(
+                    "whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition sm:text-xs",
+                    simStrategy === "ABSOLUTE"
+                      ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-slate-100"
+                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                  )}
+                >
+                  Déficit R$
+                </button>
+              </div>
+            </div>
+
             {/* Simulator Inputs */}
-            <div className="mt-3 grid grid-cols-3 items-end gap-2 sm:grid-cols-12">
+            <div className="mt-2.5 grid grid-cols-3 items-end gap-2 sm:grid-cols-12">
               <div className="sm:col-span-5">
                 <label
                   htmlFor="about-sim-amount"
@@ -1043,29 +1093,36 @@ export function AboutView() {
 
             {/* Simulator Result Summary */}
             <div className="mt-3.5 grid grid-cols-3 gap-2">
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-800/40">
-                <p className="text-[10px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+              <div className="min-w-0 rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-2 sm:px-3 dark:border-slate-800 dark:bg-slate-800/40">
+                <p className="truncate text-[10px] font-semibold text-slate-500 uppercase dark:text-slate-400">
                   Alocado
                 </p>
-                <p className="mt-0.5 text-sm font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                <p className="mt-0.5 truncate text-xs font-bold tabular-nums text-emerald-700 sm:text-sm dark:text-emerald-400">
                   {formatBRL(simPlan.totalAllocatedBRL)}
                 </p>
               </div>
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-800/40">
-                <p className="text-[10px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+              <div className="min-w-0 rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-2 sm:px-3 dark:border-slate-800 dark:bg-slate-800/40">
+                <p className="truncate text-[10px] font-semibold text-slate-500 uppercase dark:text-slate-400">
                   Troco
                 </p>
-                <p className="mt-0.5 text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                <p className="mt-0.5 truncate text-xs font-bold tabular-nums text-slate-900 sm:text-sm dark:text-slate-100">
                   {formatBRL(simPlan.remainingBRL)}
                 </p>
               </div>
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-800/40">
-                <p className="text-[10px] font-semibold text-slate-500 uppercase dark:text-slate-400">
-                  Com compra
+              <div className="min-w-0 rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-2 sm:px-3 dark:border-slate-800 dark:bg-slate-800/40">
+                <p className="truncate text-[10px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                  Desvio
                 </p>
-                <p className="mt-0.5 text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                  {simPlan.suggestions.filter((s) => s.investBRL > 0).length} /{" "}
-                  {simPlan.suggestions.length}
+                <p
+                  className={cn(
+                    "mt-0.5 truncate text-xs font-bold tabular-nums sm:text-sm",
+                    simPlan.totalDriftAfterPp < simPlan.totalDriftBeforePp - 0.05
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : "text-slate-900 dark:text-slate-100"
+                  )}
+                >
+                  {formatPpNumber(simPlan.totalDriftBeforePp)} →{" "}
+                  {formatPpNumber(simPlan.totalDriftAfterPp)} pp
                 </p>
               </div>
             </div>
@@ -1074,21 +1131,17 @@ export function AboutView() {
             <div className="mt-3 space-y-2">
               {simPlan.suggestions.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-300 px-3.5 py-4 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
-                  Nenhum ativo elegível encontrado com os filtros atuais.
+                  {simAmountBRL <= 0
+                    ? "Informe um valor para simular o rebalanceamento."
+                    : "Valor insuficiente para o lote mínimo dos ativos elegíveis."}
                 </div>
               ) : (
                 simPlan.suggestions.map((suggestion, index) => {
-                  const isZero = suggestion.investBRL <= 0;
                   const color = getAssetClassColor(suggestion.assetClass, theme);
                   return (
                     <div
                       key={suggestion.assetId}
-                      className={cn(
-                        "flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5",
-                        isZero
-                          ? "border-slate-200/60 bg-slate-50/50 opacity-75 dark:border-slate-800/70 dark:bg-slate-800/25"
-                          : "border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900/80"
-                      )}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900/80"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
@@ -1107,7 +1160,11 @@ export function AboutView() {
                           </span>
                         </div>
                         <p className="mt-0.5 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-                          Déficit pós-aporte: {formatBRL(suggestion.neededBRL)} ·{" "}
+                          Meta: {Math.round(suggestion.currentFillPct)}% →{" "}
+                          <strong className="text-slate-700 dark:text-slate-200">
+                            {Math.round(suggestion.postFillPct)}%
+                          </strong>
+                          {" · "}
                           {suggestion.isFractional
                             ? suggestion.currency === "USD"
                               ? `mín. US$ ${showcase.usMinInvestUSD}`
@@ -1117,30 +1174,22 @@ export function AboutView() {
                       </div>
 
                       <div className="shrink-0 text-right tabular-nums">
-                        {isZero ? (
-                          <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
-                            Saldo insuficiente
-                          </span>
-                        ) : (
-                          <>
-                            <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
-                              {formatBRL(suggestion.investBRL)}
-                            </p>
-                            <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                              {suggestion.assetClass === "FIXED_INCOME"
-                                ? "Aplicação direta"
-                                : `${formatQty(
-                                    suggestion.suggestedQty,
-                                    suggestion.assetClass
-                                  )} ${
-                                    suggestion.isFractional ? "un." : "cotas"
-                                  }`}
-                              {suggestion.currency === "USD"
-                                ? ` · ${formatUSD(suggestion.investUSD)}`
-                                : ""}
-                            </p>
-                          </>
-                        )}
+                        <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                          {formatBRL(suggestion.investBRL)}
+                        </p>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                          {suggestion.assetClass === "FIXED_INCOME"
+                            ? "Aplicação direta"
+                            : `${formatQty(
+                                suggestion.suggestedQty,
+                                suggestion.assetClass
+                              )} ${
+                                suggestion.isFractional ? "un." : "cotas"
+                              }`}
+                          {suggestion.currency === "USD"
+                            ? ` · ${formatUSD(suggestion.investUSD)}`
+                            : ""}
+                        </p>
                       </div>
                     </div>
                   );
@@ -1153,7 +1202,7 @@ export function AboutView() {
                 <strong className="text-slate-700 dark:text-slate-300">
                   Por que sobrou {formatBRL(simPlan.remainingBRL)}?
                 </strong>{" "}
-                O saldo restante não atingiu o valor de 1 cota inteira na B3 ou o mínimo de US$ {showcase.usMinInvestUSD} ({formatBRL(showcase.usMinInvestBRL)}) para os próximos ativos da fila.
+                O saldo restante não atingiu o valor de 1 cota inteira na B3 ou o mínimo de US$ {showcase.usMinInvestUSD} ({formatBRL(showcase.usMinInvestBRL)}) para os ativos elegíveis.
               </p>
             )}
 

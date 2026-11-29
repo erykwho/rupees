@@ -14,6 +14,7 @@ const planSchema = z.object({
     )
     .optional(),
   ignoredTickers: z.array(z.string()).optional(),
+  strategy: z.enum(["RELATIVE", "ABSOLUTE"]).default("RELATIVE"),
 });
 
 export async function POST(request: Request) {
@@ -38,6 +39,7 @@ export async function POST(request: Request) {
         | InvestmentClassKey[]
         | undefined,
       ignoredTickers: parsed.data.ignoredTickers,
+      strategy: parsed.data.strategy,
     });
 
     return NextResponse.json({ plan });

@@ -6,8 +6,6 @@ import {
   type AssetPosition,
   type AssetSummary,
   type ClassSummary,
-  type ContributionPlanResult,
-  type ContributionSuggestion,
   type GoalInput,
   type HierarchyRow,
   INVESTMENT_CLASSES,
@@ -20,8 +18,16 @@ import {
   getYahooSymbol,
 } from "./types";
 
+export {
+  US_MIN_INVEST_USD,
+  computeContributionPlan,
+  computeNextRebalanceAssets,
+  solveAbsoluteWaterFilling,
+  solveRelativeWaterFilling,
+  type WaterFillingItem,
+} from "./rebalancing";
+
 const EPSILON = 1e-8;
-export const US_MIN_INVEST_USD = 5;
 
 export function computeDerivedClassTargets(
   goal: GoalInput
@@ -430,172 +436,6 @@ export function computePortfolioSummary(params: {
   };
 }
 
-export function computeContributionPlan(params: {
-  summary: PortfolioSummary;
-  amountBRL: number;
-  maxAssets: number;
-  ignoredClasses?: InvestmentClassKey[];
-  ignoredTickers?: string[];
-}): ContributionPlanResult {
-  const {
-    summary,
-    amountBRL,
-    maxAssets,
-    ignoredClasses = [],
-    ignoredTickers = [],
-  } = params;
-
-  const safeAmount = Math.max(0, amountBRL);
-  const safeMax = Math.max(1, Math.min(20, Math.floor(maxAssets)));
-  const ignoredClassSet = new Set<string>(ignoredClasses);
-  const ignoredTickerSet = new Set(
-    ignoredTickers.map((t) => t.trim().toUpperCase())
-  );
-
-  // Target value after injecting the new contribution
-  const futureTotalBRL = summary.totalInvestedValueBRL + safeAmount;
-
-  const classNeedMap = new Map<InvestmentClassKey, number>();
-  for (const c of summary.classes) {
-    const futureClassTarget = (c.targetPct / 100) * futureTotalBRL;
-    classNeedMap.set(c.assetClass, futureClassTarget - c.currentValueBRL);
-  }
-
-  // Eligible active investment assets with a valid price and positive target
-  const candidates = summary.assets
-    .filter((a): a is AssetSummary & { assetClass: InvestmentClassKey } => {
-      if (a.assetClass === "EMERGENCY_RESERVE") return false;
-      if (!a.isActive) return false;
-      if (a.globalTargetPct <= 0) return false;
-      if (a.currentPriceBRL <= 0) return false;
-      if (ignoredClassSet.has(a.assetClass)) return false;
-      if (ignoredTickerSet.has(a.ticker.toUpperCase())) return false;
-      return true;
-    })
-    .map((a) => {
-      const futureAssetTarget = (a.globalTargetPct / 100) * futureTotalBRL;
-      const neededBRL = futureAssetTarget - a.currentValueBRL;
-      const classNeed = classNeedMap.get(a.assetClass) ?? 0;
-      return {
-        asset: a,
-        neededBRL,
-        classNeed,
-      };
-    })
-    .filter((item) => item.neededBRL > 0);
-
-  // Prioritize classes that are most under-allocated, then assets most under-allocated
-  candidates.sort((a, b) => {
-    const aClassDeficit = a.classNeed > 0 ? 1 : 0;
-    const bClassDeficit = b.classNeed > 0 ? 1 : 0;
-    if (aClassDeficit !== bClassDeficit) return bClassDeficit - aClassDeficit;
-    if (Math.abs(b.classNeed - a.classNeed) > 1) {
-      return b.classNeed - a.classNeed;
-    }
-    return b.neededBRL - a.neededBRL;
-  });
-
-  // Select up to maxAssets, ensuring we don't starve other under-allocated classes
-  const selected = candidates.slice(0, safeMax);
-
-  let bucket = safeAmount;
-  const suggestions: ContributionSuggestion[] = [];
-
-  for (let i = 0; i < selected.length; i++) {
-    const { asset, neededBRL } = selected[i];
-    const isFractional =
-      asset.assetClass === "US_STOCK" ||
-      asset.assetClass === "US_REIT" ||
-      asset.assetClass === "FIXED_INCOME";
-
-    const unitPriceBRL = asset.currentPriceBRL;
-    const minAmountBRL =
-      asset.assetClass === "US_STOCK" || asset.assetClass === "US_REIT"
-        ? US_MIN_INVEST_USD * summary.usdBrl
-        : asset.assetClass === "FIXED_INCOME"
-          ? 1
-          : unitPriceBRL;
-
-    let investBRL = 0;
-
-    if (bucket >= minAmountBRL) {
-      const remainingCount = selected.length - i;
-      const targetForAsset = isFractional
-        ? Math.max(neededBRL, minAmountBRL)
-        : Math.max(Math.floor(neededBRL / unitPriceBRL) * unitPriceBRL, unitPriceBRL);
-
-      if (bucket >= targetForAsset) {
-        // Also distribute surplus proportionally if this is one of the last items
-        const remainingNeededSum = selected
-          .slice(i + 1)
-          .reduce((sum, s) => sum + Math.max(0, s.neededBRL), 0);
-        const surplus = Math.max(0, bucket - targetForAsset - remainingNeededSum);
-        const extraShare = surplus / remainingCount;
-
-        if (isFractional) {
-          investBRL = Math.min(bucket, targetForAsset + extraShare);
-        } else {
-          const extraUnits = Math.floor(extraShare / unitPriceBRL);
-          investBRL = Math.min(
-            bucket,
-            targetForAsset + extraUnits * unitPriceBRL
-          );
-          investBRL = Math.floor(investBRL / unitPriceBRL) * unitPriceBRL;
-        }
-      } else {
-        investBRL = isFractional
-          ? bucket
-          : Math.floor(bucket / unitPriceBRL) * unitPriceBRL;
-      }
-    }
-
-    // Round neatly
-    if (isFractional) {
-      investBRL = round2(investBRL);
-    } else {
-      investBRL = round2(Math.floor(investBRL / unitPriceBRL) * unitPriceBRL);
-    }
-
-    bucket = Math.max(0, round2(bucket - investBRL));
-
-    const suggestedQty =
-      unitPriceBRL > EPSILON
-        ? isFractional
-          ? Number((investBRL / unitPriceBRL).toFixed(6))
-          : Math.round(investBRL / unitPriceBRL)
-        : 0;
-
-    const investUSD =
-      summary.usdBrl > EPSILON ? round2(investBRL / summary.usdBrl) : 0;
-
-    suggestions.push({
-      assetId: asset.id,
-      ticker: asset.ticker,
-      assetClass: asset.assetClass,
-      currency: asset.currency,
-      neededBRL: round2(neededBRL),
-      unitPriceBRL: round2(unitPriceBRL),
-      unitPriceNative: asset.currentPriceNative,
-      investBRL,
-      investUSD,
-      suggestedQty,
-      isFractional,
-    });
-  }
-
-  const totalAllocatedBRL = round2(
-    suggestions.reduce((sum, s) => sum + s.investBRL, 0)
-  );
-
-  return {
-    amountBRL: round2(safeAmount),
-    totalAllocatedBRL,
-    remainingBRL: round2(Math.max(0, safeAmount - totalAllocatedBRL)),
-    usdBrl: summary.usdBrl,
-    suggestions,
-  };
-}
-
 export function computeHierarchyForGoal(
   goal: GoalInput,
   classes: ClassSummary[]
@@ -681,47 +521,6 @@ export function computeHierarchyForGoal(
       diffPct: pctOf(usReitVal, usVal) - goal.usReitsPct,
     },
   ];
-}
-
-export function computeNextRebalanceAssets(
-  summary: PortfolioSummary,
-  limit = 3
-): AssetSummary[] {
-  const safeLimit = Math.max(0, Math.floor(limit));
-  if (safeLimit === 0) return [];
-
-  const classNeedMap = new Map<InvestmentClassKey, number>();
-  for (const c of summary.classes) {
-    classNeedMap.set(c.assetClass, c.balanceNeededBRL);
-  }
-
-  const candidates = summary.assets
-    .filter((a): a is AssetSummary & { assetClass: InvestmentClassKey } => {
-      if (a.assetClass === "EMERGENCY_RESERVE") return false;
-      if (!a.isActive) return false;
-      if (a.globalTargetPct <= 0) return false;
-      if (a.balanceNeededBRL <= EPSILON) return false;
-      return true;
-    })
-    .map((a) => ({
-      asset: a,
-      neededBRL: a.balanceNeededBRL,
-      classNeed: classNeedMap.get(a.assetClass) ?? 0,
-    }));
-
-  // Same priority rule as computeContributionPlan:
-  // under-allocated classes first, then largest class deficit, then largest asset deficit
-  candidates.sort((a, b) => {
-    const aClassDeficit = a.classNeed > 0 ? 1 : 0;
-    const bClassDeficit = b.classNeed > 0 ? 1 : 0;
-    if (aClassDeficit !== bClassDeficit) return bClassDeficit - aClassDeficit;
-    if (Math.abs(b.classNeed - a.classNeed) > 1) {
-      return b.classNeed - a.classNeed;
-    }
-    return b.neededBRL - a.neededBRL;
-  });
-
-  return candidates.slice(0, safeLimit).map((item) => item.asset);
 }
 
 export interface ClassDistributionSlice {

@@ -16,6 +16,7 @@ import {
   type GoalInput,
   type InvestmentClassKey,
   type PortfolioSummary,
+  type RebalanceStrategy,
   type TransactionInput,
 } from "@/lib/domain/types";
 import { THEMES } from "@/lib/themes";
@@ -164,9 +165,9 @@ export const ABOUT_PILLARS: AboutPillarDoc[] = [
           "Define a estratégia em camadas (Macro → Geografia → Subclasse → Ativo) e acompanha metas setoriais exclusivas para a Renda Variável.",
       },
       {
-        title: "Rebalanceamento via novos aportes",
+        title: "Rebalanceamento inteligente via aportes",
         detail:
-          "O Plano de Aporte calcula quanto comprar em cada ativo mais atrasado em relação à meta — respeitando regras da B3, EUA e Renda Fixa.",
+          "O Plano de Aporte nivela classes e ativos em 2 estágios (Water-Filling), exibe o impacto Antes → Depois e permite escolher critério (Proporcional ou Déficit R$) e ignorar classes ou ativos.",
       },
       {
         title: "Evolução histórica e projeções",
@@ -238,7 +239,7 @@ export const LONG_TERM_FUNDAMENTALS: AboutFundamentalDoc[] = [
     number: "02",
     title: "Rebalanceamento só com dinheiro novo",
     description:
-      "Inspirado em Buy & Hold disciplinado: em vez de vender o que subiu (gerando imposto e giro), os novos aportes são direcionados às classes e ativos mais atrasados — comprando naturalmente o que ficou para trás sem tentar prever o mercado.",
+      "Inspirado em Buy & Hold disciplinado: em vez de vender o que subiu (gerando imposto e giro), os novos aportes nivelam primeiro as classes e depois os ativos mais atrasados (Water-Filling em 2 estágios) — sem deixar uma única classe engolir o aporte inteiro.",
   },
   {
     id: "multi-currency",
@@ -456,28 +457,28 @@ export const SAMPLE_SIMULATOR_PRESETS: SampleSimulatorPreset[] = [
     label: "R$ 500",
     amountBRL: 500,
     maxAssets: 3,
-    hint: "Foca na classe mais atrás (Ações BR) com arredondamento de ações inteiras.",
+    hint: "Mesmo com aporte menor, nivela as 3 classes atrasadas (ITUB4 inteiro na B3 + AAPL e O fracionados nos EUA) sem deixar troco.",
   },
   {
     id: "worked",
     label: "R$ 3.000",
     amountBRL: 3000,
     maxAssets: 3,
-    hint: "Exemplo guiado: compra 70 ITUB4 na B3 e envia o saldo restante para AAPL fracionado nos EUA.",
+    hint: "Exemplo guiado: nivela Ações BR (39 ITUB4), Stocks (AAPL) e REITs (O) juntos — sem zerar O e reduzindo o desvio de 3,8 para 2,1 pp.",
   },
   {
     id: "surplus",
     label: "R$ 6.000",
     amountBRL: 6000,
     maxAssets: 3,
-    hint: "Cobre os 3 maiores déficits (ITUB4, AAPL e O) e mostra o rateio proporcional do excedente.",
+    hint: "Cobre os déficits das 3 classes atrasadas e rateia qualquer excedente proporcionalmente às metas.",
   },
   {
     id: "with-fixed-income",
     label: "R$ 12.000",
     amountBRL: 12000,
     maxAssets: 5,
-    hint: "Com 5 ativos, o déficit de Renda Fixa entra na fila — mostrando B3, EUA e TESOURO-IPCA juntos.",
+    hint: "Com 5 ativos, alcança todas as 5 classes (B3, EUA e TESOURO-IPCA) e derruba o desvio total para perto de 0 pp.",
   },
 ];
 
@@ -495,12 +496,16 @@ export function computeSampleContributionPlan(params: {
   amountBRL: number;
   maxAssets: number;
   ignoredClasses?: InvestmentClassKey[];
+  ignoredTickers?: string[];
+  strategy?: RebalanceStrategy;
 }): ContributionPlanResult {
   return computeContributionPlan({
     summary: getSamplePortfolioSummary(),
     amountBRL: params.amountBRL,
     maxAssets: params.maxAssets,
     ignoredClasses: params.ignoredClasses,
+    ignoredTickers: params.ignoredTickers,
+    strategy: params.strategy,
   });
 }
 
@@ -519,6 +524,8 @@ export interface AboutRebalancingShowcase {
     currentValueBRL: number;
     futureTargetBRL: number;
     deficitBRL: number;
+    fillPct: number;
+    allocatedBRL: number;
   }>;
 }
 
@@ -532,6 +539,9 @@ export function buildAboutRebalancingShowcase(): AboutRebalancingShowcase {
     amountBRL: workedAmountBRL,
     maxAssets: SAMPLE_WORKED_EXAMPLE_MAX_ASSETS,
   });
+  const impactByClass = new Map(
+    workedPlan.classImpacts.map((c) => [c.assetClass, c])
+  );
 
   const classDeficitsAtWorkedAmount = summary.classes
     .map((cls) => {
@@ -539,6 +549,10 @@ export function buildAboutRebalancingShowcase(): AboutRebalancingShowcase {
         Math.round((cls.targetPct / 100) * futureTotalBRL * 100) / 100;
       const deficitBRL =
         Math.round((futureTargetBRL - cls.currentValueBRL) * 100) / 100;
+      const fillPct =
+        futureTargetBRL > 0
+          ? Math.round((cls.currentValueBRL / futureTargetBRL) * 1000) / 10
+          : 100;
       return {
         assetClass: cls.assetClass,
         label: cls.label,
@@ -546,9 +560,16 @@ export function buildAboutRebalancingShowcase(): AboutRebalancingShowcase {
         currentValueBRL: cls.currentValueBRL,
         futureTargetBRL,
         deficitBRL,
+        fillPct,
+        allocatedBRL: impactByClass.get(cls.assetClass)?.allocatedBRL ?? 0,
       };
     })
-    .sort((a, b) => b.deficitBRL - a.deficitBRL);
+    .sort((a, b) => {
+      if (Math.abs(a.fillPct - b.fillPct) > 0.05) {
+        return a.fillPct - b.fillPct;
+      }
+      return b.deficitBRL - a.deficitBRL;
+    });
 
   return {
     summary,
