@@ -366,7 +366,7 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-screen bg-[var(--background)] text-slate-900 dark:bg-slate-950 dark:text-slate-100 lg:flex">
+    <div className="flex min-h-dvh flex-col bg-[var(--background)] text-slate-900 dark:bg-slate-950 dark:text-slate-100 lg:flex-row">
       {/* Desktop Sidebar */}
       <aside
         className={cn(
@@ -514,7 +514,7 @@ export function AppShell({
       </div>
 
       {/* Mobile Top Header */}
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200/80 bg-white/90 px-3 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 lg:hidden">
+      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/90 px-3 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 lg:hidden">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -543,12 +543,12 @@ export function AppShell({
       {/* Main Content */}
       <main
         className={cn(
-          "flex-1 pb-24 lg:pb-10 lg:transition-[padding-left] lg:duration-200 lg:ease-out",
+          "flex min-w-0 flex-1 flex-col lg:transition-[padding-left] lg:duration-200 lg:ease-out",
           desktopCollapsed ? "lg:pl-20" : "lg:pl-64"
         )}
       >
         <PullToRefresh disabled={mobileMenuOpen}>
-          <div className="mx-auto max-w-6xl px-4 py-4 sm:px-6 lg:px-8 lg:py-6">
+          <div className="mx-auto w-full max-w-6xl flex-1 px-4 pt-4 pb-28 sm:px-6 lg:px-8 lg:pt-6 lg:pb-16">
             {children}
           </div>
         </PullToRefresh>

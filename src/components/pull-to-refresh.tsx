@@ -6,8 +6,10 @@ import {
   PULL_REFRESH_HOLD_DISTANCE,
   PULL_THRESHOLD,
   calculatePullDistance,
+  classifyInitialPullMove,
   getPullPhase,
   getPullProgress,
+  isAtPageTop,
 } from "@/lib/pull-to-refresh";
 import { cn } from "@/lib/utils";
 
@@ -18,11 +20,13 @@ interface PullToRefreshProps {
 }
 
 function hasScrollableParentNotAtTop(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) {
-    return false;
-  }
+  let current: Element | null =
+    target instanceof Element
+      ? target
+      : target instanceof Node
+        ? target.parentElement
+        : null;
 
-  let current: HTMLElement | null = target;
   while (
     current &&
     current !== document.body &&
@@ -94,7 +98,7 @@ export function PullToRefresh({
         return;
       }
 
-      if (window.scrollY > 0) {
+      if (!isAtPageTop(window.scrollY)) {
         return;
       }
 
@@ -146,12 +150,16 @@ export function PullToRefresh({
       const deltaY = touch.clientY - startYRef.current;
 
       if (!pullingRef.current) {
-        if (deltaY <= 0 || window.scrollY > 0) {
+        const decision = classifyInitialPullMove(
+          deltaX,
+          deltaY,
+          window.scrollY
+        );
+        if (decision === "cancel") {
           trackingRef.current = false;
           return;
         }
-        if (Math.abs(deltaX) > Math.abs(deltaY)) {
-          trackingRef.current = false;
+        if (decision === "wait") {
           return;
         }
       }
@@ -244,7 +252,11 @@ export function PullToRefresh({
         : "Puxe para atualizar";
 
   return (
-    <div ref={containerRef} className={cn("relative", className)}>
+    <div
+      ref={containerRef}
+      data-pull-to-refresh="true"
+      className={cn("relative flex flex-1 flex-col", className)}
+    >
       {/* Indicador flutuante de Pull-to-Refresh */}
       <div
         aria-live="polite"
@@ -284,7 +296,10 @@ export function PullToRefresh({
 
       {/* Conteúdo deslocado suavemente durante o gesto */}
       <div
-        className={cn(!isDragging && "transition-transform duration-200 ease-out")}
+        className={cn(
+          "flex flex-1 flex-col",
+          !isDragging && "transition-transform duration-200 ease-out"
+        )}
         style={
           effectiveDistance > 0
             ? { transform: `translateY(${effectiveDistance}px)` }

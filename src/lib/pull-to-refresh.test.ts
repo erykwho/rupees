@@ -3,9 +3,12 @@ import {
   PULL_DEAD_ZONE,
   PULL_MAX_DISTANCE,
   PULL_THRESHOLD,
+  PULL_TOP_SCROLL_TOLERANCE,
   calculatePullDistance,
+  classifyInitialPullMove,
   getPullPhase,
   getPullProgress,
+  isAtPageTop,
 } from "./pull-to-refresh";
 
 describe("pull-to-refresh helpers", () => {
@@ -44,5 +47,34 @@ describe("pull-to-refresh helpers", () => {
     expect(getPullProgress(PULL_THRESHOLD / 2)).toBeCloseTo(0.5, 5);
     expect(getPullProgress(PULL_THRESHOLD)).toBe(1);
     expect(getPullProgress(PULL_MAX_DISTANCE)).toBe(1);
+  });
+
+  it("treats zero, negative elastic bounce, and subpixel scrollY offsets as top of page", () => {
+    expect(isAtPageTop(-4)).toBe(true);
+    expect(isAtPageTop(0)).toBe(true);
+    expect(isAtPageTop(0.5)).toBe(true);
+    expect(isAtPageTop(PULL_TOP_SCROLL_TOLERANCE)).toBe(true);
+    expect(isAtPageTop(PULL_TOP_SCROLL_TOLERANCE + 0.1)).toBe(false);
+    expect(isAtPageTop(24)).toBe(false);
+    expect(isAtPageTop(Number.NaN)).toBe(false);
+  });
+
+  it("waits on micro-jitter inside the dead zone and engages on downward pull", () => {
+    expect(classifyInitialPullMove(0, 0, 0)).toBe("wait");
+    expect(classifyInitialPullMove(1, 0, 0)).toBe("wait");
+    expect(classifyInitialPullMove(2, 1, 0)).toBe("wait");
+    expect(classifyInitialPullMove(0, -1, 0)).toBe("wait");
+    expect(classifyInitialPullMove(3, PULL_DEAD_ZONE, 0)).toBe("wait");
+    expect(classifyInitialPullMove(3, PULL_DEAD_ZONE + 1, 0)).toBe("pull");
+    expect(classifyInitialPullMove(4, 24, 0.5)).toBe("pull");
+  });
+
+  it("cancels immediately when scrolled, scrolling upward, or swiping horizontally", () => {
+    expect(classifyInitialPullMove(0, 20, 4)).toBe("cancel");
+    expect(classifyInitialPullMove(0, -3, 0)).toBe("cancel");
+    expect(classifyInitialPullMove(PULL_DEAD_ZONE + 1, 2, 0)).toBe("cancel");
+    expect(classifyInitialPullMove(-(PULL_DEAD_ZONE + 4), 3, 0)).toBe("cancel");
+    expect(classifyInitialPullMove(20, 12, 0)).toBe("cancel");
+    expect(classifyInitialPullMove(Number.NaN, 12, 0)).toBe("cancel");
   });
 });
