@@ -204,4 +204,27 @@ describe("about-content drift guardrails & real-engine examples", () => {
       expect(appearance?.bullets.join(" ")).toContain(theme.name);
     }
   });
+
+  it("computes the 5/25 tolerance band showcase from the real domain engine", () => {
+    const showcase = buildAboutRebalancingShowcase();
+    expect(showcase.defaultAbsBandPp).toBe(5);
+    expect(showcase.defaultRelBandPct).toBe(25);
+    expect(showcase.brStockExemptionBRL).toBe(20_000);
+    expect(showcase.toleranceBandReport.classes).toHaveLength(
+      INVESTMENT_CLASSES.length
+    );
+
+    const fiBand = showcase.toleranceBandReport.classes.find(
+      (c) => c.assetClass === "FIXED_INCOME"
+    );
+    const reitBand = showcase.toleranceBandReport.classes.find(
+      (c) => c.assetClass === "US_REIT"
+    );
+    expect(fiBand).toMatchObject({ lowerPct: 35, upperPct: 45, tolerancePp: 5 });
+    expect(reitBand).toMatchObject({
+      lowerPct: 5.4,
+      upperPct: 9,
+      tolerancePp: 1.8,
+    });
+  });
 });

@@ -1,8 +1,13 @@
 import {
+  BR_STOCK_MONTHLY_EXEMPTION_BRL,
+  DEFAULT_REBALANCE_ABS_BAND_PP,
+  DEFAULT_REBALANCE_REL_BAND_PCT,
+  type PortfolioToleranceBandReport,
   US_MIN_INVEST_USD,
   computeContributionPlan,
   computeDerivedClassTargets,
   computePortfolioSummary,
+  computePortfolioToleranceBands,
   type QuoteMapEntry,
 } from "@/lib/domain/calculations";
 import {
@@ -160,14 +165,14 @@ export const ABOUT_PILLARS: AboutPillarDoc[] = [
       "Consolida sua carteira de investimentos (Renda Fixa, Ações e FIIs na B3, Stocks e REITs nos EUA) em reais, orientando onde investir cada novo aporte com base nas suas metas.",
     highlights: [
       {
-        title: "Alocação por classes e setores",
+        title: "Alocação por classes, setores e bandas 5/25",
         detail:
-          "Define a estratégia em camadas (Macro → Geografia → Subclasse → Ativo) e acompanha metas setoriais exclusivas para a Renda Variável.",
+          "Define a estratégia em camadas (Macro → Geografia → Subclasse → Setor → Ativo) com Bandas de Tolerância configuráveis (Regra 5/25) para sinalizar apenas desvios reais.",
       },
       {
-        title: "Rebalanceamento inteligente via aportes",
+        title: "Rebalanceamento via aportes e Tax-Aware",
         detail:
-          "O Plano de Aporte nivela classes e ativos em 2 estágios (Water-Filling), exibe o impacto Antes → Depois e permite escolher critério (Proporcional ou Déficit R$) e ignorar classes ou ativos.",
+          "O Plano de Aporte nivela classes, setores e ativos em 3 estágios (Water-Filling), respeita a Trava de Tese (Liberado, Quarentena e Saída gradual) e oferece modo opcional Aporte + Vendas otimizado para IR.",
       },
       {
         title: "Evolução histórica e projeções",
@@ -184,17 +189,17 @@ export const ABOUT_PILLARS: AboutPillarDoc[] = [
       {
         href: "/objetivos",
         label: "Alocação",
-        summary: "Hierarquia de metas por classe e metas setoriais de RV",
+        summary: "Hierarquia de metas por classe, bandas 5/25 e setores de RV",
       },
       {
         href: "/carteira",
         label: "Carteira",
-        summary: "Posição atual, preço médio, cotações, DY/YoC e desvios da meta",
+        summary: "Posição atual, preço médio, cotações, tese/revisão, DY/YoC e desvios",
       },
       {
         href: "/aporte",
         label: "Plano de Aporte",
-        summary: "Sugestão prática de compras para rebalancear com dinheiro novo",
+        summary: "Aporte consciente de setores e modo opcional Aporte + Vendas (IR)",
       },
       {
         href: "/lancamentos",
@@ -209,7 +214,7 @@ export const ABOUT_PILLARS: AboutPillarDoc[] = [
       {
         href: "/proventos",
         label: "Proventos",
-        summary: "Histórico de dividendos, DY/YoC, agenda, sazonalidade e simulador",
+        summary: "Dividendos estimados, DY/YoC, agenda, sazonalidade e simulador",
       },
     ],
   },
@@ -240,16 +245,16 @@ export const LONG_TERM_FUNDAMENTALS: AboutFundamentalDoc[] = [
   {
     id: "layered-allocation",
     number: "01",
-    title: "Alocação em camadas (Top-Down)",
+    title: "Alocação em camadas + Bandas 5/25",
     description:
-      "A estratégia nasce do macro para o específico: Renda Fixa × Renda Variável, Brasil × EUA, Ações × FIIs e Stocks × REITs, metas setoriais na RV e, por último, o peso individual de cada ativo dentro da sua classe.",
+      "A estratégia nasce do macro para o específico (RF × RV, Brasil × EUA, Ações × FIIs, Stocks × REITs, metas setoriais na RV e peso por ativo), com Bandas de Tolerância 5/25 configuráveis para evitar giro em ruído de curto prazo.",
   },
   {
     id: "contribution-rebalancing",
     number: "02",
-    title: "Rebalanceamento só com dinheiro novo",
+    title: "Aportes em 3 estágios, Trava de Tese e Tax-Aware",
     description:
-      "Inspirado em Buy & Hold disciplinado: em vez de vender o que subiu (gerando imposto e giro), os novos aportes nivelam primeiro as classes e depois os ativos mais atrasados (Water-Filling em 2 estágios) — sem deixar uma única classe engolir o aporte inteiro.",
+      "O padrão Buy & Hold nivela Classe → Setor → Ativo via Water-Filling respeitando ativos em Quarentena/Saída. Quando o patrimônio amadurece e uma classe estoura a banda, o modo opcional Tax-Aware otimiza vendas (isenção R$ 20k/mês, prejuízo compensável e menor IR).",
   },
   {
     id: "multi-currency",
@@ -522,6 +527,10 @@ export function computeSampleContributionPlan(params: {
 export interface AboutRebalancingShowcase {
   summary: PortfolioSummary;
   derivedTargets: Record<InvestmentClassKey, number>;
+  toleranceBandReport: PortfolioToleranceBandReport;
+  defaultAbsBandPp: number;
+  defaultRelBandPct: number;
+  brStockExemptionBRL: number;
   workedAmountBRL: number;
   futureTotalBRL: number;
   workedPlan: ContributionPlanResult;
@@ -542,6 +551,7 @@ export interface AboutRebalancingShowcase {
 export function buildAboutRebalancingShowcase(): AboutRebalancingShowcase {
   const summary = getSamplePortfolioSummary();
   const derivedTargets = computeDerivedClassTargets(SAMPLE_GOAL);
+  const toleranceBandReport = computePortfolioToleranceBands(summary);
   const workedAmountBRL = SAMPLE_WORKED_EXAMPLE_AMOUNT_BRL;
   const futureTotalBRL = summary.totalInvestedValueBRL + workedAmountBRL;
   const workedPlan = computeContributionPlan({
@@ -584,6 +594,10 @@ export function buildAboutRebalancingShowcase(): AboutRebalancingShowcase {
   return {
     summary,
     derivedTargets,
+    toleranceBandReport,
+    defaultAbsBandPp: DEFAULT_REBALANCE_ABS_BAND_PP,
+    defaultRelBandPct: DEFAULT_REBALANCE_REL_BAND_PCT,
+    brStockExemptionBRL: BR_STOCK_MONTHLY_EXEMPTION_BRL,
     workedAmountBRL,
     futureTotalBRL,
     workedPlan,

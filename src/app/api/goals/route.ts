@@ -19,6 +19,8 @@ const goalSchema = z
     brFiisPct: z.coerce.number().min(0).max(100),
     usStocksPct: z.coerce.number().min(0).max(100),
     usReitsPct: z.coerce.number().min(0).max(100),
+    rebalanceAbsBandPp: z.coerce.number().min(0.5).max(25).optional(),
+    rebalanceRelBandPct: z.coerce.number().min(5).max(100).optional(),
   })
   .refine(
     (g) => Math.abs(g.fixedIncomePct + g.variableIncomePct - 100) < 0.01,

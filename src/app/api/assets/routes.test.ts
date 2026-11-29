@@ -247,5 +247,64 @@ describe("API /api/assets/**", () => {
       });
       expect(txMock.asset.delete).not.toHaveBeenCalled();
     });
+
+    it("atualiza thesisStatus, thesisSummary e markReviewedNow com auditoria", async () => {
+      const existing = {
+        id: "a1",
+        userId: USER_A.id,
+        ticker: "ITUB4",
+        assetClass: "BR_STOCK",
+        sector: "Bancos",
+        currency: "BRL",
+        targetPctInClass: 20,
+        priceMode: "AUTO_YAHOO",
+        manualPrice: null,
+        isActive: true,
+        tickerValidationStatus: "VERIFIED",
+        thesisStatus: "BUY_OK",
+        thesisSummary: null,
+        lastReviewedAt: null,
+        fixedIncomeIndex: null,
+        fixedIncomeRate: null,
+        maturityDate: null,
+        taxExempt: false,
+      };
+      prismaMock.asset.findFirst.mockResolvedValue(existing);
+      txMock.asset.update.mockResolvedValue({
+        ...existing,
+        thesisStatus: "HOLD_ONLY",
+        thesisSummary: "Revisar próximo trimestre",
+        lastReviewedAt: new Date("2026-11-29T12:00:00.000Z"),
+      });
+
+      const res = await PATCH(
+        jsonRequest("http://localhost/api/assets/a1", "PATCH", {
+          thesisStatus: "HOLD_ONLY",
+          thesisSummary: "Revisar próximo trimestre",
+          markReviewedNow: true,
+        }),
+        { params: Promise.resolve({ id: "a1" }) }
+      );
+
+      expect(res.status).toBe(200);
+      expect(txMock.asset.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: "a1" },
+          data: expect.objectContaining({
+            thesisStatus: "HOLD_ONLY",
+            thesisSummary: "Revisar próximo trimestre",
+            lastReviewedAt: expect.any(Date),
+          }),
+        })
+      );
+      expect(recordAuditEventMock).toHaveBeenCalledWith(
+        txMock,
+        expect.objectContaining({
+          userId: USER_A.id,
+          entityType: "ASSET",
+          action: "UPDATE",
+        })
+      );
+    });
   });
 });

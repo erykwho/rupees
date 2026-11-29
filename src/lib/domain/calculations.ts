@@ -17,6 +17,46 @@ import {
   type TransactionInput,
   getYahooSymbol,
 } from "./types";
+import {
+  evaluateAssetReviewStatus,
+  normalizeAssetThesisStatus,
+} from "./asset-thesis";
+import {
+  evaluateToleranceBand,
+  normalizeToleranceBandConfig,
+} from "./tolerance-bands";
+
+export {
+  ASSET_THESIS_STATUSES,
+  ASSET_THESIS_STATUS_DESCRIPTIONS,
+  ASSET_THESIS_STATUS_LABELS,
+  DEFAULT_DRAWDOWN_ALERT_PCT,
+  DEFAULT_REVIEW_INTERVAL_DAYS,
+  DRAWDOWN_SNOOZE_DAYS,
+  evaluateAssetReviewStatus,
+  formatReviewAgeLabel,
+  isAssetBuyBlockedByThesis,
+  normalizeAssetThesisStatus,
+  type AssetReviewAlertStatus,
+  type AssetReviewEvaluation,
+} from "./asset-thesis";
+
+export {
+  BAND_BREACH_EPSILON_PP,
+  DEFAULT_REBALANCE_ABS_BAND_PP,
+  DEFAULT_REBALANCE_REL_BAND_PCT,
+  MAX_REBALANCE_ABS_BAND_PP,
+  MAX_REBALANCE_REL_BAND_PCT,
+  MIN_REBALANCE_ABS_BAND_PP,
+  MIN_REBALANCE_REL_BAND_PCT,
+  computePortfolioToleranceBands,
+  evaluateToleranceBand,
+  normalizeToleranceBandConfig,
+  type ClassBandSummary,
+  type HierarchyBandSummary,
+  type PortfolioToleranceBandReport,
+  type ToleranceBandEvaluation,
+} from "./tolerance-bands";
 
 export {
   US_MIN_INVEST_USD,
@@ -26,6 +66,24 @@ export {
   solveRelativeWaterFilling,
   type WaterFillingItem,
 } from "./rebalancing";
+
+export {
+  BR_FII_TAX_RATE,
+  BR_STOCK_MONTHLY_EXEMPTION_BRL,
+  BR_STOCK_TAX_RATE,
+  US_FOREIGN_TAX_RATE,
+  buildPortfolioTaxContext,
+  computeTaxAwareRebalancePlan,
+  type PortfolioTaxContext,
+  type TaxAwareClassImpact,
+  type TaxAwareRebalanceParams,
+  type TaxAwareRebalanceResult,
+  type TaxAwareSellSuggestion,
+  type TaxAwareTargetMode,
+  type TaxAwareWarning,
+  type TaxAwareWarningCode,
+  type TaxReasonCode,
+} from "./tax-aware-rebalancing";
 
 const EPSILON = 1e-8;
 
@@ -113,6 +171,7 @@ export function computePortfolioSummary(params: {
   usdBrl: number;
   usdBrlUpdatedAt?: string | null;
   estimatedFixedIncomeValues?: Record<string, number>;
+  asOfDateISO?: string;
 }): PortfolioSummary {
   const {
     assets,
@@ -123,9 +182,14 @@ export function computePortfolioSummary(params: {
     usdBrl,
     usdBrlUpdatedAt = null,
     estimatedFixedIncomeValues,
+    asOfDateISO = new Date().toISOString().slice(0, 10),
   } = params;
 
   const derivedTargets = computeDerivedClassTargets(goal);
+  const bandConfig = normalizeToleranceBandConfig({
+    absBandPp: goal.rebalanceAbsBandPp,
+    relBandPct: goal.rebalanceRelBandPct,
+  });
 
   const txByAsset = new Map<string, TransactionInput[]>();
   for (const tx of transactions) {
@@ -239,6 +303,27 @@ export function computePortfolioSummary(params: {
           ? item.asset.maturityDate.slice(0, 10)
           : null;
 
+    const lastReviewedIso =
+      item.asset.lastReviewedAt instanceof Date
+        ? item.asset.lastReviewedAt.toISOString().slice(0, 10)
+        : typeof item.asset.lastReviewedAt === "string" &&
+            item.asset.lastReviewedAt.length > 0
+          ? item.asset.lastReviewedAt.slice(0, 10)
+          : null;
+
+    const thesisStatus = isReserve
+      ? "BUY_OK"
+      : normalizeAssetThesisStatus(item.asset.thesisStatus);
+    const review = evaluateAssetReviewStatus({
+      assetClass: item.asset.assetClass,
+      isActive: item.asset.isActive,
+      quantity: item.pos.quantity,
+      profitLossPct: item.profitLossPct,
+      thesisStatus,
+      lastReviewedAt: lastReviewedIso,
+      referenceDateISO: asOfDateISO,
+    });
+
     return {
       id: item.asset.id,
       ticker: item.asset.ticker,
@@ -249,6 +334,13 @@ export function computePortfolioSummary(params: {
       manualPrice: item.asset.manualPrice,
       isActive: item.asset.isActive,
       tickerValidationStatus: item.asset.tickerValidationStatus ?? "VERIFIED",
+      thesisStatus,
+      thesisSummary: item.asset.thesisSummary?.trim() || null,
+      lastReviewedAt: lastReviewedIso,
+      reviewStatus: review.status,
+      reviewNeedsAttention: review.needsAttention,
+      daysSinceReview: review.daysSinceReview,
+      reviewReason: review.reason,
       fixedIncomeIndex: item.asset.fixedIncomeIndex ?? null,
       fixedIncomeRate: item.asset.fixedIncomeRate ?? null,
       maturityDate: maturityIso,
@@ -301,6 +393,13 @@ export function computePortfolioSummary(params: {
       (sum, sg) => sum + sg.targetPct,
       0
     );
+    const band = evaluateToleranceBand({
+      targetPct,
+      actualPct,
+      currentValueBRL,
+      totalValueBRL: totalInvestedValueBRL,
+      config: bandConfig,
+    });
 
     return {
       assetClass,
@@ -314,6 +413,11 @@ export function computePortfolioSummary(params: {
       targetSumInClass: round2(targetSumInClass),
       hasSectorGoals: classSectorGoals.length > 0,
       sectorGoalSumInClass: round2(sectorGoalSumInClass),
+      tolerancePp: band.tolerancePp,
+      lowerBandPct: band.lowerPct,
+      upperBandPct: band.upperPct,
+      bandStatus: band.status,
+      bandBreachPp: band.breachPp,
     };
   });
 
@@ -429,6 +533,7 @@ export function computePortfolioSummary(params: {
     totalProfitLossPct,
     emergencyReserveBRL,
     grandTotalBRL: totalInvestedValueBRL + emergencyReserveBRL,
+    bandConfig,
     classes,
     hierarchy,
     assets: assetSummaries,
@@ -452,74 +557,65 @@ export function computeHierarchyForGoal(
   const usVal = usStockVal + usReitVal;
   const totalInvestedValueBRL = fiVal + viVal;
 
-  const pctOf = (part: number, whole: number) =>
-    whole > EPSILON ? (part / whole) * 100 : 0;
+  const bandConfig = normalizeToleranceBandConfig({
+    absBandPp: goal.rebalanceAbsBandPp,
+    relBandPct: goal.rebalanceRelBandPct,
+  });
+
+  const buildRow = (
+    key: string,
+    label: string,
+    group: HierarchyRow["group"],
+    targetPct: number,
+    partVal: number,
+    wholeVal: number
+  ): HierarchyRow => {
+    const actualPct = wholeVal > EPSILON ? (partVal / wholeVal) * 100 : 0;
+    const band = evaluateToleranceBand({
+      targetPct,
+      actualPct,
+      currentValueBRL: partVal,
+      totalValueBRL: wholeVal,
+      config: bandConfig,
+    });
+    return {
+      key,
+      label,
+      group,
+      targetPct,
+      actualPct,
+      diffPct: actualPct - targetPct,
+      tolerancePp: band.tolerancePp,
+      lowerBandPct: band.lowerPct,
+      upperBandPct: band.upperPct,
+      bandStatus: band.status,
+      bandBreachPp: band.breachPp,
+    };
+  };
 
   return [
-    {
-      key: "FIXED_INCOME",
-      label: "Renda Fixa",
-      group: "MACRO",
-      targetPct: goal.fixedIncomePct,
-      actualPct: pctOf(fiVal, totalInvestedValueBRL),
-      diffPct: pctOf(fiVal, totalInvestedValueBRL) - goal.fixedIncomePct,
-    },
-    {
-      key: "VARIABLE_INCOME",
-      label: "Renda Variável",
-      group: "MACRO",
-      targetPct: goal.variableIncomePct,
-      actualPct: pctOf(viVal, totalInvestedValueBRL),
-      diffPct: pctOf(viVal, totalInvestedValueBRL) - goal.variableIncomePct,
-    },
-    {
-      key: "BRAZIL",
-      label: "Brasil",
-      group: "REGION",
-      targetPct: goal.brazilPct,
-      actualPct: pctOf(brVal, viVal),
-      diffPct: pctOf(brVal, viVal) - goal.brazilPct,
-    },
-    {
-      key: "USA",
-      label: "EUA",
-      group: "REGION",
-      targetPct: goal.usaPct,
-      actualPct: pctOf(usVal, viVal),
-      diffPct: pctOf(usVal, viVal) - goal.usaPct,
-    },
-    {
-      key: "BR_STOCK",
-      label: "Ações",
-      group: "BR",
-      targetPct: goal.brStocksPct,
-      actualPct: pctOf(brStockVal, brVal),
-      diffPct: pctOf(brStockVal, brVal) - goal.brStocksPct,
-    },
-    {
-      key: "BR_FII",
-      label: "FIIs",
-      group: "BR",
-      targetPct: goal.brFiisPct,
-      actualPct: pctOf(brFiiVal, brVal),
-      diffPct: pctOf(brFiiVal, brVal) - goal.brFiisPct,
-    },
-    {
-      key: "US_STOCK",
-      label: "Stocks",
-      group: "US",
-      targetPct: goal.usStocksPct,
-      actualPct: pctOf(usStockVal, usVal),
-      diffPct: pctOf(usStockVal, usVal) - goal.usStocksPct,
-    },
-    {
-      key: "US_REIT",
-      label: "REITs",
-      group: "US",
-      targetPct: goal.usReitsPct,
-      actualPct: pctOf(usReitVal, usVal),
-      diffPct: pctOf(usReitVal, usVal) - goal.usReitsPct,
-    },
+    buildRow(
+      "FIXED_INCOME",
+      "Renda Fixa",
+      "MACRO",
+      goal.fixedIncomePct,
+      fiVal,
+      totalInvestedValueBRL
+    ),
+    buildRow(
+      "VARIABLE_INCOME",
+      "Renda Variável",
+      "MACRO",
+      goal.variableIncomePct,
+      viVal,
+      totalInvestedValueBRL
+    ),
+    buildRow("BRAZIL", "Brasil", "REGION", goal.brazilPct, brVal, viVal),
+    buildRow("USA", "EUA", "REGION", goal.usaPct, usVal, viVal),
+    buildRow("BR_STOCK", "Ações", "BR", goal.brStocksPct, brStockVal, brVal),
+    buildRow("BR_FII", "FIIs", "BR", goal.brFiisPct, brFiiVal, brVal),
+    buildRow("US_STOCK", "Stocks", "US", goal.usStocksPct, usStockVal, usVal),
+    buildRow("US_REIT", "REITs", "US", goal.usReitsPct, usReitVal, usVal),
   ];
 }
 

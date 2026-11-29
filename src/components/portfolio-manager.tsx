@@ -17,12 +17,19 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import {
+  ASSET_THESIS_STATUSES,
+  ASSET_THESIS_STATUS_DESCRIPTIONS,
+  ASSET_THESIS_STATUS_LABELS,
+  formatReviewAgeLabel,
+} from "@/lib/domain/calculations";
 import type { AssetDividendMetrics } from "@/lib/domain/dividends";
 import {
   ALL_ASSET_CLASSES,
   ASSET_CLASS_LABELS,
   type AssetClassKey,
   type AssetSummary,
+  type AssetThesisStatusKey,
   FIXED_INCOME_INDEXES,
   FIXED_INCOME_INDEX_LABELS,
   type FixedIncomeIndexKey,
@@ -66,6 +73,10 @@ interface AssetFormState {
   priceMode: PriceModeKey;
   manualPrice: string;
   isActive: boolean;
+  thesisStatus: AssetThesisStatusKey;
+  thesisSummary: string;
+  lastReviewedAt: string;
+  markReviewedNow: boolean;
   fixedIncomeIndex: FixedIncomeIndexKey | "";
   fixedIncomeRate: string;
   maturityDate: string;
@@ -80,6 +91,10 @@ const EMPTY_FORM: AssetFormState = {
   priceMode: "AUTO_YAHOO",
   manualPrice: "",
   isActive: true,
+  thesisStatus: "BUY_OK",
+  thesisSummary: "",
+  lastReviewedAt: "",
+  markReviewedNow: false,
   fixedIncomeIndex: "",
   fixedIncomeRate: "",
   maturityDate: "",
@@ -133,6 +148,7 @@ export function PortfolioManager({
     useState<AssetSummary | null>(null);
   const [newBalanceValue, setNewBalanceValue] = useState("");
   const [savingBalance, setSavingBalance] = useState(false);
+  const [quickUpdatingId, setQuickUpdatingId] = useState<string | null>(null);
 
   async function reloadPortfolio() {
     const res = await fetch("/api/portfolio");
@@ -141,6 +157,28 @@ export function PortfolioManager({
       setSummary(data.summary);
     }
     router.refresh();
+  }
+
+  async function handleQuickThesisUpdate(
+    assetId: string,
+    patch: {
+      thesisStatus?: AssetThesisStatusKey;
+      markReviewedNow?: boolean;
+    }
+  ) {
+    setQuickUpdatingId(assetId);
+    try {
+      const res = await fetch(`/api/assets/${assetId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (res.ok) {
+        await reloadPortfolio();
+      }
+    } finally {
+      setQuickUpdatingId(null);
+    }
   }
 
   // Close autocomplete dropdown on outside click
@@ -241,6 +279,23 @@ export function PortfolioManager({
     );
   }, [summary.classes]);
 
+  const bandBreachClasses = useMemo(() => {
+    return summary.classes
+      .filter((c) => c.bandStatus !== "OK")
+      .sort((a, b) => Math.abs(b.bandBreachPp) - Math.abs(a.bandBreachPp));
+  }, [summary.classes]);
+
+  const thesisReviewIssues = useMemo(() => {
+    return summary.assets
+      .filter(
+        (a) =>
+          isVariableIncomeClass(a.assetClass) &&
+          a.isActive &&
+          a.reviewNeedsAttention
+      )
+      .sort((a, b) => a.profitLossPct - b.profitLossPct);
+  }, [summary.assets]);
+
   const tickerValidationIssues = useMemo(() => {
     return summary.assets.filter(
       (a) =>
@@ -337,6 +392,10 @@ export function PortfolioManager({
       priceMode: asset.priceMode,
       manualPrice: asset.manualPrice !== null ? String(asset.manualPrice) : "",
       isActive: asset.isActive,
+      thesisStatus: asset.thesisStatus ?? "BUY_OK",
+      thesisSummary: asset.thesisSummary ?? "",
+      lastReviewedAt: asset.lastReviewedAt ?? "",
+      markReviewedNow: false,
       fixedIncomeIndex: asset.fixedIncomeIndex ?? "",
       fixedIncomeRate:
         asset.fixedIncomeRate !== null ? String(asset.fixedIncomeRate) : "",
@@ -391,6 +450,7 @@ export function PortfolioManager({
 
     try {
       const isFixed = isFixedIncomeClass(form.assetClass);
+      const isReserve = form.assetClass === "EMERGENCY_RESERVE";
       const parsedFiRate = form.fixedIncomeRate.trim()
         ? Number(form.fixedIncomeRate.replace(",", "."))
         : null;
@@ -406,6 +466,13 @@ export function PortfolioManager({
             ? Number(form.manualPrice.replace(",", "."))
             : null,
         isActive: form.isActive,
+        thesisStatus: isReserve ? "BUY_OK" : form.thesisStatus,
+        thesisSummary: isReserve ? null : form.thesisSummary.trim() || null,
+        ...(isReserve
+          ? {}
+          : form.markReviewedNow
+            ? { markReviewedNow: true }
+            : { lastReviewedAt: form.lastReviewedAt || null }),
         fixedIncomeIndex:
           isFixed && form.fixedIncomeIndex ? form.fixedIncomeIndex : null,
         fixedIncomeRate:
@@ -529,7 +596,9 @@ export function PortfolioManager({
       </div>
 
       {/* Consolidated Collapsible Alerts (only shown when real issues exist) */}
-      {(classTargetIssues.length > 0 ||
+      {(bandBreachClasses.length > 0 ||
+        thesisReviewIssues.length > 0 ||
+        classTargetIssues.length > 0 ||
         tickerValidationIssues.length > 0 ||
         sectorIssues.length > 0) && (
         <div className="overflow-hidden rounded-xl border border-amber-200/90 bg-amber-50/70 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-200">
@@ -543,6 +612,12 @@ export function PortfolioManager({
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
               <span className="truncate">
                 {[
+                  bandBreachClasses.length > 0
+                    ? `${bandBreachClasses.length} ${bandBreachClasses.length === 1 ? "classe" : "classes"} fora da banda`
+                    : null,
+                  thesisReviewIssues.length > 0
+                    ? `${thesisReviewIssues.length} ${thesisReviewIssues.length === 1 ? "revisão" : "revisões"} de tese`
+                    : null,
                   classTargetIssues.length > 0
                     ? `${classTargetIssues.length} ${classTargetIssues.length === 1 ? "classe" : "classes"} ≠ 100%`
                     : null,
@@ -567,6 +642,95 @@ export function PortfolioManager({
 
           {alertsExpanded && (
             <div className="space-y-3 border-t border-amber-200/70 px-3.5 py-3 dark:border-amber-900/50">
+              {bandBreachClasses.length > 0 && (
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-700/90 dark:text-amber-300/90">
+                      Classes fora da banda de tolerância
+                    </p>
+                    <Link
+                      href={
+                        bandBreachClasses.some(
+                          (c) => c.bandStatus === "OVER_BAND"
+                        )
+                          ? "/aporte?modo=tax-aware"
+                          : "/aporte"
+                      }
+                      className="text-[11px] font-semibold text-brand-700 hover:underline dark:text-brand-400"
+                    >
+                      Balancear →
+                    </Link>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {bandBreachClasses.map((c) => {
+                      const isOver = c.bandStatus === "OVER_BAND";
+                      return (
+                        <span
+                          key={c.assetClass}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-lg bg-white/90 px-2 py-1 font-mono text-[11px] font-semibold dark:bg-slate-900/90",
+                            isOver
+                              ? "text-rose-700 dark:text-rose-300"
+                              : "text-amber-800 dark:text-amber-300"
+                          )}
+                        >
+                          <span className="font-sans">{c.label}</span>
+                          <span>{formatPct(c.actualPct, 1)}</span>
+                          <span className="font-normal text-slate-400 dark:text-slate-500">
+                            ({formatPct(c.lowerBandPct, 1)}–
+                            {formatPct(c.upperBandPct, 1)})
+                          </span>
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {thesisReviewIssues.length > 0 && (
+                <div>
+                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-amber-700/90 dark:text-amber-300/90">
+                    Revisão de tese pendente (toque para editar ou confirmar)
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {thesisReviewIssues.map((a) => (
+                      <div
+                        key={a.id}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-white/90 px-2 py-1 text-[11px] font-semibold text-slate-800 dark:bg-slate-900/90 dark:text-slate-200"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(a)}
+                          className="font-mono hover:underline"
+                          title={a.reviewReason ?? undefined}
+                        >
+                          {a.ticker}
+                        </button>
+                        <span className="font-mono text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                          {a.reviewStatus === "DRAWDOWN_ALERT"
+                            ? `${formatPct(a.profitLossPct, 1)} PM`
+                            : a.daysSinceReview !== null
+                              ? formatReviewAgeLabel(a.daysSinceReview)
+                              : "Revisar"}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={quickUpdatingId === a.id}
+                          onClick={() =>
+                            handleQuickThesisUpdate(a.id, {
+                              markReviewedNow: true,
+                            })
+                          }
+                          className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                        >
+                          Tese OK
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {classTargetIssues.length > 0 && (
                 <div>
                   <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-amber-700/90 dark:text-amber-300/90">
@@ -867,6 +1031,24 @@ export function PortfolioManager({
                                 Inativo
                               </span>
                             )}
+                            {a.isActive && a.thesisStatus === "HOLD_ONLY" && (
+                              <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                                Quarentena
+                              </span>
+                            )}
+                            {a.isActive && a.thesisStatus === "EXIT_PLANNED" && (
+                              <span className="rounded-md bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
+                                Saída
+                              </span>
+                            )}
+                            {!isFixedOrReserve && a.reviewNeedsAttention && (
+                              <span
+                                title={a.reviewReason ?? "Revisão de tese pendente"}
+                                className="inline-flex items-center rounded-md bg-amber-50 px-1 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                              >
+                                Revisar
+                              </span>
+                            )}
                           </div>
                           <p className="mt-0.5 max-w-[135px] truncate text-xs text-slate-500 dark:text-slate-400">
                             {subtitle}
@@ -994,6 +1176,69 @@ export function PortfolioManager({
                                             )
                                           : "—"}
                                       </p>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {/* Thesis & Periodic Review Strip */}
+                                {a.isActive && (
+                                  <div className="space-y-2 border-t border-slate-200/70 pt-2.5 dark:border-slate-700/60">
+                                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                      <span className="font-semibold text-slate-600 dark:text-slate-300">
+                                        Tese:{" "}
+                                        <span className="text-slate-900 dark:text-slate-100">
+                                          {ASSET_THESIS_STATUS_LABELS[a.thesisStatus]}
+                                        </span>
+                                      </span>
+                                      <span className="font-mono text-[10px] text-slate-400 dark:text-slate-500">
+                                        {a.daysSinceReview !== null
+                                          ? `Revisado ${formatReviewAgeLabel(a.daysSinceReview)}`
+                                          : "Sem revisão"}
+                                      </span>
+                                    </div>
+                                    {a.thesisSummary && (
+                                      <p className="text-xs text-slate-600 dark:text-slate-300">
+                                        {a.thesisSummary}
+                                      </p>
+                                    )}
+                                    {a.reviewNeedsAttention && a.reviewReason && (
+                                      <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                                        {a.reviewReason}
+                                      </p>
+                                    )}
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        disabled={quickUpdatingId === a.id}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleQuickThesisUpdate(a.id, {
+                                            markReviewedNow: true,
+                                          });
+                                        }}
+                                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                      >
+                                        <CheckCircle2 className="h-3 w-3" />
+                                        Tese OK hoje
+                                      </button>
+                                      {ASSET_THESIS_STATUSES.filter(
+                                        (st) => st !== a.thesisStatus
+                                      ).map((st) => (
+                                        <button
+                                          key={st}
+                                          type="button"
+                                          disabled={quickUpdatingId === a.id}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleQuickThesisUpdate(a.id, {
+                                              thesisStatus: st,
+                                            });
+                                          }}
+                                          className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                                        >
+                                          {ASSET_THESIS_STATUS_LABELS[st]}
+                                        </button>
+                                      ))}
                                     </div>
                                   </div>
                                 )}
@@ -1137,10 +1382,42 @@ export function PortfolioManager({
                               Inativo
                             </span>
                           )}
+                          {a.isActive && a.thesisStatus === "HOLD_ONLY" && (
+                            <span
+                              title="Em quarentena — bloqueado para novos aportes"
+                              className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300"
+                            >
+                              Quarentena
+                            </span>
+                          )}
+                          {a.isActive && a.thesisStatus === "EXIT_PLANNED" && (
+                            <span
+                              title="Saída gradual — bloqueado para compras e priorizado no modo Tax-Aware"
+                              className="rounded-md bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300"
+                            >
+                              Saída
+                            </span>
+                          )}
+                          {!isFixedOrReserve && a.reviewNeedsAttention && (
+                            <span
+                              title={a.reviewReason ?? "Revisão de tese pendente"}
+                              className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                            >
+                              Revisar tese
+                            </span>
+                          )}
                         </div>
                         <p className="mt-0.5 max-w-[170px] truncate text-xs text-slate-500 dark:text-slate-400 xl:max-w-[260px]">
                           {a.sector}
                         </p>
+                        {a.thesisSummary && (
+                          <p
+                            title={a.thesisSummary}
+                            className="mt-0.5 max-w-[190px] truncate text-[11px] text-slate-400 dark:text-slate-500 xl:max-w-[280px]"
+                          >
+                            {a.thesisSummary}
+                          </p>
+                        )}
                         {!isFixedOrReserve && dividendMetrics[a.id]?.hasData && (
                           <p className="mt-0.5 font-mono text-[11px] text-emerald-700/90 tabular-nums dark:text-emerald-400/90">
                             DY {formatPct(dividendMetrics[a.id].dy12mNetPct, 1)}
@@ -1222,6 +1499,23 @@ export function PortfolioManager({
 
                       <td className="whitespace-nowrap py-3.5 pl-2 pr-4 text-right xl:pl-3 xl:pr-5">
                         <div className="inline-flex items-center gap-0.5 xl:gap-1">
+                          {!isFixedOrReserve &&
+                            a.isActive &&
+                            a.reviewNeedsAttention && (
+                              <button
+                                type="button"
+                                disabled={quickUpdatingId === a.id}
+                                onClick={() =>
+                                  handleQuickThesisUpdate(a.id, {
+                                    markReviewedNow: true,
+                                  })
+                                }
+                                title="Confirmar que a tese segue intacta hoje"
+                                className="rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
+                              >
+                                Tese OK
+                              </button>
+                            )}
                           {isFixedOrReserve && (
                             <button
                               type="button"
@@ -1707,6 +2001,88 @@ export function PortfolioManager({
                     />
                     Isento de IR (LCI, LCA, CRI, CRA)
                   </label>
+                </div>
+              )}
+
+              {form.assetClass !== "EMERGENCY_RESERVE" && (
+                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Tese e Revisão
+                  </p>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Status da tese
+                    </label>
+                    <select
+                      value={form.thesisStatus}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          thesisStatus: e.target.value as AssetThesisStatusKey,
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    >
+                      {ASSET_THESIS_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {ASSET_THESIS_STATUS_LABELS[st]}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                      {ASSET_THESIS_STATUS_DESCRIPTIONS[form.thesisStatus]}
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Resumo da tese / gatilho de saída (opcional)
+                    </label>
+                    <textarea
+                      rows={2}
+                      maxLength={600}
+                      value={form.thesisSummary}
+                      onChange={(e) =>
+                        setForm({ ...form, thesisSummary: e.target.value })
+                      }
+                      placeholder="Ex: Banco líder em ROE e dividendos; revisar se inadimplência ou payout deteriorarem."
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        Última revisão
+                      </label>
+                      <input
+                        type="date"
+                        value={form.lastReviewedAt}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            lastReviewedAt: e.target.value,
+                            markReviewedNow: false,
+                          })
+                        }
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm({
+                          ...form,
+                          lastReviewedAt: new Date().toISOString().slice(0, 10),
+                          markReviewedNow: true,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Marcar revisado hoje
+                    </button>
+                  </div>
                 </div>
               )}
 

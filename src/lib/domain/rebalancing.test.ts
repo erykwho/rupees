@@ -483,4 +483,135 @@ describe("computeContributionPlan — Hierarchical Water-Filling", () => {
     expect(tightPlan.suggestions).toHaveLength(1);
     expect(tightPlan.suggestions[0].suggestedQty).toBe(1);
   });
+
+  it("uses 3-stage Sector-Aware Water-Filling (Class -> Sector -> Asset) to prevent inflating an over-allocated sector", () => {
+    const brStocksOnlyGoal: GoalInput = {
+      fixedIncomePct: 0,
+      variableIncomePct: 100,
+      brazilPct: 100,
+      usaPct: 0,
+      brStocksPct: 100,
+      brFiisPct: 0,
+      usStocksPct: 100,
+      usReitsPct: 0,
+    };
+
+    // Bancos goal 30% (ITUB4 15% + BBAS3 15%), Energia goal 20% (EGIE3 20%), Indústria goal 50% (WEGE3 50%)
+    // Actual (total 100k): Bancos = 36k (ITUB4 25.5k + BBAS3 10.5k -> BBAS3 fill 70%, Bancos fill 120%!)
+    // Energia = 15k (EGIE3 15k -> fill 75%), Indústria = 49k (WEGE3 49k -> fill 98%)
+    const assets: AssetInput[] = [
+      { id: "itub", ticker: "ITUB4", assetClass: "BR_STOCK", sector: "Bancos", currency: "BRL", targetPctInClass: 15, priceMode: "AUTO_YAHOO", manualPrice: null, isActive: true },
+      { id: "bbas", ticker: "BBAS3", assetClass: "BR_STOCK", sector: "Bancos", currency: "BRL", targetPctInClass: 15, priceMode: "AUTO_YAHOO", manualPrice: null, isActive: true },
+      { id: "egie", ticker: "EGIE3", assetClass: "BR_STOCK", sector: "Energia", currency: "BRL", targetPctInClass: 20, priceMode: "AUTO_YAHOO", manualPrice: null, isActive: true },
+      { id: "wege", ticker: "WEGE3", assetClass: "BR_STOCK", sector: "Indústria", currency: "BRL", targetPctInClass: 50, priceMode: "AUTO_YAHOO", manualPrice: null, isActive: true },
+    ];
+    const txs: TransactionInput[] = [
+      { id: "t1", assetId: "itub", date: "2025-01-01", type: "BUY", quantity: 850, unitPrice: 30, totalAmount: 25_500 },
+      { id: "t2", assetId: "bbas", date: "2025-01-01", type: "BUY", quantity: 350, unitPrice: 30, totalAmount: 10_500 },
+      { id: "t3", assetId: "egie", date: "2025-01-01", type: "BUY", quantity: 300, unitPrice: 50, totalAmount: 15_000 },
+      { id: "t4", assetId: "wege", date: "2025-01-01", type: "BUY", quantity: 980, unitPrice: 50, totalAmount: 49_000 },
+    ];
+    const summary = computePortfolioSummary({
+      assets,
+      transactions: txs,
+      goal: brStocksOnlyGoal,
+      sectorGoals: [
+        { id: "sg1", assetClass: "BR_STOCK", name: "Bancos", targetPct: 30 },
+        { id: "sg2", assetClass: "BR_STOCK", name: "Energia", targetPct: 20 },
+        { id: "sg3", assetClass: "BR_STOCK", name: "Indústria", targetPct: 50 },
+      ],
+      quotes: {
+        "ITUB4.SA": { price: 30, updatedAt: null },
+        "BBAS3.SA": { price: 30, updatedAt: null },
+        "EGIE3.SA": { price: 50, updatedAt: null },
+        "WEGE3.SA": { price: 50, updatedAt: null },
+      },
+      usdBrl: 5,
+    });
+
+    // With respectSectorGoals=true (default): allocates 100% to Energia (EGIE3), never inflating Bancos (36% vs 30% goal)
+    const sectorAware = computeContributionPlan({
+      summary,
+      amountBRL: 3000,
+      maxAssets: 1,
+      respectSectorGoals: true,
+    });
+    expect(sectorAware.suggestions.map((s) => s.ticker)).toEqual(["EGIE3"]);
+    expect(sectorAware.sectorImpacts.length).toBe(3);
+
+    // With respectSectorGoals=false (2-stage legacy): picks BBAS3 because its individual fill (70%) < EGIE3 (75%)
+    const legacy2Stage = computeContributionPlan({
+      summary,
+      amountBRL: 3000,
+      maxAssets: 1,
+      respectSectorGoals: false,
+    });
+    expect(legacy2Stage.suggestions.map((s) => s.ticker)).toEqual(["BBAS3"]);
+
+    // Home widget computeNextRebalanceAssets also prioritizes underweight Energia over over-allocated Bancos
+    const homeNext = computeNextRebalanceAssets(summary, 1);
+    expect(homeNext.map((a) => a.ticker)).toEqual(["EGIE3"]);
+  });
+
+  it("blocks HOLD_ONLY and EXIT_PLANNED assets from buys while preserving real sector exposure and emitting warnings", () => {
+    const brStocksOnlyGoal: GoalInput = {
+      fixedIncomePct: 0,
+      variableIncomePct: 100,
+      brazilPct: 100,
+      usaPct: 0,
+      brStocksPct: 100,
+      brFiisPct: 0,
+      usStocksPct: 100,
+      usReitsPct: 0,
+    };
+
+    const assets: AssetInput[] = [
+      { id: "a1", ticker: "VALE3", assetClass: "BR_STOCK", sector: "Mineração", currency: "BRL", targetPctInClass: 40, priceMode: "AUTO_YAHOO", manualPrice: null, isActive: true, thesisStatus: "HOLD_ONLY" },
+      { id: "a2", ticker: "ITUB4", assetClass: "BR_STOCK", sector: "Bancos", currency: "BRL", targetPctInClass: 30, priceMode: "AUTO_YAHOO", manualPrice: null, isActive: true, thesisStatus: "BUY_OK" },
+      { id: "a3", ticker: "BBAS3", assetClass: "BR_STOCK", sector: "Bancos", currency: "BRL", targetPctInClass: 30, priceMode: "AUTO_YAHOO", manualPrice: null, isActive: true, thesisStatus: "EXIT_PLANNED" },
+    ];
+    // Total 100k: Mineração = 10k (deeply underweight vs 40% goal, but VALE3 is HOLD_ONLY), Bancos = 90k (ITUB4 30k + BBAS3 60k)
+    const txs: TransactionInput[] = [
+      { id: "t1", assetId: "a1", date: "2025-01-01", type: "BUY", quantity: 200, unitPrice: 50, totalAmount: 10_000 },
+      { id: "t2", assetId: "a2", date: "2025-01-01", type: "BUY", quantity: 1000, unitPrice: 30, totalAmount: 30_000 },
+      { id: "t3", assetId: "a3", date: "2025-01-01", type: "BUY", quantity: 2000, unitPrice: 30, totalAmount: 60_000 },
+    ];
+    const summary = computePortfolioSummary({
+      assets,
+      transactions: txs,
+      goal: brStocksOnlyGoal,
+      sectorGoals: [
+        { id: "sg1", assetClass: "BR_STOCK", name: "Mineração", targetPct: 40 },
+        { id: "sg2", assetClass: "BR_STOCK", name: "Bancos", targetPct: 60 },
+      ],
+      quotes: {
+        "VALE3.SA": { price: 50, updatedAt: null },
+        "ITUB4.SA": { price: 30, updatedAt: null },
+        "BBAS3.SA": { price: 30, updatedAt: null },
+      },
+      usdBrl: 5,
+    });
+
+    const plan = computeContributionPlan({
+      summary,
+      amountBRL: 1500,
+      maxAssets: 3,
+      respectSectorGoals: true,
+    });
+
+    expect(plan.thesisBlockedTickers).toEqual(["BBAS3", "VALE3"]);
+    expect(plan.suggestions.map((s) => s.ticker)).toEqual(["ITUB4"]);
+    expect(
+      plan.sectorWarnings.some(
+        (w) =>
+          w.sector === "Mineração" && w.reason === "ALL_BLOCKED_UNDERWEIGHT"
+      )
+    ).toBe(true);
+
+    // Home widget must also skip HOLD_ONLY and EXIT_PLANNED
+    const homeNext = computeNextRebalanceAssets(summary, 3);
+    expect(homeNext.some((a) => a.ticker === "VALE3" || a.ticker === "BBAS3")).toBe(
+      false
+    );
+  });
 });

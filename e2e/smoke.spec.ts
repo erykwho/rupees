@@ -231,6 +231,14 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
     expect(planRes.status(), "expected 401 for POST /api/contribution-plan").toBe(
       401
     );
+
+    const taxPlanRes = await request.post("/api/rebalance-tax-aware", {
+      data: { newCashBRL: 0 },
+    });
+    expect(
+      taxPlanRes.status(),
+      "expected 401 for POST /api/rebalance-tax-aware"
+    ).toBe(401);
   });
 
   test("PWA manifest is publicly accessible and valid", async ({ request }) => {

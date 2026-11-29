@@ -18,6 +18,18 @@ export type CurrencyCode = "BRL" | "USD";
 export type PriceModeKey = "AUTO_YAHOO" | "MANUAL";
 export type TransactionTypeKey = "BUY" | "SELL" | "BALANCE_ADJUSTMENT";
 export type TickerValidationStatusKey = "VERIFIED" | "PENDING" | "INVALID";
+export type AssetThesisStatusKey = "BUY_OK" | "HOLD_ONLY" | "EXIT_PLANNED";
+export type AssetReviewAlertStatusKey =
+  | "OK"
+  | "UNREVIEWED"
+  | "REVIEW_DUE"
+  | "DRAWDOWN_ALERT";
+export type ToleranceBandStatus = "OK" | "UNDER_BAND" | "OVER_BAND";
+
+export interface ToleranceBandConfig {
+  absBandPp: number;
+  relBandPct: number;
+}
 export type FixedIncomeIndexKey =
   | "CDI_PCT"
   | "CDI_PLUS"
@@ -127,6 +139,8 @@ export interface GoalInput {
   brFiisPct: number;
   usStocksPct: number;
   usReitsPct: number;
+  rebalanceAbsBandPp?: number;
+  rebalanceRelBandPct?: number;
 }
 
 export interface SectorGoalInput {
@@ -147,6 +161,9 @@ export interface AssetInput {
   manualPrice: number | null;
   isActive: boolean;
   tickerValidationStatus?: TickerValidationStatusKey;
+  thesisStatus?: AssetThesisStatusKey;
+  thesisSummary?: string | null;
+  lastReviewedAt?: Date | string | null;
   fixedIncomeIndex?: FixedIncomeIndexKey | null;
   fixedIncomeRate?: number | null;
   maturityDate?: Date | string | null;
@@ -181,6 +198,13 @@ export interface AssetSummary {
   manualPrice: number | null;
   isActive: boolean;
   tickerValidationStatus: TickerValidationStatusKey;
+  thesisStatus: AssetThesisStatusKey;
+  thesisSummary: string | null;
+  lastReviewedAt: string | null;
+  reviewStatus: AssetReviewAlertStatusKey;
+  reviewNeedsAttention: boolean;
+  daysSinceReview: number | null;
+  reviewReason: string | null;
   fixedIncomeIndex: FixedIncomeIndexKey | null;
   fixedIncomeRate: number | null;
   maturityDate: string | null;
@@ -214,6 +238,11 @@ export interface ClassSummary {
   targetSumInClass: number;
   hasSectorGoals: boolean;
   sectorGoalSumInClass: number;
+  tolerancePp: number;
+  lowerBandPct: number;
+  upperBandPct: number;
+  bandStatus: ToleranceBandStatus;
+  bandBreachPp: number;
 }
 
 export interface HierarchyRow {
@@ -223,6 +252,11 @@ export interface HierarchyRow {
   targetPct: number;
   actualPct: number;
   diffPct: number;
+  tolerancePp: number;
+  lowerBandPct: number;
+  upperBandPct: number;
+  bandStatus: ToleranceBandStatus;
+  bandBreachPp: number;
 }
 
 export type SectorCoverageStatus =
@@ -256,6 +290,7 @@ export interface PortfolioSummary {
   totalProfitLossPct: number;
   emergencyReserveBRL: number;
   grandTotalBRL: number;
+  bandConfig: ToleranceBandConfig;
   classes: ClassSummary[];
   hierarchy: HierarchyRow[];
   assets: AssetSummary[];
@@ -268,6 +303,7 @@ export interface ContributionSuggestion {
   assetId: string;
   ticker: string;
   assetClass: InvestmentClassKey;
+  sector: string;
   currency: CurrencyCode;
   neededBRL: number;
   unitPriceBRL: number;
@@ -291,6 +327,35 @@ export interface ContributionClassImpact {
   diffBeforePp: number;
   diffAfterPp: number;
   allocatedBRL: number;
+  lowerBandPct: number;
+  upperBandPct: number;
+  bandStatusBefore: ToleranceBandStatus;
+  bandStatusAfter: ToleranceBandStatus;
+}
+
+export interface ContributionSectorImpact {
+  assetClass: VariableIncomeClassKey;
+  sector: string;
+  goalTargetPctInClass: number;
+  actualPctBeforeInClass: number;
+  actualPctAfterInClass: number;
+  diffBeforePp: number;
+  diffAfterPp: number;
+  allocatedBRL: number;
+}
+
+export type ContributionSectorWarningReason =
+  | "UNCOVERED_UNDERWEIGHT"
+  | "ALL_BLOCKED_UNDERWEIGHT"
+  | "PRICE_EXCEEDS_BUDGET";
+
+export interface ContributionSectorWarning {
+  assetClass: VariableIncomeClassKey;
+  sector: string;
+  goalTargetPctInClass: number;
+  actualPctInClass: number;
+  reason: ContributionSectorWarningReason;
+  message: string;
 }
 
 export interface ContributionPlanResult {
@@ -299,8 +364,12 @@ export interface ContributionPlanResult {
   remainingBRL: number;
   usdBrl: number;
   strategy: RebalanceStrategy;
+  respectSectorGoals: boolean;
   suggestions: ContributionSuggestion[];
   classImpacts: ContributionClassImpact[];
+  sectorImpacts: ContributionSectorImpact[];
+  sectorWarnings: ContributionSectorWarning[];
+  thesisBlockedTickers: string[];
   totalDriftBeforePp: number;
   totalDriftAfterPp: number;
 }

@@ -15,6 +15,7 @@ const planSchema = z.object({
     .optional(),
   ignoredTickers: z.array(z.string()).optional(),
   strategy: z.enum(["RELATIVE", "ABSOLUTE"]).default("RELATIVE"),
+  respectSectorGoals: z.boolean().default(true),
 });
 
 export async function POST(request: Request) {
@@ -40,6 +41,7 @@ export async function POST(request: Request) {
         | undefined,
       ignoredTickers: parsed.data.ignoredTickers,
       strategy: parsed.data.strategy,
+      respectSectorGoals: parsed.data.respectSectorGoals,
     });
 
     return NextResponse.json({ plan });

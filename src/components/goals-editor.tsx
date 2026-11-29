@@ -2,10 +2,17 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Layers, Save, Target } from "lucide-react";
+import { CheckCircle2, Layers, RotateCcw, Save, ShieldAlert, Target } from "lucide-react";
 import {
+  DEFAULT_REBALANCE_ABS_BAND_PP,
+  DEFAULT_REBALANCE_REL_BAND_PCT,
+  MAX_REBALANCE_ABS_BAND_PP,
+  MAX_REBALANCE_REL_BAND_PCT,
+  MIN_REBALANCE_ABS_BAND_PP,
+  MIN_REBALANCE_REL_BAND_PCT,
   computeDerivedClassTargets,
   computeHierarchyForGoal,
+  evaluateToleranceBand,
 } from "@/lib/domain/calculations";
 import {
   ASSET_CLASS_LABELS,
@@ -25,10 +32,20 @@ interface GoalsEditorProps {
   summary: PortfolioSummary;
 }
 
+type HierarchyPairKey =
+  | "fixedIncomePct"
+  | "variableIncomePct"
+  | "brazilPct"
+  | "usaPct"
+  | "brStocksPct"
+  | "brFiisPct"
+  | "usStocksPct"
+  | "usReitsPct";
+
 interface PairConfig {
   title: string;
-  leftKey: keyof GoalInput;
-  rightKey: keyof GoalInput;
+  leftKey: HierarchyPairKey;
+  rightKey: HierarchyPairKey;
   leftLabel: string;
   rightLabel: string;
   leftHierarchyKey: string;
@@ -78,14 +95,26 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
   const router = useRouter();
   const { theme } = useTheme();
   const [activeTab, setActiveTab] = useState<"CLASSES" | "SETORES">("CLASSES");
-  const [goal, setGoal] = useState<GoalInput>(initialGoal);
+  const [goal, setGoal] = useState<GoalInput>({
+    ...initialGoal,
+    rebalanceAbsBandPp:
+      initialGoal.rebalanceAbsBandPp ?? DEFAULT_REBALANCE_ABS_BAND_PP,
+    rebalanceRelBandPct:
+      initialGoal.rebalanceRelBandPct ?? DEFAULT_REBALANCE_REL_BAND_PCT,
+  });
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const absBandPp = goal.rebalanceAbsBandPp ?? DEFAULT_REBALANCE_ABS_BAND_PP;
+  const relBandPct = goal.rebalanceRelBandPct ?? DEFAULT_REBALANCE_REL_BAND_PCT;
+  const isCustomBand =
+    Math.abs(absBandPp - DEFAULT_REBALANCE_ABS_BAND_PP) > 0.01 ||
+    Math.abs(relBandPct - DEFAULT_REBALANCE_REL_BAND_PCT) > 0.01;
+
   const derived = useMemo(() => computeDerivedClassTargets(goal), [goal]);
-  const actualByClass = useMemo(
-    () => new Map(summary.classes.map((c) => [c.assetClass, c.actualPct])),
+  const classSummaryByKey = useMemo(
+    () => new Map(summary.classes.map((c) => [c.assetClass, c])),
     [summary.classes]
   );
 
@@ -113,8 +142,8 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
   }, [summary.sectors]);
 
   function updatePair(
-    leftKey: keyof GoalInput,
-    rightKey: keyof GoalInput,
+    leftKey: HierarchyPairKey,
+    rightKey: HierarchyPairKey,
     nextLeftValue: number
   ) {
     const clamped = Math.max(
@@ -128,6 +157,24 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
       [leftKey]: clamped,
       [rightKey]: rightVal,
     }));
+  }
+
+  function updateBandValue(
+    key: "rebalanceAbsBandPp" | "rebalanceRelBandPct",
+    raw: number
+  ) {
+    if (!Number.isFinite(raw)) return;
+    const min =
+      key === "rebalanceAbsBandPp"
+        ? MIN_REBALANCE_ABS_BAND_PP
+        : MIN_REBALANCE_REL_BAND_PCT;
+    const max =
+      key === "rebalanceAbsBandPp"
+        ? MAX_REBALANCE_ABS_BAND_PP
+        : MAX_REBALANCE_REL_BAND_PCT;
+    const clamped = Math.max(min, Math.min(max, Math.round(raw * 10) / 10));
+    setSaved(false);
+    setGoal((prev) => ({ ...prev, [key]: clamped }));
   }
 
   async function handleSave() {
@@ -335,28 +382,147 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
             })}
           </div>
 
-          {/* Unified Final Class Allocation Summary (Target vs Actual Bars) */}
+          {/* Configurable Tolerance Bands (5/25 Rule) */}
           <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-            <h2 className="mb-3.5 text-sm font-bold text-slate-900 dark:text-slate-100">
-              Alocação por Classe
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="h-4 w-4 text-brand-600 dark:text-brand-400" />
+                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Bandas de Tolerância (Regra 5/25)
+                </h2>
+              </div>
+              {isCustomBand && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSaved(false);
+                    setGoal((prev) => ({
+                      ...prev,
+                      rebalanceAbsBandPp: DEFAULT_REBALANCE_ABS_BAND_PP,
+                      rebalanceRelBandPct: DEFAULT_REBALANCE_REL_BAND_PCT,
+                    }));
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Restaurar 5/25
+                </button>
+              )}
+            </div>
 
-            <div className="space-y-3">
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Cada classe tolera o <strong>menor</strong> desvio entre a banda
+              absoluta e a relativa da meta. Dentro da faixa, siga apenas com
+              aportes; ao estourar, avalie o rebalanceamento Tax-Aware.
+            </p>
+
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:max-w-md">
+              <div>
+                <label
+                  htmlFor="band-abs-pp"
+                  className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300"
+                >
+                  Banda absoluta (±pp)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    id="band-abs-pp"
+                    type="number"
+                    min={MIN_REBALANCE_ABS_BAND_PP}
+                    max={MAX_REBALANCE_ABS_BAND_PP}
+                    step={0.5}
+                    value={absBandPp}
+                    onChange={(e) =>
+                      updateBandValue("rebalanceAbsBandPp", Number(e.target.value))
+                    }
+                    className="w-20 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                  <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
+                    pp
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="band-rel-pct"
+                  className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300"
+                >
+                  Banda relativa (±% meta)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    id="band-rel-pct"
+                    type="number"
+                    min={MIN_REBALANCE_REL_BAND_PCT}
+                    max={MAX_REBALANCE_REL_BAND_PCT}
+                    step={5}
+                    value={relBandPct}
+                    onChange={(e) =>
+                      updateBandValue(
+                        "rebalanceRelBandPct",
+                        Number(e.target.value)
+                      )
+                    }
+                    className="w-20 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                  <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
+                    %
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Unified Final Class Allocation Summary (Target vs Actual + Tolerance Band) */}
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Alocação por Classe
+              </h2>
+              <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                Faixa sombreada = banda de tolerância
+              </span>
+            </div>
+
+            <div className="space-y-3.5">
               {INVESTMENT_CLASSES.map((cls) => {
                 const target = derived[cls];
-                const actual = actualByClass.get(cls) ?? 0;
+                const clsSummary = classSummaryByKey.get(cls);
+                const actual = clsSummary?.actualPct ?? 0;
                 const diff = actual - target;
-                const maxScale = Math.max(target, actual, 1);
+                const band = evaluateToleranceBand({
+                  targetPct: target,
+                  actualPct: actual,
+                  currentValueBRL: clsSummary?.currentValueBRL ?? 0,
+                  totalValueBRL: summary.totalInvestedValueBRL,
+                  config: { absBandPp, relBandPct },
+                });
+                const bandLeft = Math.max(0, Math.min(100, band.lowerPct));
+                const bandWidth = Math.max(
+                  0,
+                  Math.min(100, band.upperPct) - bandLeft
+                );
 
                 return (
                   <div key={cls}>
-                    <div className="flex items-baseline justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
                       <span className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-200">
                         <span
                           className="h-2.5 w-2.5 shrink-0 rounded-full"
                           style={{ backgroundColor: getAssetClassColor(cls, theme) }}
                         />
                         {ASSET_CLASS_LABELS[cls]}
+                        {band.status === "OVER_BAND" && (
+                          <span className="rounded-md bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                            Acima da banda
+                          </span>
+                        )}
+                        {band.status === "UNDER_BAND" && (
+                          <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                            Abaixo da banda
+                          </span>
+                        )}
                       </span>
 
                       <div className="flex items-center gap-2 font-mono tabular-nums">
@@ -371,11 +537,15 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
                         <span
                           className={cn(
                             "w-12 text-right text-[11px] font-semibold",
-                            diff < -0.5
-                              ? "text-amber-600 dark:text-amber-400"
-                              : diff > 0.5
-                                ? "text-sky-600 dark:text-sky-400"
-                                : "text-emerald-600 dark:text-emerald-400"
+                            band.status === "OVER_BAND"
+                              ? "text-rose-600 dark:text-rose-400"
+                              : band.status === "UNDER_BAND"
+                                ? "text-amber-600 dark:text-amber-400"
+                                : diff < -0.5
+                                  ? "text-amber-600/80 dark:text-amber-400/80"
+                                  : diff > 0.5
+                                    ? "text-sky-600 dark:text-sky-400"
+                                    : "text-emerald-600 dark:text-emerald-400"
                           )}
                         >
                           {diff > 0 ? "+" : ""}
@@ -384,22 +554,45 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
                       </div>
                     </div>
 
-                    <div className="relative mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                    <div className="relative mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                      {bandWidth > 0 && (
+                        <div
+                          aria-hidden="true"
+                          title={`Faixa saudável: ${formatPct(band.lowerPct, 1)} a ${formatPct(band.upperPct, 1)} (±${band.tolerancePp.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} pp)`}
+                          className="absolute inset-y-0 bg-slate-300/60 dark:bg-slate-600/45"
+                          style={{
+                            left: `${bandLeft}%`,
+                            width: `${bandWidth}%`,
+                          }}
+                        />
+                      )}
                       <div
-                        className="h-full rounded-full transition-all"
+                        className="relative h-full rounded-full transition-all"
                         style={{
                           width: `${Math.min(100, Math.max(0, actual))}%`,
                           backgroundColor: getAssetClassColor(cls, theme),
                         }}
                       />
-                      {target > 0 && target <= 100 && maxScale > 0 && (
+                      {target > 0 && target <= 100 && (
                         <span
-                          title={`Meta: ${formatPct(target)}`}
+                          title={`Meta: ${formatPct(target)} · Faixa: ${formatPct(band.lowerPct, 1)}–${formatPct(band.upperPct, 1)}`}
                           className="absolute inset-y-0 w-0.5 bg-slate-900/75 dark:bg-white/80"
                           style={{ left: `${Math.min(99.5, target)}%` }}
                         />
                       )}
                     </div>
+
+                    {target > 0 && (
+                      <p className="mt-1 font-mono text-[10px] text-slate-400 tabular-nums dark:text-slate-500">
+                        Faixa: {formatPct(band.lowerPct, 1)} –{" "}
+                        {formatPct(band.upperPct, 1)} (±
+                        {band.tolerancePp.toLocaleString("pt-BR", {
+                          minimumFractionDigits: 1,
+                          maximumFractionDigits: 1,
+                        })}{" "}
+                        pp)
+                      </p>
+                    )}
                   </div>
                 );
               })}
