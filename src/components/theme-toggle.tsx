@@ -119,7 +119,7 @@ export function ThemeToggle({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         className={cn(
-          "relative inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100",
+          "inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100",
           open &&
             "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100",
           className
@@ -127,10 +127,6 @@ export function ThemeToggle({
       >
         <Moon className="hidden h-4 w-4 dark:block" />
         <Sun className="block h-4 w-4 dark:hidden" />
-        <span
-          aria-hidden="true"
-          className="absolute right-1 bottom-1 h-1.5 w-1.5 rounded-full bg-brand-500 dark:bg-brand-400"
-        />
       </button>
 
       {open && (
