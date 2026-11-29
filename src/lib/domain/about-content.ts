@@ -1,0 +1,697 @@
+import {
+  US_MIN_INVEST_USD,
+  computeContributionPlan,
+  computeDerivedClassTargets,
+  computePortfolioSummary,
+  type QuoteMapEntry,
+} from "@/lib/domain/calculations";
+import {
+  DASHBOARD_WIDGET_METADATA,
+  type DashboardPillarKey,
+} from "@/lib/domain/dashboard-config";
+import {
+  INVESTMENT_CLASSES,
+  type AssetInput,
+  type ContributionPlanResult,
+  type GoalInput,
+  type InvestmentClassKey,
+  type PortfolioSummary,
+  type TransactionInput,
+} from "@/lib/domain/types";
+import { THEMES } from "@/lib/themes";
+
+export type AboutTabKey = "PILARES" | "BALANCEAMENTO" | "RECURSOS";
+
+export interface AboutRouteLink {
+  href: string;
+  label: string;
+  summary: string;
+}
+
+export interface AboutPillarDoc {
+  pillar: DashboardPillarKey;
+  title: string;
+  subtitle: string;
+  horizon: string;
+  description: string;
+  highlights: Array<{
+    title: string;
+    detail: string;
+  }>;
+  routes: AboutRouteLink[];
+}
+
+export interface AboutPillarBridge {
+  from: DashboardPillarKey;
+  to: DashboardPillarKey;
+  title: string;
+  detail: string;
+  href: string;
+  linkLabel: string;
+}
+
+export interface AboutFundamentalDoc {
+  id: string;
+  number: string;
+  title: string;
+  description: string;
+}
+
+export interface AboutResourceDoc {
+  id: string;
+  title: string;
+  badge: string;
+  description: string;
+  bullets: string[];
+  routes: AboutRouteLink[];
+}
+
+export interface SampleSimulatorPreset {
+  id: string;
+  label: string;
+  amountBRL: number;
+  maxAssets: number;
+  hint: string;
+}
+
+export const PILLAR_SEPARATION_SUMMARY = {
+  title: "Por que três visões separadas?",
+  description:
+    "O Rupees nunca soma seu saldo do mês, suas Caixinhas e sua Carteira de Longo Prazo em um único total. Cada dinheiro tem prazo, liquidez e objetivo diferentes — misturar tudo distorce a leitura do caixa e estraga os percentuais de alocação.",
+  points: [
+    "O dinheiro de Hoje paga contas do mês e precisa de previsibilidade imediata.",
+    "O dinheiro de Amanhã protege imprevistos (Reserva de Emergência) e banca metas com prazo curto ou médio.",
+    "O dinheiro de Longo Prazo busca crescimento patrimonial com aportes recorrentes e disciplina de rebalanceamento.",
+  ],
+};
+
+export const ABOUT_PILLARS: AboutPillarDoc[] = [
+  {
+    pillar: "TODAY",
+    title: "Hoje — Controle do Mês",
+    subtitle: "Fluxo de caixa mensal sem surpresas",
+    horizon: "Curto prazo · Mês corrente",
+    description:
+      "Acompanha saldo em conta corrente, receitas, despesas e destinações planejadas mês a mês para mostrar exatamente quanto sobra antes e depois dos investimentos.",
+    highlights: [
+      {
+        title: "Fórmulas transparentes de caixa",
+        detail:
+          "Renda líquida = Receitas − Impostos; Caixa disponível real = Conta corrente + Receitas e resgates pendentes; Sobra final = Caixa disponível real − Despesas pendentes − Aportes pendentes.",
+      },
+      {
+        title: "Virada de mês e ordenação",
+        detail:
+          "Novos meses clonam itens recorrentes (exceto imprevistos e caixinhas encerradas), preservando a ordem definida ao segurar e arrastar cada seção.",
+      },
+      {
+        title: "Baixa com atualização da conta",
+        detail:
+          "Ao marcar ou reabrir itens pagos/recebidos, você pode optar por atualizar automaticamente o saldo em conta corrente após confirmação.",
+      },
+    ],
+    routes: [
+      {
+        href: "/mes",
+        label: "Controle do Mês",
+        summary: "Receitas, despesas, destinações e sobra real do mês",
+      },
+    ],
+  },
+  {
+    pillar: "TOMORROW",
+    title: "Amanhã — Caixinhas e Reserva",
+    subtitle: "Objetivos com data e proteção contra imprevistos",
+    horizon: "Curto e médio prazo · Liquidez",
+    description:
+      "Reúne a Reserva de Emergência oficial e objetivos específicos (viagens, impostos anuais, troca de bens ou fundos contínuos sem teto) totalmente blindados da carteira de longo prazo.",
+    highlights: [
+      {
+        title: "Metas flexíveis, ordem livre e arquivo",
+        detail:
+          "Crie caixinhas com valor/data alvo ou sem teto, reordene segurando e arrastando (incluindo a Reserva) e arquive metas concluídas preservando o histórico.",
+      },
+      {
+        title: "Matriz de custódia e transferências",
+        detail:
+          "Concilia saldos por Caixinha × Instituição/Veículo e registra transferências entre caixinhas ou veículos de forma atômica (saída e entrada pareadas).",
+      },
+      {
+        title: "Calculadora de Reserva de Emergência",
+        detail:
+          "Avalia múltiplos cenários (meses de custo mensal ou valor fixo), calcula o maior cenário (MÁX) e aplica à Reserva oficial em 1 clique.",
+      },
+    ],
+    routes: [
+      {
+        href: "/caixinhas",
+        label: "Caixinhas",
+        summary: "Objetivos, reserva de emergência, custódia e movimentações",
+      },
+    ],
+  },
+  {
+    pillar: "LONG_TERM",
+    title: "Longo Prazo — Patrimônio",
+    subtitle: "Alocação estratégica, rebalanceamento e evolução",
+    horizon: "Longo prazo · Multiplicação patrimonial",
+    description:
+      "Consolida sua carteira de investimentos (Renda Fixa, Ações e FIIs na B3, Stocks e REITs nos EUA) em reais, orientando onde investir cada novo aporte com base nas suas metas.",
+    highlights: [
+      {
+        title: "Alocação por classes e setores",
+        detail:
+          "Define a estratégia em camadas (Macro → Geografia → Subclasse → Ativo) e acompanha metas setoriais exclusivas para a Renda Variável.",
+      },
+      {
+        title: "Rebalanceamento via novos aportes",
+        detail:
+          "O Plano de Aporte calcula quanto comprar em cada ativo mais atrasado em relação à meta — respeitando regras da B3, EUA e Renda Fixa.",
+      },
+      {
+        title: "Evolução histórica e projeções",
+        detail:
+          "Reconstrói patrimônio, ganho e retorno histórico, projeta rendimentos de Renda Fixa (CDI, Selic, IPCA e Prefixado com IR) e simula o longo prazo.",
+      },
+    ],
+    routes: [
+      {
+        href: "/objetivos",
+        label: "Alocação",
+        summary: "Hierarquia de metas por classe e metas setoriais de RV",
+      },
+      {
+        href: "/carteira",
+        label: "Carteira",
+        summary: "Posição atual, preço médio, cotações e desvios da meta",
+      },
+      {
+        href: "/aporte",
+        label: "Plano de Aporte",
+        summary: "Sugestão prática de compras para rebalancear com dinheiro novo",
+      },
+      {
+        href: "/lancamentos",
+        label: "Lançamentos",
+        summary: "Registro de compras, vendas e ajustes de rendimento",
+      },
+      {
+        href: "/evolucao",
+        label: "Evolução",
+        summary: "Histórico patrimonial, Projeção RF e Projeção de Longo Prazo",
+      },
+    ],
+  },
+];
+
+export const ABOUT_PILLAR_BRIDGES: AboutPillarBridge[] = [
+  {
+    from: "TODAY",
+    to: "TOMORROW",
+    title: "Ponte 1-clique para Caixinhas",
+    detail:
+      "Uma destinação planejada no Mês pode ser efetivada direto na Caixinha escolhida em 1 clique — gravando a movimentação, o evento auditável e evitando duplicidade.",
+    href: "/mes",
+    linkLabel: "Ver no Mês",
+  },
+  {
+    from: "TODAY",
+    to: "LONG_TERM",
+    title: "Aporte do Mês direto no Plano de Aporte",
+    detail:
+      "Destinações de Longo Prazo no Mês oferecem um atalho que abre o Plano de Aporte já preenchido com o valor exato a investir.",
+    href: "/aporte",
+    linkLabel: "Abrir Aporte",
+  },
+];
+
+export const LONG_TERM_FUNDAMENTALS: AboutFundamentalDoc[] = [
+  {
+    id: "layered-allocation",
+    number: "01",
+    title: "Alocação em camadas (Top-Down)",
+    description:
+      "A estratégia nasce do macro para o específico: Renda Fixa × Renda Variável, Brasil × EUA, Ações × FIIs e Stocks × REITs, metas setoriais na RV e, por último, o peso individual de cada ativo dentro da sua classe.",
+  },
+  {
+    id: "contribution-rebalancing",
+    number: "02",
+    title: "Rebalanceamento só com dinheiro novo",
+    description:
+      "Inspirado em Buy & Hold disciplinado: em vez de vender o que subiu (gerando imposto e giro), os novos aportes são direcionados às classes e ativos mais atrasados — comprando naturalmente o que ficou para trás sem tentar prever o mercado.",
+  },
+  {
+    id: "multi-currency",
+    number: "03",
+    title: "Dolarização consolidada em BRL",
+    description:
+      "Ativos nos EUA são registrados e têm preço médio em dólar (USD), mas são consolidados em reais pelo câmbio USDBRL=X. Assim a variação cambial entra automaticamente na conta dos desvios de alocação.",
+  },
+  {
+    id: "reserve-isolation",
+    number: "04",
+    title: "Reserva de Emergência 100% blindada",
+    description:
+      "A reserva oficial vive nas Caixinhas. Mesmo quando existe saldo na classe legada de Reserva dentro da Carteira, ela nunca entra no patrimônio investido usado para calcular % Atual, % Alvo ou sugestões de aporte.",
+  },
+];
+
+// Illustrative R$ 100,000 portfolio (+ R$ 15,000 legacy reserve excluded from targets)
+// All numbers are computed through the real domain engine so examples stay exact.
+export const SAMPLE_USD_BRL = 5.5;
+export const SAMPLE_WORKED_EXAMPLE_AMOUNT_BRL = 3000;
+export const SAMPLE_WORKED_EXAMPLE_MAX_ASSETS = 3;
+
+export const SAMPLE_GOAL: GoalInput = {
+  fixedIncomePct: 40,
+  variableIncomePct: 60,
+  brazilPct: 60,
+  usaPct: 40,
+  brStocksPct: 60,
+  brFiisPct: 40,
+  usStocksPct: 70,
+  usReitsPct: 30,
+};
+
+export const SAMPLE_ASSETS: AssetInput[] = [
+  {
+    id: "sample-rf",
+    ticker: "TESOURO-IPCA",
+    assetClass: "FIXED_INCOME",
+    sector: "Tesouro Direto",
+    currency: "BRL",
+    priceMode: "MANUAL",
+    manualPrice: 1,
+    targetPctInClass: 100,
+    isActive: true,
+    fixedIncomeIndex: "IPCA_PLUS",
+    fixedIncomeRate: 6.5,
+  },
+  {
+    id: "sample-itub4",
+    ticker: "ITUB4",
+    assetClass: "BR_STOCK",
+    sector: "Bancos",
+    currency: "BRL",
+    priceMode: "AUTO_YAHOO",
+    manualPrice: null,
+    targetPctInClass: 60,
+    isActive: true,
+  },
+  {
+    id: "sample-wege3",
+    ticker: "WEGE3",
+    assetClass: "BR_STOCK",
+    sector: "Indústria",
+    currency: "BRL",
+    priceMode: "AUTO_YAHOO",
+    manualPrice: null,
+    targetPctInClass: 40,
+    isActive: true,
+  },
+  {
+    id: "sample-hglg11",
+    ticker: "HGLG11",
+    assetClass: "BR_FII",
+    sector: "Logística",
+    currency: "BRL",
+    priceMode: "AUTO_YAHOO",
+    manualPrice: null,
+    targetPctInClass: 100,
+    isActive: true,
+  },
+  {
+    id: "sample-aapl",
+    ticker: "AAPL",
+    assetClass: "US_STOCK",
+    sector: "Tecnologia",
+    currency: "USD",
+    priceMode: "AUTO_YAHOO",
+    manualPrice: null,
+    targetPctInClass: 50,
+    isActive: true,
+  },
+  {
+    id: "sample-msft",
+    ticker: "MSFT",
+    assetClass: "US_STOCK",
+    sector: "Tecnologia",
+    currency: "USD",
+    priceMode: "AUTO_YAHOO",
+    manualPrice: null,
+    targetPctInClass: 50,
+    isActive: true,
+  },
+  {
+    id: "sample-o",
+    ticker: "O",
+    assetClass: "US_REIT",
+    sector: "Varejo",
+    currency: "USD",
+    priceMode: "AUTO_YAHOO",
+    manualPrice: null,
+    targetPctInClass: 100,
+    isActive: true,
+  },
+  {
+    id: "sample-reserve",
+    ticker: "RESERVA-CDB",
+    assetClass: "EMERGENCY_RESERVE",
+    sector: "Reserva",
+    currency: "BRL",
+    priceMode: "MANUAL",
+    manualPrice: 1,
+    targetPctInClass: 0,
+    isActive: true,
+  },
+];
+
+export const SAMPLE_TRANSACTIONS: TransactionInput[] = [
+  {
+    id: "tx-rf",
+    assetId: "sample-rf",
+    date: "2025-01-10",
+    type: "BUY",
+    quantity: 43200,
+    unitPrice: 1,
+    totalAmount: 43200,
+  },
+  {
+    id: "tx-itub4",
+    assetId: "sample-itub4",
+    date: "2025-01-10",
+    type: "BUY",
+    quantity: 300,
+    unitPrice: 34,
+    totalAmount: 10200,
+  },
+  {
+    id: "tx-wege3",
+    assetId: "sample-wege3",
+    date: "2025-01-10",
+    type: "BUY",
+    quantity: 200,
+    unitPrice: 42,
+    totalAmount: 8400,
+  },
+  {
+    id: "tx-hglg11",
+    assetId: "sample-hglg11",
+    date: "2025-01-10",
+    type: "BUY",
+    quantity: 100,
+    unitPrice: 145,
+    totalAmount: 14500,
+  },
+  {
+    id: "tx-aapl",
+    assetId: "sample-aapl",
+    date: "2025-01-10",
+    type: "BUY",
+    quantity: 6,
+    unitPrice: 190,
+    totalAmount: 1140,
+  },
+  {
+    id: "tx-msft",
+    assetId: "sample-msft",
+    date: "2025-01-10",
+    type: "BUY",
+    quantity: 4,
+    unitPrice: 380,
+    totalAmount: 1520,
+  },
+  {
+    id: "tx-o",
+    assetId: "sample-o",
+    date: "2025-01-10",
+    type: "BUY",
+    quantity: 20,
+    unitPrice: 58,
+    totalAmount: 1160,
+  },
+  {
+    id: "tx-reserve",
+    assetId: "sample-reserve",
+    date: "2025-01-10",
+    type: "BUY",
+    quantity: 15000,
+    unitPrice: 1,
+    totalAmount: 15000,
+  },
+];
+
+export const SAMPLE_QUOTES: Record<string, QuoteMapEntry> = {
+  "ITUB4.SA": { price: 36, updatedAt: null },
+  "WEGE3.SA": { price: 45, updatedAt: null },
+  "HGLG11.SA": { price: 150, updatedAt: null },
+  AAPL: { price: 200, updatedAt: null },
+  MSFT: { price: 400, updatedAt: null },
+  O: { price: 60, updatedAt: null },
+};
+
+export const SAMPLE_SIMULATOR_PRESETS: SampleSimulatorPreset[] = [
+  {
+    id: "compact",
+    label: "R$ 500",
+    amountBRL: 500,
+    maxAssets: 3,
+    hint: "Foca na classe mais atrás (Ações BR) com arredondamento de ações inteiras.",
+  },
+  {
+    id: "worked",
+    label: "R$ 3.000",
+    amountBRL: 3000,
+    maxAssets: 3,
+    hint: "Exemplo guiado: compra 70 ITUB4 na B3 e envia o saldo restante para AAPL fracionado nos EUA.",
+  },
+  {
+    id: "surplus",
+    label: "R$ 6.000",
+    amountBRL: 6000,
+    maxAssets: 3,
+    hint: "Cobre os 3 maiores déficits (ITUB4, AAPL e O) e mostra o rateio proporcional do excedente.",
+  },
+  {
+    id: "with-fixed-income",
+    label: "R$ 12.000",
+    amountBRL: 12000,
+    maxAssets: 5,
+    hint: "Com 5 ativos, o déficit de Renda Fixa entra na fila — mostrando B3, EUA e TESOURO-IPCA juntos.",
+  },
+];
+
+export function getSamplePortfolioSummary(): PortfolioSummary {
+  return computePortfolioSummary({
+    assets: SAMPLE_ASSETS,
+    transactions: SAMPLE_TRANSACTIONS,
+    goal: SAMPLE_GOAL,
+    quotes: SAMPLE_QUOTES,
+    usdBrl: SAMPLE_USD_BRL,
+  });
+}
+
+export function computeSampleContributionPlan(params: {
+  amountBRL: number;
+  maxAssets: number;
+  ignoredClasses?: InvestmentClassKey[];
+}): ContributionPlanResult {
+  return computeContributionPlan({
+    summary: getSamplePortfolioSummary(),
+    amountBRL: params.amountBRL,
+    maxAssets: params.maxAssets,
+    ignoredClasses: params.ignoredClasses,
+  });
+}
+
+export interface AboutRebalancingShowcase {
+  summary: PortfolioSummary;
+  derivedTargets: Record<InvestmentClassKey, number>;
+  workedAmountBRL: number;
+  futureTotalBRL: number;
+  workedPlan: ContributionPlanResult;
+  usMinInvestUSD: number;
+  usMinInvestBRL: number;
+  classDeficitsAtWorkedAmount: Array<{
+    assetClass: InvestmentClassKey;
+    label: string;
+    targetPct: number;
+    currentValueBRL: number;
+    futureTargetBRL: number;
+    deficitBRL: number;
+  }>;
+}
+
+export function buildAboutRebalancingShowcase(): AboutRebalancingShowcase {
+  const summary = getSamplePortfolioSummary();
+  const derivedTargets = computeDerivedClassTargets(SAMPLE_GOAL);
+  const workedAmountBRL = SAMPLE_WORKED_EXAMPLE_AMOUNT_BRL;
+  const futureTotalBRL = summary.totalInvestedValueBRL + workedAmountBRL;
+  const workedPlan = computeContributionPlan({
+    summary,
+    amountBRL: workedAmountBRL,
+    maxAssets: SAMPLE_WORKED_EXAMPLE_MAX_ASSETS,
+  });
+
+  const classDeficitsAtWorkedAmount = summary.classes
+    .map((cls) => {
+      const futureTargetBRL =
+        Math.round((cls.targetPct / 100) * futureTotalBRL * 100) / 100;
+      const deficitBRL =
+        Math.round((futureTargetBRL - cls.currentValueBRL) * 100) / 100;
+      return {
+        assetClass: cls.assetClass,
+        label: cls.label,
+        targetPct: cls.targetPct,
+        currentValueBRL: cls.currentValueBRL,
+        futureTargetBRL,
+        deficitBRL,
+      };
+    })
+    .sort((a, b) => b.deficitBRL - a.deficitBRL);
+
+  return {
+    summary,
+    derivedTargets,
+    workedAmountBRL,
+    futureTotalBRL,
+    workedPlan,
+    usMinInvestUSD: US_MIN_INVEST_USD,
+    usMinInvestBRL: Math.round(US_MIN_INVEST_USD * SAMPLE_USD_BRL * 100) / 100,
+    classDeficitsAtWorkedAmount,
+  };
+}
+
+export function getAboutResourcesCatalog(): AboutResourceDoc[] {
+  const widgetCount = Object.keys(DASHBOARD_WIDGET_METADATA).length;
+  const themeCount = THEMES.length;
+  const themeNames = THEMES.map((t) => t.name).join(", ");
+
+  return [
+    {
+      id: "overview-widgets",
+      title: "Início personalizável",
+      badge: `${widgetCount} widgets`,
+      description:
+        "Monte sua tela inicial escolhendo quais cards exibir, a ordem de prioridade e as métricas de cada pilar — sempre preservando os totais separados.",
+      bullets: [
+        `Catálogo modular com ${widgetCount} widgets cobrindo Hoje, Amanhã e Longo Prazo.`,
+        "Carrega no servidor apenas os pilares que possuem ao menos um widget ativo.",
+        "Permite ativar ou ocultar o botão rápido de + Lançamento no topo do Início.",
+      ],
+      routes: [
+        {
+          href: "/",
+          label: "Abrir Início",
+          summary: "Painel modular com os widgets ativos",
+        },
+        {
+          href: "/configuracoes",
+          label: "Personalizar em Configurações",
+          summary: "Ative, ordene e ajuste opções dos widgets",
+        },
+      ],
+    },
+    {
+      id: "market-data-projections",
+      title: "Cotações automáticas, BCB e Projeções",
+      badge: "B3 · EUA · BCB",
+      description:
+        "Preços de ativos da B3, ações/REITs nos EUA, dólar (USDBRL=X) e taxas oficiais do Banco Central são atualizados com cache e revalidação em segundo plano.",
+      bullets: [
+        "Validação de tickers na criação/edição e cache de 15 minutos com fallback para a última cotação válida.",
+        "Atualização em segundo plano (Stale-While-Revalidate) para manter a navegação rápida no celular.",
+        "Projeção de Renda Fixa (CDI, Selic, IPCA e Prefixado com IR progressivo ou isento) e Projeção de Longo Prazo com inflação.",
+      ],
+      routes: [
+        {
+          href: "/carteira",
+          label: "Ver cotações na Carteira",
+          summary: "Valores atualizados em BRL e USD",
+        },
+        {
+          href: "/evolucao",
+          label: "Abrir Evolução e Projeções",
+          summary: "Série histórica, Projeção RF e Longo Prazo",
+        },
+      ],
+    },
+    {
+      id: "audit-trail",
+      title: "Histórico auditável de Eventos",
+      badge: "Auditoria",
+      description:
+        "Toda criação, edição, exclusão ou reversão em Ativos, Lançamentos, Metas, Setores e Caixinhas gera um evento transacional na mesma operação de banco.",
+      bullets: [
+        "Filtro por pilar (Todos, Longo Prazo ou Caixinhas) para revisar decisões sem ruído.",
+        "Alterações rotineiras do Controle do Mês, reordenação visual, aparência e segurança ficam fora da linha do tempo de auditoria.",
+        "Suporte a reversão segura de movimentações e transferências pareadas.",
+      ],
+      routes: [
+        {
+          href: "/eventos",
+          label: "Abrir Eventos",
+          summary: "Linha do tempo auditável por pilar",
+        },
+      ],
+    },
+    {
+      id: "appearance-privacy",
+      title: "Aparência e Modo Privacidade",
+      badge: `${themeCount} temas`,
+      description:
+        "Adapte o visual ao seu conforto no celular ou desktop e oculte seus valores reais em ambientes públicos com um toque.",
+      bullets: [
+        `${themeCount} temas salvos localmente no dispositivo: ${themeNames}.`,
+        "Cores semânticas consistentes em gráficos, classes de ativos e barra do navegador PWA.",
+        "Modo Privacidade mascara valores monetários em todas as telas (os exemplos didáticos desta página usam apenas valores fictícios).",
+      ],
+      routes: [
+        {
+          href: "/configuracoes",
+          label: "Ajustar Aparência",
+          summary: "Escolha o tema e ative o Modo Privacidade",
+        },
+      ],
+    },
+    {
+      id: "security-lock",
+      title: "Segurança e Bloqueio do App",
+      badge: "PIN + Biometria",
+      description:
+        "Acesso fechado por conta Google autorizada e camada opcional de bloqueio local com PIN de 6 dígitos e biometria (WebAuthn).",
+      bullets: [
+        "Isolamento estrito por usuário em todas as rotas de página e API.",
+        "Bloqueio fail-closed com janela deslizante de inatividade e proteção progressiva contra tentativas incorretas de PIN.",
+        "Suporte a desbloqueio biométrico (Face ID, Touch ID ou impressão digital) via passkeys/WebAuthn.",
+      ],
+      routes: [
+        {
+          href: "/seguranca",
+          label: "Configurar Segurança",
+          summary: "PIN, tempo de bloqueio e dispositivos biométricos",
+        },
+      ],
+    },
+  ];
+}
+
+export function getDocumentedAboutRoutes(): string[] {
+  const routes = new Set<string>();
+  for (const pillar of ABOUT_PILLARS) {
+    for (const route of pillar.routes) {
+      routes.add(route.href);
+    }
+  }
+  for (const bridge of ABOUT_PILLAR_BRIDGES) {
+    routes.add(bridge.href);
+  }
+  for (const resource of getAboutResourcesCatalog()) {
+    for (const route of resource.routes) {
+      routes.add(route.href);
+    }
+  }
+  return Array.from(routes).sort();
+}
+
+export const ABOUT_INVESTMENT_CLASS_COUNT = INVESTMENT_CLASSES.length;

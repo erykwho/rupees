@@ -43,6 +43,7 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
       "/eventos",
       "/configuracoes",
       "/seguranca",
+      "/sobre",
     ]) {
       await page.goto(route);
       await expect(page).toHaveURL(/\/login$/);

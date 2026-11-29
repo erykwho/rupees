@@ -21,7 +21,7 @@ import {
 } from "./types";
 
 const EPSILON = 1e-8;
-const US_MIN_INVEST_USD = 5;
+export const US_MIN_INVEST_USD = 5;
 
 export function computeDerivedClassTargets(
   goal: GoalInput

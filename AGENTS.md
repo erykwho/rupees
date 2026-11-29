@@ -10,8 +10,9 @@ Mobile-first personal investment tracker (**PWA**) for Brazilian equities & FIIs
 
 ## Living Documentation Rule (Mandatory)
 
-`AGENTS.md` is a **living specification** of Rupees' production invariants and business rules.
+`AGENTS.md` is a **living specification** of Rupees' production invariants and business rules, and `/sobre` (`src/lib/domain/about-content.ts` + `src/components/about-view.tsx`) is its **user-facing living guide** (in `pt-BR`).
 - Whenever a change introduces or modifies a **business rule**, **production invariant**, **Prisma schema model/migration rule**, **`localStorage` key/format**, or **API contract**, the agent MUST update the relevant section of `AGENTS.md` in the **same Pull Request**.
+- Whenever a change adds, removes, or alters a **user-facing feature**, **pillar capability**, **primary navigation route** (`src/lib/navigation.ts`), **allocation/rebalancing/contribution formula**, **widget/theme catalog**, or **cross-cutting capability** (quotes, projections, events, privacy, security), the agent MUST update `/sobre` (`src/lib/domain/about-content.ts` and, if needed, `src/components/about-view.tsx`) in the **same Pull Request**. Keep examples driven by the real domain functions (`computeDerivedClassTargets`, `computePortfolioSummary`, `computeContributionPlan`) and dynamic counts derived from production registries (`THEMES`, `DASHBOARD_WIDGET_METADATA`, `US_MIN_INVEST_USD`) — enforced automatically by `src/lib/domain/about-content.test.ts`.
 - Keep this file concise, declarative, and focused on current truth (not a verbose changelog). If it grows beyond ~250 lines, extract detailed domain specs into `docs/invariants.md` and link them here.
 - Every critical invariant documented here should also be backed by an automated check (Vitest unit/API test, Prisma validation, ESLint, Playwright E2E, or GitHub Actions CI) whenever feasible.
 
@@ -90,6 +91,9 @@ Mobile-first personal investment tracker (**PWA**) for Brazilian equities & FIIs
 9. **Security, App Lock & Privacy Mode (`src/lib/domain/security.ts`, `src/lib/app-lock.ts`, `src/lib/privacy.ts`):**
    - Authentication via Auth.js v5 (`next-auth@beta`, JWT) with Google OAuth 2.0 + `ALLOWED_EMAILS` allowlist.
    - Optional App Lock with 6-digit PIN (salted scrypt hash) and WebAuthn biometrics (`@simplewebauthn/server`), sliding inactivity window, and temporary lockout after consecutive failures.
+10. **About & Living Methodology Guide (`src/lib/domain/about-content.ts`, `src/lib/navigation.ts`, `/sobre`):**
+    - Authenticated page (under the *Sistema* sidebar group and linked from `/configuracoes`) presenting Rupees' three separated pillars, Long-Term fundamentals, worked rebalancing calculations, an interactive illustrative mini-simulator powered by the real `computeDerivedClassTargets` / `computePortfolioSummary` / `computeContributionPlan` engine (never exposing or mutating user data, and unaffected by Privacy Mode), and cross-cutting features.
+    - Drift protection: `src/lib/domain/about-content.test.ts` verifies that every primary route in `src/lib/navigation.ts` (except `/sobre`) is documented, every `INVESTMENT_CLASSES` entry is represented, dynamic counts read directly from `THEMES` / `DASHBOARD_WIDGET_METADATA` / `US_MIN_INVEST_USD`, and all worked examples match the real calculation engine.
 
 ## Stack & Infrastructure
 
@@ -105,9 +109,9 @@ Mobile-first personal investment tracker (**PWA**) for Brazilian equities & FIIs
 - `prisma/schema.prisma` & `prisma/migrations/` — Data models (`User`, `AllocationGoal`, `SectorGoal`, `Asset`, `Transaction`, `QuoteCache`, `HistoricalQuoteCache`, `HistoricalQuoteSync`, `AuditEvent`, `WebAuthnCredential`, `SecurityChallenge`, `SavingsGoal`, `SavingsVehicle`, `SavingsMovement`, `EmergencyReserveConfig`, `MonthlyBudget`, `MonthlyIncome`, `MonthlyExpense`, `MonthlyAllocation`) and versioned SQL migrations.
 - `prisma/import-sheets.ts`, `import-financial-sheet.ts`, `fix-event-dates.ts`, `cleanup-mar2025-reversals.ts` — Idempotent import and data maintenance scripts.
 - `scripts/vercel-db-sync.mjs` — Production-only `prisma migrate deploy` runner (with one-time `P3005` baseline and no `db push` fallback).
-- `src/lib/domain/` — Pure domain engines and Vitest suites (`calculations`, `evolution`, `fixed-income`, `long-term-projection`, `savings`, `monthly-budget`, `reorder`, `dashboard-config`, `financial-sheet-import`, `audit`, `security`, `ticker-validation`, `chart-zoom`, `event-date-sync`, `reversal-cleanup`, `types`).
-- `src/lib/` — Loaders and services (`portfolio-loader`, `evolution-loader`, `fixed-income-loader`, `savings-loader`, `monthly-budget-loader`, `quotes`, `historical-quotes`, `fixed-income-rates`, `server-cache`, `background-work`, `audit-service`, `app-lock`, `app-lock-token`, `webauthn`, `privacy`, `themes`, `pull-to-refresh`, `auth`, `prisma`).
-- `src/app/(dashboard)/` — Authenticated pages + `loading.tsx` skeletons: `/` (Customizable 3-Pillar Overview), `/mes` (Monthly Cash Flow), `/caixinhas` (Savings Buckets), `/carteira` (Portfolio), `/lancamentos` (Transactions), `/aporte` (Contribution Planner), `/objetivos` (Allocation Goals), `/evolucao` (Evolution), `/eventos` (Audit Events), `/configuracoes` (Settings & Overview Customization), `/seguranca` (Security).
+- `src/lib/domain/` — Pure domain engines and Vitest suites (`calculations`, `evolution`, `fixed-income`, `long-term-projection`, `savings`, `monthly-budget`, `reorder`, `dashboard-config`, `about-content`, `financial-sheet-import`, `audit`, `security`, `ticker-validation`, `chart-zoom`, `event-date-sync`, `reversal-cleanup`, `types`).
+- `src/lib/` — Loaders and services (`portfolio-loader`, `evolution-loader`, `fixed-income-loader`, `savings-loader`, `monthly-budget-loader`, `quotes`, `historical-quotes`, `fixed-income-rates`, `server-cache`, `background-work`, `audit-service`, `app-lock`, `app-lock-token`, `webauthn`, `privacy`, `themes`, `navigation`, `pull-to-refresh`, `auth`, `prisma`).
+- `src/app/(dashboard)/` — Authenticated pages + `loading.tsx` skeletons: `/` (Customizable 3-Pillar Overview), `/mes` (Monthly Cash Flow), `/caixinhas` (Savings Buckets), `/carteira` (Portfolio), `/lancamentos` (Transactions), `/aporte` (Contribution Planner), `/objetivos` (Allocation Goals), `/evolucao` (Evolution), `/eventos` (Audit Events), `/configuracoes` (Settings & Overview Customization), `/seguranca` (Security), `/sobre` (About & Living Methodology Guide).
 - `src/app/api/` — Protected REST routes + `/api/health` + security/contract Vitest suites (`routes.test.ts`, `route.test.ts`).
 - `src/app/error.tsx` & `src/app/global-error.tsx` — `pt-BR` Error Boundaries.
 
