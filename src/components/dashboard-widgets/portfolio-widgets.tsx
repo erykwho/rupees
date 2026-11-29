@@ -1,14 +1,16 @@
 "use client";
 
 import { useMemo } from "react";
-import { Compass, PieChart, Shield, Wallet } from "lucide-react";
+import { Calendar, Coins, Compass, PieChart, Shield, Wallet } from "lucide-react";
 import { computeNextRebalanceAssets } from "@/lib/domain/calculations";
 import type {
   AllocationOverviewWidgetOptions,
+  DividendsSummaryWidgetOptions,
   PortfolioSummaryMetricKey,
   PortfolioSummaryWidgetOptions,
   RebalanceNextWidgetOptions,
 } from "@/lib/domain/dashboard-config";
+import type { DividendHomeSummary } from "@/lib/domain/dividends";
 import {
   ASSET_CLASS_LABELS,
   formatPct,
@@ -429,6 +431,164 @@ export function AllocationOverviewWidget({
               </div>
             </div>
           ))}
+        </div>
+      )}
+    </WidgetCard>
+  );
+}
+
+interface DividendsSummaryWidgetProps {
+  summary: DividendHomeSummary;
+  options: DividendsSummaryWidgetOptions;
+  isPrivate: boolean;
+  theme: ThemeId;
+  spanFull?: boolean;
+}
+
+function formatShortDateBR(iso: string): string {
+  const [, m, d] = iso.split("-");
+  if (!m || !d) return iso;
+  return `${d}/${m}`;
+}
+
+export function DividendsSummaryWidget({
+  summary,
+  options,
+  isPrivate,
+  theme,
+  spanFull = false,
+}: DividendsSummaryWidgetProps) {
+  const isNet = options.taxMode === "NET";
+  const estMonthly = isNet
+    ? summary.estimatedMonthlyNetBRL
+    : summary.estimatedMonthlyGrossBRL;
+  const estAnnual = isNet
+    ? summary.estimatedAnnualNetBRL
+    : summary.estimatedAnnualGrossBRL;
+  const dy12m = isNet ? summary.dy12mNetPct : summary.dy12mGrossPct;
+  const yoc12m = isNet ? summary.yoc12mNetPct : summary.yoc12mGrossPct;
+  const lastMonthVal = isNet
+    ? summary.lastClosedMonthNetBRL
+    : summary.lastClosedMonthGrossBRL;
+
+  const hasGoal =
+    options.showGoalProgress &&
+    summary.monthlyGoalBRL !== null &&
+    summary.monthlyGoalBRL > 0;
+  const goalPct = hasGoal
+    ? Math.min(100, (estMonthly / summary.monthlyGoalBRL!) * 100)
+    : 0;
+
+  return (
+    <WidgetCard
+      pillar="LONG_TERM"
+      title="Proventos Estimados"
+      icon={<Coins className="h-4 w-4" />}
+      href="/proventos"
+      linkLabel="Proventos"
+      spanFull={spanFull}
+    >
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+        <div className="min-w-0">
+          <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Média/mês (12M)
+          </p>
+          <p className="mt-0.5 truncate font-mono text-base font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
+            {maskBRL(estMonthly, isPrivate)}
+          </p>
+          <p className="truncate font-mono text-[10px] text-slate-400 tabular-nums dark:text-slate-500">
+            {maskBRL(estAnnual, isPrivate)}/ano
+          </p>
+        </div>
+
+        <div className="min-w-0">
+          <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            DY 12M
+          </p>
+          <p className="mt-0.5 truncate font-mono text-base font-bold text-slate-900 tabular-nums dark:text-slate-100">
+            {formatPct(dy12m, 2)}
+          </p>
+          <p className="truncate font-mono text-[10px] text-slate-400 tabular-nums dark:text-slate-500">
+            Sobre valor RV
+          </p>
+        </div>
+
+        <div className="min-w-0">
+          <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Yield on Cost
+          </p>
+          <p className="mt-0.5 truncate font-mono text-base font-bold text-slate-900 tabular-nums dark:text-slate-100">
+            {formatPct(yoc12m, 2)}
+          </p>
+          <p className="truncate font-mono text-[10px] text-slate-400 tabular-nums dark:text-slate-500">
+            Sobre custo RV
+          </p>
+        </div>
+      </div>
+
+      {hasGoal && (
+        <div className="mt-3 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="truncate text-slate-500 dark:text-slate-400">
+              Meta mensal: {maskBRL(summary.monthlyGoalBRL!, isPrivate)}
+            </span>
+            <span className="shrink-0 font-mono font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
+              {formatPct((estMonthly / summary.monthlyGoalBRL!) * 100, 1)}
+            </span>
+          </div>
+          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+            <div
+              className="h-full rounded-full bg-emerald-500 transition-[width] dark:bg-emerald-400"
+              style={{ width: `${Math.max(2, goalPct)}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {options.showNextPayment && (
+        <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs dark:border-slate-800">
+          {summary.nextPayment ? (
+            <>
+              <span className="flex min-w-0 items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <span className="truncate">
+                  Próx.:{" "}
+                  <strong className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                    {summary.nextPayment.ticker}
+                  </strong>{" "}
+                  <span className="text-slate-400">
+                    ({formatShortDateBR(summary.nextPayment.paymentDate)})
+                  </span>
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-1.5 font-mono font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{
+                    backgroundColor: getAssetClassColor(
+                      summary.nextPayment.assetClass,
+                      theme
+                    ),
+                  }}
+                />
+                {maskBRL(
+                  isNet
+                    ? summary.nextPayment.netBRL
+                    : summary.nextPayment.grossBRL,
+                  isPrivate
+                )}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="truncate text-slate-500 dark:text-slate-400">
+                Último mês ({summary.lastClosedMonthLabel ?? "—"})
+              </span>
+              <span className="shrink-0 font-mono font-semibold text-slate-800 tabular-nums dark:text-slate-200">
+                {maskBRL(lastMonthVal, isPrivate)}
+              </span>
+            </>
+          )}
         </div>
       )}
     </WidgetCard>

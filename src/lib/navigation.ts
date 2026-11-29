@@ -4,6 +4,7 @@ export type NavIconKey =
   | "piggy-bank"
   | "pie-chart"
   | "trending-up"
+  | "coins"
   | "arrow-left-right"
   | "compass"
   | "target"
@@ -76,6 +77,12 @@ export const APP_NAV_GROUPS: AppNavGroup[] = [
         label: "Evolução",
         fullLabel: "Evolução",
         iconKey: "trending-up",
+      },
+      {
+        href: "/proventos",
+        label: "Proventos",
+        fullLabel: "Proventos",
+        iconKey: "coins",
       },
       {
         href: "/lancamentos",

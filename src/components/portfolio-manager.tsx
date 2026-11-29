@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  Coins,
   Loader2,
   Pencil,
   Plus,
@@ -16,6 +17,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import type { AssetDividendMetrics } from "@/lib/domain/dividends";
 import {
   ALL_ASSET_CLASSES,
   ASSET_CLASS_LABELS,
@@ -42,6 +44,7 @@ import { cn } from "@/lib/utils";
 
 interface PortfolioManagerProps {
   initialSummary: PortfolioSummary;
+  dividendMetrics?: Record<string, AssetDividendMetrics>;
 }
 
 interface TickerSearchResult {
@@ -83,7 +86,10 @@ const EMPTY_FORM: AssetFormState = {
   taxExempt: false,
 };
 
-export function PortfolioManager({ initialSummary }: PortfolioManagerProps) {
+export function PortfolioManager({
+  initialSummary,
+  dividendMetrics = {},
+}: PortfolioManagerProps) {
   const router = useRouter();
   const { isPrivate } = usePrivacy();
 
@@ -911,41 +917,86 @@ export function PortfolioManager({ initialSummary }: PortfolioManagerProps) {
                         <tr className="bg-slate-50/90 dark:bg-slate-800/40">
                           <td colSpan={3} className="px-3 py-3">
                             {!isFixedOrReserve && (
-                              <div className="mb-3 grid grid-cols-3 gap-2 font-mono tabular-nums">
-                                <div>
-                                  <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                                    Qtd
-                                  </p>
-                                  <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                                    {maskQty(a.quantity, isPrivate, a.assetClass)}
-                                  </p>
-                                </div>
-                                <div>
-                                  <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                                    Preço Médio
-                                  </p>
-                                  <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                                    {a.quantity > 0
-                                      ? formatCurrency(a.avgPriceNative, a.currency)
-                                      : "—"}
-                                  </p>
-                                </div>
-                                <div>
-                                  <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                                    Cotação
-                                  </p>
-                                  <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                                    {formatCurrency(
-                                      a.currentPriceNative,
-                                      a.currency
-                                    )}
-                                  </p>
-                                  {a.currency === "USD" && (
-                                    <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                                      {formatBRL(a.currentPriceBRL)}
+                              <div className="mb-3 space-y-2.5">
+                                <div className="grid grid-cols-3 gap-2 font-mono tabular-nums">
+                                  <div>
+                                    <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
+                                      Qtd
                                     </p>
-                                  )}
+                                    <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                                      {maskQty(a.quantity, isPrivate, a.assetClass)}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
+                                      Preço Médio
+                                    </p>
+                                    <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                                      {a.quantity > 0
+                                        ? formatCurrency(a.avgPriceNative, a.currency)
+                                        : "—"}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
+                                      Cotação
+                                    </p>
+                                    <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                                      {formatCurrency(
+                                        a.currentPriceNative,
+                                        a.currency
+                                      )}
+                                    </p>
+                                    {a.currency === "USD" && (
+                                      <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                                        {formatBRL(a.currentPriceBRL)}
+                                      </p>
+                                    )}
+                                  </div>
                                 </div>
+
+                                {dividendMetrics[a.id]?.hasData && (
+                                  <div className="grid grid-cols-3 gap-2 border-t border-slate-200/70 pt-2.5 font-mono tabular-nums dark:border-slate-700/60">
+                                    <div>
+                                      <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
+                                        DY 12M (líq.)
+                                      </p>
+                                      <p className="mt-0.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+                                        {formatPct(
+                                          dividendMetrics[a.id].dy12mNetPct,
+                                          2
+                                        )}
+                                      </p>
+                                    </div>
+                                    <div>
+                                      <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
+                                        Yield on Cost
+                                      </p>
+                                      <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                                        {a.quantity > 0
+                                          ? formatPct(
+                                              dividendMetrics[a.id].yoc12mNetPct,
+                                              2
+                                            )
+                                          : "—"}
+                                      </p>
+                                    </div>
+                                    <div>
+                                      <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
+                                        Proventos 12M
+                                      </p>
+                                      <p className="mt-0.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+                                        {a.quantity > 0
+                                          ? maskBRL(
+                                              dividendMetrics[a.id]
+                                                .estimatedAnnualNetBRL,
+                                              isPrivate
+                                            )
+                                          : "—"}
+                                      </p>
+                                    </div>
+                                  </div>
+                                )}
                               </div>
                             )}
 
@@ -956,6 +1007,17 @@ export function PortfolioManager({ initialSummary }: PortfolioManagerProps) {
                                   "border-t border-slate-200/70 pt-2.5 dark:border-slate-700/70"
                               )}
                             >
+                              {!isFixedOrReserve &&
+                                dividendMetrics[a.id]?.hasData && (
+                                  <Link
+                                    href="/proventos"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="mr-auto inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
+                                  >
+                                    <Coins className="h-3.5 w-3.5" />
+                                    Proventos
+                                  </Link>
+                                )}
                               {isFixedOrReserve && (
                                 <button
                                   type="button"
@@ -1079,6 +1141,21 @@ export function PortfolioManager({ initialSummary }: PortfolioManagerProps) {
                         <p className="mt-0.5 max-w-[170px] truncate text-xs text-slate-500 dark:text-slate-400 xl:max-w-[260px]">
                           {a.sector}
                         </p>
+                        {!isFixedOrReserve && dividendMetrics[a.id]?.hasData && (
+                          <p className="mt-0.5 font-mono text-[11px] text-emerald-700/90 tabular-nums dark:text-emerald-400/90">
+                            DY {formatPct(dividendMetrics[a.id].dy12mNetPct, 1)}
+                            {a.quantity > 0 && (
+                              <span className="text-slate-400 dark:text-slate-500">
+                                {" "}
+                                · YoC{" "}
+                                {formatPct(
+                                  dividendMetrics[a.id].yoc12mNetPct,
+                                  1
+                                )}
+                              </span>
+                            )}
+                          </p>
+                        )}
                       </td>
 
                       <td className="whitespace-nowrap px-2 py-3.5 text-right font-mono text-slate-700 tabular-nums dark:text-slate-300 xl:px-3">

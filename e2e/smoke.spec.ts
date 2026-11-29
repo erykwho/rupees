@@ -40,6 +40,7 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
       "/aporte",
       "/objetivos",
       "/evolucao",
+      "/proventos",
       "/eventos",
       "/configuracoes",
       "/seguranca",
@@ -194,10 +195,12 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
       "/api/sector-goals",
       "/api/evolution",
       "/api/fixed-income",
+      "/api/dividends",
       "/api/events",
       "/api/savings",
       "/api/monthly-budget",
       "/api/preferences/dashboard",
+      "/api/preferences/dividend-goal",
       "/api/security/status",
     ]) {
       const res = await request.get(endpoint);
@@ -213,6 +216,14 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
       });
       expect(res.status(), `expected 401 for PUT ${endpoint}`).toBe(401);
     }
+
+    const goalRes = await request.put("/api/preferences/dividend-goal", {
+      data: { dividendMonthlyGoalBRL: 5000 },
+    });
+    expect(
+      goalRes.status(),
+      "expected 401 for PUT /api/preferences/dividend-goal"
+    ).toBe(401);
 
     const planRes = await request.post("/api/contribution-plan", {
       data: { amountBRL: 1000 },

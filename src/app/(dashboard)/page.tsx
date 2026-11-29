@@ -1,4 +1,5 @@
 import { requireUser } from "@/lib/auth";
+import { loadCachedUserDividendsHomeSummary } from "@/lib/dividends-loader";
 import {
   getRequiredPillars,
   normalizeDashboardConfig,
@@ -15,13 +16,21 @@ export default async function DashboardPage() {
   const config = normalizeDashboardConfig(user.dashboardConfigJson);
   const required = getRequiredPillars(config);
 
-  const [portfolioResult, savingsSummary, monthlySummary] = await Promise.all([
-    required.longTerm ? loadCachedUserPortfolio(user.id) : Promise.resolve(null),
-    required.tomorrow ? loadCachedUserSavingsSummary(user.id) : Promise.resolve(null),
-    required.today
-      ? loadCachedUserMonthlyBudgetHomeSummary(user.id)
-      : Promise.resolve(null),
-  ]);
+  const [portfolioResult, savingsSummary, monthlySummary, dividendsSummary] =
+    await Promise.all([
+      required.longTerm
+        ? loadCachedUserPortfolio(user.id)
+        : Promise.resolve(null),
+      required.tomorrow
+        ? loadCachedUserSavingsSummary(user.id)
+        : Promise.resolve(null),
+      required.today
+        ? loadCachedUserMonthlyBudgetHomeSummary(user.id)
+        : Promise.resolve(null),
+      required.dividends
+        ? loadCachedUserDividendsHomeSummary(user.id)
+        : Promise.resolve(null),
+    ]);
 
   return (
     <DashboardView
@@ -29,6 +38,7 @@ export default async function DashboardPage() {
       initialPortfolioSummary={portfolioResult?.summary ?? null}
       savingsSummary={savingsSummary}
       monthlySummary={monthlySummary}
+      dividendsSummary={dividendsSummary}
     />
   );
 }

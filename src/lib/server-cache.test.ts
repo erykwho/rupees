@@ -5,6 +5,7 @@ import {
   invalidateUserMonthlyBudgetCaches,
   invalidateUserSavingsCaches,
   runCachedForUser,
+  userDividendsTag,
   userEvolutionTag,
   userFixedIncomeTag,
   userMonthlyBudgetTag,
@@ -29,6 +30,7 @@ describe("server-cache (multi-tenant tag isolation & test fallback)", () => {
       userPortfolioTag("user-a"),
       userEvolutionTag("user-a"),
       userFixedIncomeTag("user-a"),
+      userDividendsTag("user-a"),
       "savings:user-a",
       "monthly-budget:user-a",
     ]);
