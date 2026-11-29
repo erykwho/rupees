@@ -455,7 +455,7 @@ export function AboutView() {
                   className="rounded-xl border border-slate-100 bg-slate-50/80 p-3.5 dark:border-slate-800 dark:bg-slate-800/40"
                 >
                   <div className="flex items-center gap-2">
-                    <span className="inline-flex h-5 w-6 items-center justify-center rounded-md bg-brand-100 text-[10px] font-bold tabular-nums text-brand-700 dark:bg-brand-950/70 dark:text-brand-300">
+                    <span className="inline-flex h-5 w-6 shrink-0 items-center justify-center rounded-md bg-brand-100 text-[10px] font-bold tabular-nums text-brand-700 dark:bg-brand-950/70 dark:text-brand-300">
                       {item.number}
                     </span>
                     <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
@@ -472,11 +472,11 @@ export function AboutView() {
 
           {/* Step 1: Hierarchy -> Global Target % */}
           <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs sm:p-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex h-6 items-center rounded-full bg-brand-50 px-2.5 text-[10px] font-bold tracking-wider text-brand-700 uppercase dark:bg-brand-950/60 dark:text-brand-300">
+            <div className="flex items-start gap-2 sm:items-center">
+              <span className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full bg-brand-50 px-2.5 text-[10px] font-bold tracking-wider text-brand-700 uppercase dark:bg-brand-950/60 dark:text-brand-300">
                 Passo 1
               </span>
-              <h2 className="text-sm font-bold text-slate-900 sm:text-base dark:text-slate-100">
+              <h2 className="min-w-0 text-sm leading-snug font-bold text-slate-900 sm:text-base dark:text-slate-100">
                 Da hierarquia de metas ao % alvo de cada ativo
               </h2>
             </div>
@@ -664,16 +664,16 @@ export function AboutView() {
 
           {/* Step 2: Worked Rebalancing Walkthrough */}
           <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs sm:p-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex h-6 items-center rounded-full bg-emerald-50 px-2.5 text-[10px] font-bold tracking-wider text-emerald-700 uppercase dark:bg-emerald-950/60 dark:text-emerald-300">
+            <div className="flex flex-wrap items-start justify-between gap-2 sm:items-center">
+              <div className="flex min-w-0 items-start gap-2 sm:items-center">
+                <span className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full bg-emerald-50 px-2.5 text-[10px] font-bold tracking-wider text-emerald-700 uppercase dark:bg-emerald-950/60 dark:text-emerald-300">
                   Passo 2
                 </span>
-                <h2 className="text-sm font-bold text-slate-900 sm:text-base dark:text-slate-100">
+                <h2 className="min-w-0 text-sm leading-snug font-bold text-slate-900 sm:text-base dark:text-slate-100">
                   Como o Plano de Aporte calcula onde comprar
                 </h2>
               </div>
-              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                 Desvio {formatPpNumber(showcase.workedPlan.totalDriftBeforePp)} →{" "}
                 {formatPpNumber(showcase.workedPlan.totalDriftAfterPp)} pp
               </span>
@@ -844,8 +844,8 @@ export function AboutView() {
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex h-6 items-center gap-1 rounded-full bg-brand-50 px-2.5 text-[10px] font-bold tracking-wider text-brand-700 uppercase dark:bg-brand-950/60 dark:text-brand-300">
-                    <Compass className="h-3 w-3" />
+                  <span className="inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-brand-50 px-2.5 text-[10px] font-bold tracking-wider text-brand-700 uppercase dark:bg-brand-950/60 dark:text-brand-300">
+                    <Compass className="h-3 w-3 shrink-0" />
                     Mini-simulador ao vivo
                   </span>
                   <span className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
@@ -1248,7 +1248,7 @@ export function AboutView() {
                         <h2 className="text-sm font-bold text-slate-900 sm:text-base dark:text-slate-100">
                           {resource.title}
                         </h2>
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                           {resource.badge}
                         </span>
                       </div>

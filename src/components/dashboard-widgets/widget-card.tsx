@@ -43,7 +43,7 @@ export function PillarBadge({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wider uppercase",
+        "inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wider uppercase",
         PILLAR_PILL_STYLES[pillar],
         className
       )}
