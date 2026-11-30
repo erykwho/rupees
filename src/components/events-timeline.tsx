@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronDown,
   History,
+  Landmark,
   Layers,
   Loader2,
   PieChart,
@@ -58,6 +59,8 @@ const ENTITY_FILTER_OPTIONS: Array<{
   { value: "TRANSACTION", label: "Lançamentos", pillar: "LONG_TERM" },
   { value: "GOAL", label: "Alocação", pillar: "LONG_TERM" },
   { value: "SECTOR_GOAL", label: "Setores", pillar: "LONG_TERM" },
+  { value: "PENSION_PLAN", label: "Previdência", pillar: "LONG_TERM" },
+  { value: "PENSION_MOVEMENT", label: "Mov. Previdência", pillar: "LONG_TERM" },
   { value: "SAVINGS_GOAL", label: "Caixinhas", pillar: "SAVINGS" },
   { value: "SAVINGS_MOVEMENT", label: "Mov. Caixinhas", pillar: "SAVINGS" },
 ];
@@ -79,6 +82,8 @@ function getEntityIcon(entityType: AuditEntityTypeKey) {
   if (entityType === "SECTOR_GOAL") return Layers;
   if (entityType === "SAVINGS_GOAL") return PiggyBank;
   if (entityType === "SAVINGS_MOVEMENT") return WalletCards;
+  if (entityType === "PENSION_PLAN") return Landmark;
+  if (entityType === "PENSION_MOVEMENT") return WalletCards;
   return Target;
 }
 
@@ -109,6 +114,10 @@ function getEntityIconBoxClass(entityType: AuditEntityTypeKey): string {
       return "bg-teal-50 text-teal-600 dark:bg-teal-950/60 dark:text-teal-400";
     case "SAVINGS_MOVEMENT":
       return "bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400";
+    case "PENSION_PLAN":
+      return "bg-cyan-50 text-cyan-600 dark:bg-cyan-950/60 dark:text-cyan-400";
+    case "PENSION_MOVEMENT":
+      return "bg-cyan-50 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300";
   }
 }
 

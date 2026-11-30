@@ -709,6 +709,51 @@ export function SettingsView({
             </div>
           </div>
         );
+
+      case "pension_summary":
+        return (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs text-slate-700 dark:text-slate-300">
+                Mostrar saldo líquido estimado (após IR)
+              </span>
+              <ToggleSwitch
+                checked={widget.options.showNetValue}
+                label="Mostrar saldo líquido estimado"
+                onChange={(next) =>
+                  updateWidget("pension_summary", (w) =>
+                    w.id === "pension_summary"
+                      ? {
+                          ...w,
+                          options: { ...w.options, showNetValue: next },
+                        }
+                      : w
+                  )
+                }
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs text-slate-700 dark:text-slate-300">
+                Mostrar barra do teto PGBL (12%)
+              </span>
+              <ToggleSwitch
+                checked={widget.options.showPgblProgress}
+                label="Mostrar barra do teto PGBL"
+                onChange={(next) =>
+                  updateWidget("pension_summary", (w) =>
+                    w.id === "pension_summary"
+                      ? {
+                          ...w,
+                          options: { ...w.options, showPgblProgress: next },
+                        }
+                      : w
+                  )
+                }
+              />
+            </div>
+          </div>
+        );
     }
   }
 

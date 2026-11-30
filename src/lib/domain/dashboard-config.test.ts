@@ -38,6 +38,7 @@ describe("dashboard-config domain", () => {
       tomorrow: true,
       longTerm: true,
       dividends: false,
+      pension: false,
     });
   });
 
@@ -97,6 +98,7 @@ describe("dashboard-config domain", () => {
       "monthly_pending",
       "savings_goals",
       "dividends_summary",
+      "pension_summary",
     ]);
 
     expect(normalized.widgets[0]).toEqual({
@@ -153,6 +155,11 @@ describe("dashboard-config domain", () => {
           id: "dividends_summary",
           enabled: true,
           options: { showGoalProgress: "nope", taxMode: "INVALID" },
+        },
+        {
+          id: "pension_summary",
+          enabled: true,
+          options: { showPgblProgress: "bad", showNetValue: false },
         },
       ],
     });
@@ -214,6 +221,18 @@ describe("dashboard-config domain", () => {
         taxMode: "NET",
       },
     });
+
+    const pensionSummary = normalized.widgets.find(
+      (w) => w.id === "pension_summary"
+    );
+    expect(pensionSummary).toEqual({
+      id: "pension_summary",
+      enabled: true,
+      options: {
+        showPgblProgress: true,
+        showNetValue: false,
+      },
+    });
   });
 
   it("computes required pillars exclusively from enabled widgets", () => {
@@ -231,6 +250,7 @@ describe("dashboard-config domain", () => {
       tomorrow: false,
       longTerm: false,
       dividends: false,
+      pension: false,
     });
 
     const onlyTomorrow: DashboardConfig = {
@@ -245,6 +265,7 @@ describe("dashboard-config domain", () => {
       tomorrow: true,
       longTerm: false,
       dividends: false,
+      pension: false,
     });
 
     const onlyDividends: DashboardConfig = {
@@ -259,6 +280,22 @@ describe("dashboard-config domain", () => {
       tomorrow: false,
       longTerm: false,
       dividends: true,
+      pension: false,
+    });
+
+    const onlyPension: DashboardConfig = {
+      ...base,
+      widgets: base.widgets.map((w) => ({
+        ...w,
+        enabled: w.id === "pension_summary",
+      })),
+    };
+    expect(getRequiredPillars(onlyPension)).toEqual({
+      today: false,
+      tomorrow: false,
+      longTerm: false,
+      dividends: false,
+      pension: true,
     });
 
     const allDisabled: DashboardConfig = {
@@ -270,6 +307,7 @@ describe("dashboard-config domain", () => {
       tomorrow: false,
       longTerm: false,
       dividends: false,
+      pension: false,
     });
   });
 

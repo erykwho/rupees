@@ -12,7 +12,8 @@ export type DashboardWidgetId =
   | "portfolio_summary"
   | "rebalance_next"
   | "allocation_overview"
-  | "dividends_summary";
+  | "dividends_summary"
+  | "pension_summary";
 
 export type MonthlySummaryMetricKey =
   | "realAvailableCash"
@@ -74,6 +75,11 @@ export interface DividendsSummaryWidgetOptions {
   taxMode: DividendsWidgetTaxMode;
 }
 
+export interface PensionSummaryWidgetOptions {
+  showPgblProgress: boolean;
+  showNetValue: boolean;
+}
+
 export type DashboardWidgetConfig =
   | {
       id: "monthly_summary";
@@ -114,6 +120,11 @@ export type DashboardWidgetConfig =
       id: "dividends_summary";
       enabled: boolean;
       options: DividendsSummaryWidgetOptions;
+    }
+  | {
+      id: "pension_summary";
+      enabled: boolean;
+      options: PensionSummaryWidgetOptions;
     };
 
 export interface DashboardConfig {
@@ -127,6 +138,7 @@ export interface RequiredDashboardPillars {
   tomorrow: boolean;
   longTerm: boolean;
   dividends: boolean;
+  pension: boolean;
 }
 
 export interface DashboardWidgetMetadata {
@@ -243,6 +255,15 @@ export const DASHBOARD_WIDGET_METADATA: Record<
     href: "/proventos",
     linkLabel: "Proventos",
   },
+  pension_summary: {
+    id: "pension_summary",
+    pillar: "LONG_TERM",
+    title: "Previdência Privada",
+    description:
+      "Saldo bruto/líquido estimado, seu bolso vs. match da empresa e teto PGBL 12%.",
+    href: "/previdencia",
+    linkLabel: "Previdência",
+  },
 };
 
 export const ALL_DASHBOARD_WIDGET_IDS: readonly DashboardWidgetId[] = [
@@ -254,6 +275,7 @@ export const ALL_DASHBOARD_WIDGET_IDS: readonly DashboardWidgetId[] = [
   "savings_goals",
   "allocation_overview",
   "dividends_summary",
+  "pension_summary",
 ];
 
 const MONTHLY_SUMMARY_METRIC_KEYS = new Set<MonthlySummaryMetricKey>(
@@ -339,6 +361,15 @@ export function createDefaultWidgetConfig(
           showGoalProgress: true,
           showNextPayment: true,
           taxMode: "NET",
+        },
+      };
+    case "pension_summary":
+      return {
+        id: "pension_summary",
+        enabled: enabledOverride ?? false,
+        options: {
+          showPgblProgress: true,
+          showNetValue: true,
         },
       };
   }
@@ -473,6 +504,15 @@ const dividendsSummaryWidgetSchema = z.object({
   }),
 });
 
+const pensionSummaryWidgetSchema = z.object({
+  id: z.literal("pension_summary"),
+  enabled: z.boolean(),
+  options: z.object({
+    showPgblProgress: z.boolean(),
+    showNetValue: z.boolean(),
+  }),
+});
+
 export const dashboardWidgetConfigSchema = z.discriminatedUnion("id", [
   monthlySummaryWidgetSchema,
   monthlyPendingWidgetSchema,
@@ -482,6 +522,7 @@ export const dashboardWidgetConfigSchema = z.discriminatedUnion("id", [
   rebalanceNextWidgetSchema,
   allocationOverviewWidgetSchema,
   dividendsSummaryWidgetSchema,
+  pensionSummaryWidgetSchema,
 ]);
 
 /**
@@ -707,6 +748,24 @@ function normalizeSingleWidget(raw: unknown): DashboardWidgetConfig | null {
         },
       };
     }
+    case "pension_summary": {
+      const def = createDefaultWidgetConfig("pension_summary");
+      if (def.id !== "pension_summary") return def;
+      return {
+        id: "pension_summary",
+        enabled,
+        options: {
+          showPgblProgress:
+            typeof rawOptions.showPgblProgress === "boolean"
+              ? rawOptions.showPgblProgress
+              : def.options.showPgblProgress,
+          showNetValue:
+            typeof rawOptions.showNetValue === "boolean"
+              ? rawOptions.showNetValue
+              : def.options.showNetValue,
+        },
+      };
+    }
   }
 }
 
@@ -754,7 +813,7 @@ export function normalizeDashboardConfig(raw: unknown): DashboardConfig {
 
 /**
  * Determines which pillar loaders the overview Server Component needs to invoke.
- * Pillars with zero active widgets (and dividends when disabled) are skipped completely.
+ * Pillars with zero active widgets (and dividends/pension when disabled) are skipped completely.
  */
 export function getRequiredPillars(
   config: DashboardConfig
@@ -763,11 +822,16 @@ export function getRequiredPillars(
   let tomorrow = false;
   let longTerm = false;
   let dividends = false;
+  let pension = false;
 
   for (const widget of config.widgets) {
     if (!widget.enabled) continue;
     if (widget.id === "dividends_summary") {
       dividends = true;
+      continue;
+    }
+    if (widget.id === "pension_summary") {
+      pension = true;
       continue;
     }
     const pillar = DASHBOARD_WIDGET_METADATA[widget.id].pillar;
@@ -776,7 +840,7 @@ export function getRequiredPillars(
     if (pillar === "LONG_TERM") longTerm = true;
   }
 
-  return { today, tomorrow, longTerm, dividends };
+  return { today, tomorrow, longTerm, dividends, pension };
 }
 
 export function moveDashboardWidget(
@@ -848,6 +912,12 @@ export function describeWidgetOptions(widget: DashboardWidgetConfig): string {
       return extras.length > 0
         ? `${modeLabel} · ${extras.join(" + ")}`
         : modeLabel;
+    }
+    case "pension_summary": {
+      const parts: string[] = [];
+      if (widget.options.showNetValue) parts.push("Líquido est.");
+      if (widget.options.showPgblProgress) parts.push("PGBL 12%");
+      return parts.length > 0 ? parts.join(" + ") : "Apenas saldo bruto";
     }
   }
 }

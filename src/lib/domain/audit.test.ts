@@ -481,5 +481,104 @@ describe("evaluateRevertEligibility", () => {
     });
     expect(blockedRestoreMissingParent.canRevert).toBe(false);
   });
+
+  it("computes diffs, summaries, and revert eligibility for PENSION_PLAN and PENSION_MOVEMENT", () => {
+    const planBefore = {
+      id: "pp-1",
+      name: "Icatu PGBL",
+      institution: "Icatu Seguros",
+      planType: "PGBL" as const,
+      taxRegime: "REGRESSIVE" as const,
+      isCorporate: true,
+      employerName: "Empresa X",
+      vestingPct: 50,
+      fundCnpj: "11222333000181",
+      fundSubClassId: "",
+      fundName: "ICATU FI",
+      priceMode: "AUTO_CVM" as const,
+      manualQuotaPrice: null,
+      autoContributionEnabled: true,
+      recurrenceMode: "AUTO_POST" as const,
+      autoContributionDay: 5,
+      autoEmployeeAmountBRL: 1000,
+      autoEmployerAmountBRL: 1000,
+      autoContributionStartDate: "2026-01-01T12:00:00.000Z",
+      isArchived: false,
+      notes: null,
+    };
+    const planAfter = {
+      ...planBefore,
+      vestingPct: 100,
+      autoEmployeeAmountBRL: 1200,
+    };
+
+    const diffs = computeAuditDiffs("PENSION_PLAN", planBefore, planAfter);
+    expect(diffs.map((d) => d.key)).toEqual([
+      "autoEmployeeAmountBRL",
+      "vestingPct",
+    ]);
+
+    const maskedDiffs = computeAuditDiffs(
+      "PENSION_PLAN",
+      planBefore,
+      planAfter,
+      { isPrivate: true }
+    );
+    expect(
+      maskedDiffs.find((d) => d.key === "autoEmployeeAmountBRL")?.after
+    ).toBe("R$ •••••");
+
+    const movSnap = {
+      id: "pm-1",
+      planId: "pp-1",
+      planName: "Icatu PGBL",
+      date: "2026-11-05T12:00:00.000Z",
+      taxDate: "2026-11-05T12:00:00.000Z",
+      type: "EMPLOYER_CONTRIBUTION" as const,
+      amountBRL: 1000,
+      employeeCostBRL: null,
+      employerCostBRL: null,
+      shares: null,
+      quotaPrice: null,
+      sharesSource: "AUTO_CVM" as const,
+      recurringPeriodKey: "2026-11",
+      notes: null,
+    };
+
+    const movSummary = buildEventSummary(
+      "PENSION_MOVEMENT",
+      "CREATE",
+      "Icatu PGBL (Match empresa)",
+      null,
+      movSnap
+    );
+    expect(movSummary).toContain("Match empresa");
+    expect(movSummary).toContain("Icatu PGBL");
+
+    const blockedPlanRevert = evaluateRevertEligibility({
+      entityType: "PENSION_PLAN",
+      action: "CREATE",
+      beforeState: null,
+      afterState: planBefore,
+      isLatestForEntity: true,
+      isReverted: false,
+      currentEntityExists: true,
+      pensionPlanHasMovements: true,
+    });
+    expect(blockedPlanRevert.canRevert).toBe(false);
+
+    const blockedMovRestore = evaluateRevertEligibility({
+      entityType: "PENSION_MOVEMENT",
+      action: "DELETE",
+      beforeState: movSnap,
+      afterState: null,
+      isLatestForEntity: true,
+      isReverted: false,
+      currentEntityExists: false,
+      pensionParentPlanExists: false,
+    });
+    expect(blockedMovRestore.canRevert).toBe(false);
+  });
 });
+
 

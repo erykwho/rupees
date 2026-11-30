@@ -5,6 +5,7 @@ import {
   normalizeDashboardConfig,
 } from "@/lib/domain/dashboard-config";
 import { loadCachedUserMonthlyBudgetHomeSummary } from "@/lib/monthly-budget-loader";
+import { loadCachedUserPensionHomeSummary } from "@/lib/pension-loader";
 import { loadCachedUserPortfolio } from "@/lib/portfolio-loader";
 import { loadCachedUserSavingsSummary } from "@/lib/savings-loader";
 import { DashboardView } from "@/components/dashboard-view";
@@ -16,21 +17,29 @@ export default async function DashboardPage() {
   const config = normalizeDashboardConfig(user.dashboardConfigJson);
   const required = getRequiredPillars(config);
 
-  const [portfolioResult, savingsSummary, monthlySummary, dividendsSummary] =
-    await Promise.all([
-      required.longTerm
-        ? loadCachedUserPortfolio(user.id)
-        : Promise.resolve(null),
-      required.tomorrow
-        ? loadCachedUserSavingsSummary(user.id)
-        : Promise.resolve(null),
-      required.today
-        ? loadCachedUserMonthlyBudgetHomeSummary(user.id)
-        : Promise.resolve(null),
-      required.dividends
-        ? loadCachedUserDividendsHomeSummary(user.id)
-        : Promise.resolve(null),
-    ]);
+  const [
+    portfolioResult,
+    savingsSummary,
+    monthlySummary,
+    dividendsSummary,
+    pensionSummary,
+  ] = await Promise.all([
+    required.longTerm
+      ? loadCachedUserPortfolio(user.id)
+      : Promise.resolve(null),
+    required.tomorrow
+      ? loadCachedUserSavingsSummary(user.id)
+      : Promise.resolve(null),
+    required.today
+      ? loadCachedUserMonthlyBudgetHomeSummary(user.id)
+      : Promise.resolve(null),
+    required.dividends
+      ? loadCachedUserDividendsHomeSummary(user.id)
+      : Promise.resolve(null),
+    required.pension
+      ? loadCachedUserPensionHomeSummary(user.id)
+      : Promise.resolve(null),
+  ]);
 
   return (
     <DashboardView
@@ -39,6 +48,7 @@ export default async function DashboardPage() {
       savingsSummary={savingsSummary}
       monthlySummary={monthlySummary}
       dividendsSummary={dividendsSummary}
+      pensionSummary={pensionSummary}
     />
   );
 }

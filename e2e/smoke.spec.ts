@@ -41,6 +41,7 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
       "/objetivos",
       "/evolucao",
       "/proventos",
+      "/previdencia",
       "/eventos",
       "/configuracoes",
       "/seguranca",
@@ -196,6 +197,9 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
       "/api/evolution",
       "/api/fixed-income",
       "/api/dividends",
+      "/api/pension",
+      "/api/pension/plans",
+      "/api/pension/movements",
       "/api/events",
       "/api/savings",
       "/api/monthly-budget",
@@ -223,6 +227,17 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
     expect(
       goalRes.status(),
       "expected 401 for PUT /api/preferences/dividend-goal"
+    ).toBe(401);
+
+    const pensionIncomeRes = await request.put(
+      "/api/preferences/pension-income",
+      {
+        data: { annualTaxableIncomeBRL: 180000 },
+      }
+    );
+    expect(
+      pensionIncomeRes.status(),
+      "expected 401 for PUT /api/preferences/pension-income"
     ).toBe(401);
 
     const planRes = await request.post("/api/contribution-plan", {

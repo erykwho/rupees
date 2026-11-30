@@ -26,6 +26,10 @@ export function userMonthlyBudgetTag(userId: string): string {
   return `monthly-budget:${userId}`;
 }
 
+export function userPensionTag(userId: string): string {
+  return `pension:${userId}`;
+}
+
 export function getAllUserFinancialTags(userId: string): string[] {
   return [
     userPortfolioTag(userId),
@@ -71,6 +75,14 @@ export function invalidateUserSavingsCaches(userId: string): void {
  */
 export function invalidateUserMonthlyBudgetCaches(userId: string): void {
   expireTags([userMonthlyBudgetTag(userId)]);
+}
+
+/**
+ * Expires per-user Private Pension and Evolution caches (since /evolucao supports
+ * toggling Private Pension into the historical evolution curve).
+ */
+export function invalidateUserPensionCaches(userId: string): void {
+  expireTags([userPensionTag(userId), userEvolutionTag(userId)]);
 }
 
 /**

@@ -37,21 +37,21 @@ import {
 } from "recharts";
 import {
   ALL_ASSET_CLASSES,
-  ASSET_CLASS_LABELS,
-  type AssetClassKey,
   INVESTMENT_CLASSES,
   formatBRL,
   formatPct,
-  getAssetClassColor,
 } from "@/lib/domain/types";
 import {
   type AggregatedContributionPoint,
   type AggregatedEvolutionPoint,
+  EVOLUTION_SERIES_LABELS,
   type EvolutionChartMode,
   type EvolutionData,
   type EvolutionGranularity,
   type EvolutionRange,
+  type EvolutionSeriesKey,
   aggregateEvolutionView,
+  getEvolutionSeriesColor,
 } from "@/lib/domain/evolution";
 import type { FixedIncomeInitialData } from "@/lib/fixed-income-loader";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
@@ -136,7 +136,7 @@ interface EvolutionTooltipProps {
   active?: boolean;
   payload?: Array<{ payload?: AggregatedEvolutionPoint }>;
   splitByClass?: boolean;
-  activeClasses?: AssetClassKey[];
+  activeClasses?: EvolutionSeriesKey[];
   chartMode?: EvolutionChartMode;
   isPrivate?: boolean;
   theme?: ThemeId;
@@ -186,9 +186,9 @@ function EvolutionTooltip({
                   <span className="flex items-center gap-1 text-slate-600 dark:text-slate-400">
                     <span
                       className="h-1.5 w-1.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: getAssetClassColor(cls, theme) }}
+                      style={{ backgroundColor: getEvolutionSeriesColor(cls, theme) }}
                     />
-                    <span className="truncate">{ASSET_CLASS_LABELS[cls]}</span>
+                    <span className="truncate">{EVOLUTION_SERIES_LABELS[cls]}</span>
                   </span>
                   <span
                     className={cn(
@@ -253,7 +253,7 @@ interface EvolutionMobileReadoutProps {
   point: AggregatedEvolutionPoint | null;
   isPointActive: boolean;
   splitByClass: boolean;
-  activeClasses: AssetClassKey[];
+  activeClasses: EvolutionSeriesKey[];
   chartMode: EvolutionChartMode;
   isPrivate: boolean;
   theme: ThemeId;
@@ -300,7 +300,7 @@ function EvolutionMobileReadout({
               >
                 <span
                   className="h-1.5 w-1.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: getAssetClassColor(cls, theme) }}
+                  style={{ backgroundColor: getEvolutionSeriesColor(cls, theme) }}
                 />
                 <span
                   className={cn(
@@ -382,7 +382,7 @@ function EvolutionMobileReadout({
 interface ContributionTooltipProps {
   active?: boolean;
   payload?: Array<{ payload?: AggregatedContributionPoint }>;
-  activeClasses: AssetClassKey[];
+  activeClasses: EvolutionSeriesKey[];
   isPrivate?: boolean;
   theme?: ThemeId;
 }
@@ -433,9 +433,9 @@ function ContributionTooltip({
                 <span className="flex items-center gap-1 text-slate-600 dark:text-slate-400">
                   <span
                     className="h-1.5 w-1.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: getAssetClassColor(cls, theme) }}
+                    style={{ backgroundColor: getEvolutionSeriesColor(cls, theme) }}
                   />
-                  <span className="truncate">{ASSET_CLASS_LABELS[cls]}</span>
+                  <span className="truncate">{EVOLUTION_SERIES_LABELS[cls]}</span>
                 </span>
                 <span
                   className={cn(
@@ -516,24 +516,33 @@ export function EvolutionView({
   const [refreshing, setRefreshing] = useState(false);
 
   // Filters
-  const [selectedClasses, setSelectedClasses] = useState<AssetClassKey[]>([]);
+  const [selectedClasses, setSelectedClasses] = useState<EvolutionSeriesKey[]>(
+    []
+  );
   const [includeReserve, setIncludeReserve] = useState(false);
+  const [includePension, setIncludePension] = useState(false);
   const [range, setRange] = useState<EvolutionRange>("ALL");
   const [granularity, setGranularity] = useState<EvolutionGranularity>("DAILY");
   const [chartMode, setChartMode] = useState<EvolutionChartMode>("PATRIMONIO");
   const [splitByClass, setSplitByClass] = useState(false);
   const [classesSheetOpen, setClassesSheetOpen] = useState(false);
 
-  const eligibleClasses: AssetClassKey[] = includeReserve
-    ? ALL_ASSET_CLASSES
-    : INVESTMENT_CLASSES;
+  const hasPensionData = Boolean(data.hasPensionData);
+  const effectiveIncludePension = includePension && hasPensionData;
+
+  const eligibleClasses: EvolutionSeriesKey[] = useMemo(() => {
+    const base: EvolutionSeriesKey[] = includeReserve
+      ? [...ALL_ASSET_CLASSES]
+      : [...INVESTMENT_CLASSES];
+    return effectiveIncludePension ? [...base, "PENSION"] : base;
+  }, [includeReserve, effectiveIncludePension]);
 
   const isTotalSelected = selectedClasses.length === 0;
 
   const mobileClassesLabel = useMemo(() => {
     if (isTotalSelected) return "Todas as classes";
     if (selectedClasses.length === 1) {
-      return ASSET_CLASS_LABELS[selectedClasses[0]];
+      return EVOLUTION_SERIES_LABELS[selectedClasses[0]];
     }
     return `${selectedClasses.length} classes`;
   }, [isTotalSelected, selectedClasses]);
@@ -557,7 +566,7 @@ export function EvolutionView({
     };
   }, [classesSheetOpen]);
 
-  function toggleClass(cls: AssetClassKey) {
+  function toggleClass(cls: EvolutionSeriesKey) {
     setSelectedClasses((prev) => {
       const exists = prev.includes(cls);
       const next = exists ? prev.filter((c) => c !== cls) : [...prev, cls];
@@ -575,6 +584,16 @@ export function EvolutionView({
         setSelectedClasses((curr) =>
           curr.filter((c) => c !== "EMERGENCY_RESERVE")
         );
+      }
+      return next;
+    });
+  }
+
+  function handleTogglePension() {
+    setIncludePension((prev) => {
+      const next = !prev;
+      if (!next) {
+        setSelectedClasses((curr) => curr.filter((c) => c !== "PENSION"));
       }
       return next;
     });
@@ -601,18 +620,26 @@ export function EvolutionView({
       aggregateEvolutionView(data.points, {
         selectedClasses,
         includeReserve,
+        includePension: effectiveIncludePension,
         range,
         granularity,
         contributionGrouping: "MONTHLY",
       }),
-    [data.points, selectedClasses, includeReserve, range, granularity]
+    [
+      data.points,
+      selectedClasses,
+      includeReserve,
+      effectiveIncludePension,
+      range,
+      granularity,
+    ]
   );
 
   const { kpis, evolutionSeries, contributionSeries, activeClasses } =
     aggregated;
 
-  const evolutionResetKey = `${range}|${granularity}|${includeReserve}|${selectedClasses.join(",")}`;
-  const contributionResetKey = `${range}|MONTHLY|${includeReserve}|${selectedClasses.join(",")}`;
+  const evolutionResetKey = `${range}|${granularity}|${includeReserve}|${effectiveIncludePension}|${selectedClasses.join(",")}`;
+  const contributionResetKey = `${range}|MONTHLY|${includeReserve}|${effectiveIncludePension}|${selectedClasses.join(",")}`;
 
   const evolutionZoom = useChartZoom(evolutionSeries, {
     resetKey: evolutionResetKey,
@@ -632,10 +659,15 @@ export function EvolutionView({
 
   const selectionDescription = useMemo(() => {
     if (isTotalSelected) {
-      return includeReserve ? "Total investido + Reserva" : "Total investido";
+      const extras: string[] = [];
+      if (includeReserve) extras.push("Reserva");
+      if (effectiveIncludePension) extras.push("Previdência");
+      return extras.length > 0
+        ? `Total investido + ${extras.join(" + ")}`
+        : "Total investido";
     }
-    return activeClasses.map((c) => ASSET_CLASS_LABELS[c]).join(" + ");
-  }, [isTotalSelected, includeReserve, activeClasses]);
+    return activeClasses.map((c) => EVOLUTION_SERIES_LABELS[c]).join(" + ");
+  }, [isTotalSelected, includeReserve, effectiveIncludePension, activeClasses]);
 
   const gainValue = kpis.isSubPeriod
     ? kpis.periodGainBRL
@@ -761,7 +793,7 @@ export function EvolutionView({
                 aria-label={`Filtrar classes de ativo: ${selectionDescription}`}
                 className={cn(
                   "flex h-8 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
-                  !isTotalSelected || includeReserve
+                  !isTotalSelected || includeReserve || effectiveIncludePension
                     ? "border-slate-300 bg-slate-100/90 text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200"
                 )}
@@ -773,7 +805,7 @@ export function EvolutionView({
                     <span
                       className="h-2 w-2 shrink-0 rounded-full"
                       style={{
-                        backgroundColor: getAssetClassColor(
+                        backgroundColor: getEvolutionSeriesColor(
                           selectedClasses[0],
                           theme
                         ),
@@ -786,7 +818,10 @@ export function EvolutionView({
                           key={cls}
                           className="h-2 w-2 rounded-full ring-1 ring-white dark:ring-slate-900"
                           style={{
-                            backgroundColor: getAssetClassColor(cls, theme),
+                            backgroundColor: getEvolutionSeriesColor(
+                              cls,
+                              theme
+                            ),
                           }}
                         />
                       ))}
@@ -799,6 +834,12 @@ export function EvolutionView({
                     <Shield
                       className="h-3 w-3 text-brand-600 dark:text-brand-400"
                       aria-label="Reserva incluída"
+                    />
+                  )}
+                  {effectiveIncludePension && (
+                    <Landmark
+                      className="h-3 w-3 text-cyan-600 dark:text-cyan-400"
+                      aria-label="Previdência incluída"
                     />
                   )}
                   <ChevronDown className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
@@ -865,7 +906,7 @@ export function EvolutionView({
 
           {/* Desktop Filter Bar */}
           <div className="hidden space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900 md:block">
-            {/* Row 1: Asset Class Multi-Select Chips + Reserve Toggle */}
+            {/* Row 1: Asset Class Multi-Select Chips + Reserve/Pension Toggles */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
@@ -898,35 +939,62 @@ export function EvolutionView({
                       <span
                         className="h-2 w-2 rounded-full"
                         style={{
-                          backgroundColor: getAssetClassColor(cls, theme),
+                          backgroundColor: getEvolutionSeriesColor(cls, theme),
                         }}
                       />
-                      {ASSET_CLASS_LABELS[cls]}
+                      {EVOLUTION_SERIES_LABELS[cls]}
                     </button>
                   );
                 })}
               </div>
 
-              <button
-                type="button"
-                onClick={handleToggleReserve}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors",
-                  includeReserve
-                    ? "border-slate-700 bg-slate-100 text-slate-900 dark:border-slate-500 dark:bg-slate-800 dark:text-slate-100"
-                    : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              <div className="flex flex-wrap items-center gap-1.5">
+                {hasPensionData && (
+                  <button
+                    type="button"
+                    onClick={handleTogglePension}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors",
+                      effectiveIncludePension
+                        ? "border-cyan-600/60 bg-cyan-50 text-cyan-900 dark:border-cyan-500/60 dark:bg-cyan-950/50 dark:text-cyan-200"
+                        : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                    )}
+                  >
+                    <Landmark
+                      className={cn(
+                        "h-3.5 w-3.5",
+                        effectiveIncludePension
+                          ? "text-cyan-600 dark:text-cyan-400"
+                          : "text-slate-400 dark:text-slate-500"
+                      )}
+                    />
+                    {effectiveIncludePension
+                      ? "Previdência incluída"
+                      : "Incluir Previdência"}
+                  </button>
                 )}
-              >
-                <Shield
+
+                <button
+                  type="button"
+                  onClick={handleToggleReserve}
                   className={cn(
-                    "h-3.5 w-3.5",
+                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors",
                     includeReserve
-                      ? "text-slate-700 dark:text-slate-200"
-                      : "text-slate-400 dark:text-slate-500"
+                      ? "border-slate-700 bg-slate-100 text-slate-900 dark:border-slate-500 dark:bg-slate-800 dark:text-slate-100"
+                      : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                   )}
-                />
-                {includeReserve ? "Reserva incluída" : "Incluir Reserva"}
-              </button>
+                >
+                  <Shield
+                    className={cn(
+                      "h-3.5 w-3.5",
+                      includeReserve
+                        ? "text-slate-700 dark:text-slate-200"
+                        : "text-slate-400 dark:text-slate-500"
+                    )}
+                  />
+                  {includeReserve ? "Reserva incluída" : "Incluir Reserva"}
+                </button>
+              </div>
             </div>
 
             {/* Row 2: Period Range + Daily/Monthly Granularity */}
@@ -1284,7 +1352,10 @@ export function EvolutionView({
                             />
                           )}
                           {activeClasses.map((cls) => {
-                            const classColor = getAssetClassColor(cls, theme);
+                            const classColor = getEvolutionSeriesColor(
+                              cls,
+                              theme
+                            );
                             return (
                               <Area
                                 key={cls}
@@ -1296,7 +1367,7 @@ export function EvolutionView({
                                       ? d.classProfitLoss[cls]
                                       : d.classProfitLossPct[cls]
                                 }
-                                name={ASSET_CLASS_LABELS[cls]}
+                                name={EVOLUTION_SERIES_LABELS[cls]}
                                 stroke={classColor}
                                 strokeWidth={2}
                                 fill="none"
@@ -1440,10 +1511,13 @@ export function EvolutionView({
                         <span
                           className="h-0.5 w-4 rounded-full"
                           style={{
-                            backgroundColor: getAssetClassColor(cls, theme),
+                            backgroundColor: getEvolutionSeriesColor(
+                              cls,
+                              theme
+                            ),
                           }}
                         />
-                        {ASSET_CLASS_LABELS[cls]}
+                        {EVOLUTION_SERIES_LABELS[cls]}
                       </span>
                     ))}
                   </div>
@@ -1542,9 +1616,9 @@ export function EvolutionView({
                         <Bar
                           key={cls}
                           dataKey={cls}
-                          name={ASSET_CLASS_LABELS[cls]}
+                          name={EVOLUTION_SERIES_LABELS[cls]}
                           stackId="aportes"
-                          fill={getAssetClassColor(cls, theme)}
+                          fill={getEvolutionSeriesColor(cls, theme)}
                           maxBarSize={42}
                           isAnimationActive={
                             !contributionZoom.isInteracting &&
@@ -1566,10 +1640,10 @@ export function EvolutionView({
                       <span
                         className="h-2.5 w-2.5 rounded-xs"
                         style={{
-                          backgroundColor: getAssetClassColor(cls, theme),
+                          backgroundColor: getEvolutionSeriesColor(cls, theme),
                         }}
                       />
-                      {ASSET_CLASS_LABELS[cls]}
+                      {EVOLUTION_SERIES_LABELS[cls]}
                     </span>
                   ))}
                 </div>
@@ -1629,9 +1703,13 @@ export function EvolutionView({
                 )}
               >
                 <span>
-                  {includeReserve
-                    ? "Todas as classes (com Reserva)"
-                    : "Todas as classes"}
+                  {includeReserve && effectiveIncludePension
+                    ? "Todas as classes (+ Reserva e Previdência)"
+                    : includeReserve
+                      ? "Todas as classes (+ Reserva)"
+                      : effectiveIncludePension
+                        ? "Todas as classes (+ Previdência)"
+                        : "Todas as classes"}
                 </span>
                 <span
                   className={cn(
@@ -1665,10 +1743,13 @@ export function EvolutionView({
                         <span
                           className="h-2.5 w-2.5 shrink-0 rounded-full"
                           style={{
-                            backgroundColor: getAssetClassColor(cls, theme),
+                            backgroundColor: getEvolutionSeriesColor(
+                              cls,
+                              theme
+                            ),
                           }}
                         />
-                        {ASSET_CLASS_LABELS[cls]}
+                        {EVOLUTION_SERIES_LABELS[cls]}
                       </span>
                       <span
                         className={cn(
@@ -1684,6 +1765,55 @@ export function EvolutionView({
                   );
                 })}
               </div>
+
+              {/* Include Pension Switch */}
+              {hasPensionData && (
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={effectiveIncludePension}
+                    onClick={handleTogglePension}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-3 text-left transition-colors hover:bg-slate-100/80 dark:border-slate-800 dark:bg-slate-800/50 dark:hover:bg-slate-800"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Landmark
+                        className={cn(
+                          "h-4 w-4 shrink-0",
+                          effectiveIncludePension
+                            ? "text-cyan-600 dark:text-cyan-400"
+                            : "text-slate-400 dark:text-slate-500"
+                        )}
+                      />
+                      <span>
+                        <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">
+                          Incluir Previdência
+                        </span>
+                        <span className="block text-xs text-slate-500 dark:text-slate-400">
+                          Soma os fundos de Previdência Privada aos gráficos
+                        </span>
+                      </span>
+                    </span>
+                    <span
+                      className={cn(
+                        "relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors",
+                        effectiveIncludePension
+                          ? "bg-cyan-600"
+                          : "bg-slate-300 dark:bg-slate-600"
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform",
+                          effectiveIncludePension
+                            ? "translate-x-5"
+                            : "translate-x-1"
+                        )}
+                      />
+                    </span>
+                  </button>
+                </div>
+              )}
 
               {/* Include Reserve Switch */}
               <div className="pt-2">

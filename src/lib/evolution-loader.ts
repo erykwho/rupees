@@ -19,7 +19,13 @@ import {
   buildFixedIncomeDataFromInputs,
 } from "@/lib/fixed-income-loader";
 import {
+  type FundSyncTarget,
+  refreshStaleFundQuotas,
+} from "@/lib/cvm-funds-sync";
+import { loadUserPensionEvolutionSeries } from "@/lib/pension-loader";
+import {
   invalidateUserFinancialCaches,
+  invalidateUserPensionCaches,
   runCachedForUser,
   userEvolutionTag,
   userFixedIncomeTag,
@@ -28,6 +34,7 @@ import {
   type EvolutionData,
   addDaysISO,
   computePortfolioEvolution,
+  mergePensionIntoEvolutionData,
   toISODate,
 } from "@/lib/domain/evolution";
 import {
@@ -53,6 +60,8 @@ interface EvolutionSnapshotWithHints extends EvolutionPageData {
     hasStaleQuotes: boolean;
     hasStaleHistory: boolean;
     hasStaleRates: boolean;
+    hasStalePensionQuotas: boolean;
+    pensionTargets: FundSyncTarget[];
     firstTxDate: string | null;
     yesterdayISO: string;
     todayISO: string;
@@ -75,7 +84,7 @@ async function loadEvolutionInternal(
     deferBackgroundRefresh = false,
   } = options;
 
-  const [assetRows, txRows] = await Promise.all([
+  const [assetRows, txRows, pensionFeed] = await Promise.all([
     prisma.asset.findMany({
       where: { userId },
       orderBy: [{ assetClass: "asc" }, { ticker: "asc" }],
@@ -83,6 +92,10 @@ async function loadEvolutionInternal(
     prisma.transaction.findMany({
       where: { userId },
       orderBy: [{ date: "asc" }, { createdAt: "asc" }],
+    }),
+    loadUserPensionEvolutionSeries(userId, {
+      forceRefresh,
+      deferBackgroundRefresh,
     }),
   ]);
 
@@ -160,15 +173,20 @@ async function loadEvolutionInternal(
           },
         };
 
+    const emptyEvolution: EvolutionData = {
+      points: [],
+      firstTransactionDate: null,
+      lastDate: null,
+      usdBrl: currentQuoteResult.usdBrl,
+      usdBrlUpdatedAt: currentQuoteResult.usdBrlUpdatedAt,
+      hasEstimatedFixedIncome: false,
+    };
+
     return {
-      evolution: {
-        points: [],
-        firstTransactionDate: null,
-        lastDate: null,
-        usdBrl: currentQuoteResult.usdBrl,
-        usdBrlUpdatedAt: currentQuoteResult.usdBrlUpdatedAt,
-        hasEstimatedFixedIncome: false,
-      },
+      evolution: mergePensionIntoEvolutionData(
+        emptyEvolution,
+        pensionFeed.dailySeries
+      ),
       fixedIncome,
       refreshedSymbolsCount: currentQuoteResult.refreshedCount,
       ...(deferBackgroundRefresh
@@ -178,6 +196,8 @@ async function loadEvolutionInternal(
               hasStaleQuotes: currentQuoteResult.hasStaleQuotes,
               hasStaleHistory: false,
               hasStaleRates: false,
+              hasStalePensionQuotas: pensionFeed.hasStaleQuotas,
+              pensionTargets: pensionFeed.staleTargets,
               firstTxDate: null,
               yesterdayISO,
               todayISO,
@@ -235,7 +255,7 @@ async function loadEvolutionInternal(
       : Promise.resolve(null),
   ]);
 
-  const evolution = computePortfolioEvolution({
+  const portfolioEvolution = computePortfolioEvolution({
     assets,
     transactions,
     historicalPrices: historicalResult.prices,
@@ -245,6 +265,11 @@ async function loadEvolutionInternal(
     todayISO,
     fixedIncomeRates: fixedIncomeRatesResult?.rates,
   });
+
+  const evolution = mergePensionIntoEvolutionData(
+    portfolioEvolution,
+    pensionFeed.dailySeries
+  );
 
   const benchmarks = fixedIncomeRatesResult?.benchmarks ??
     standaloneBenchmarks ?? {
@@ -273,6 +298,8 @@ async function loadEvolutionInternal(
             hasStaleQuotes: currentQuoteResult.hasStaleQuotes,
             hasStaleHistory: historicalResult.hasStaleHistory,
             hasStaleRates: fixedIncomeRatesResult?.hasStaleRates ?? false,
+            hasStalePensionQuotas: pensionFeed.hasStaleQuotas,
+            pensionTargets: pensionFeed.staleTargets,
             firstTxDate,
             yesterdayISO,
             todayISO,
@@ -297,6 +324,7 @@ export async function loadUserEvolution(
 
   if (options.forceRefresh) {
     invalidateUserFinancialCaches(userId);
+    invalidateUserPensionCaches(userId);
   }
 
   return {
@@ -313,7 +341,7 @@ export async function loadCachedUserEvolutionPageData(
   userId: string
 ): Promise<EvolutionPageData> {
   const snapshot = await runCachedForUser({
-    keyPrefix: "user-evolution-page",
+    keyPrefix: "user-evolution-page-v2",
     userId,
     tags: [userEvolutionTag(userId), userFixedIncomeTag(userId)],
     loader: () =>
@@ -327,13 +355,16 @@ export async function loadCachedUserEvolutionPageData(
   const hints = snapshot._staleHints;
   if (
     hints &&
-    (hints.hasStaleQuotes || hints.hasStaleHistory || hints.hasStaleRates) &&
+    (hints.hasStaleQuotes ||
+      hints.hasStaleHistory ||
+      hints.hasStaleRates ||
+      hints.hasStalePensionQuotas) &&
     !inFlightEvolutionBgRefresh.has(userId)
   ) {
     inFlightEvolutionBgRefresh.add(userId);
     const scheduled = scheduleBackgroundWork(async () => {
       try {
-        const [qCount, histCount, bcbCount] = await Promise.all([
+        const [qCount, histCount, bcbCount, pensionCount] = await Promise.all([
           hints.hasStaleQuotes
             ? refreshStaleQuotesForAssets(hints.quoteAssets)
             : Promise.resolve(0),
@@ -350,9 +381,18 @@ export async function loadCachedUserEvolutionPageData(
                 endDate: hints.todayISO,
               })
             : Promise.resolve(0),
+          hints.hasStalePensionQuotas && hints.pensionTargets.length > 0
+            ? refreshStaleFundQuotas({
+                targets: hints.pensionTargets,
+                todayISO: hints.todayISO,
+              })
+            : Promise.resolve(0),
         ]);
         if (qCount > 0 || histCount > 0 || bcbCount > 0) {
           invalidateUserFinancialCaches(userId);
+        }
+        if (pensionCount > 0) {
+          invalidateUserPensionCaches(userId);
         }
       } finally {
         inFlightEvolutionBgRefresh.delete(userId);

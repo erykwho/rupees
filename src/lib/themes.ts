@@ -36,6 +36,7 @@ export interface ThemeChartPalette {
   secondaryGrad: string;
   nominal: string;
   cost: string;
+  pension: string;
 }
 
 export interface ThemeDefinition {
@@ -88,6 +89,7 @@ export const THEME_DEFINITIONS: Record<ThemeId, ThemeDefinition> = {
       secondaryGrad: "#0284c7",
       nominal: "#6366f1",
       cost: "#64748b",
+      pension: "#0891b2",
     },
   },
   paper: {
@@ -128,6 +130,7 @@ export const THEME_DEFINITIONS: Record<ThemeId, ThemeDefinition> = {
       secondaryGrad: "#245d79",
       nominal: "#7b5ea7",
       cost: "#7c7265",
+      pension: "#1f7a8c",
     },
   },
   dark: {
@@ -168,6 +171,7 @@ export const THEME_DEFINITIONS: Record<ThemeId, ThemeDefinition> = {
       secondaryGrad: "#7da9bf",
       nominal: "#9a99cc",
       cost: "#8c8478",
+      pension: "#6fb3b8",
     },
   },
   dracula: {
@@ -208,6 +212,7 @@ export const THEME_DEFINITIONS: Record<ThemeId, ThemeDefinition> = {
       secondaryGrad: "#8be9fd",
       nominal: "#bd93f9",
       cost: "#9aa4cf",
+      pension: "#f1fa8c",
     },
   },
   nord: {
@@ -248,6 +253,7 @@ export const THEME_DEFINITIONS: Record<ThemeId, ThemeDefinition> = {
       secondaryGrad: "#81a1c1",
       nominal: "#b48ead",
       cost: "#8896ab",
+      pension: "#8fbcbb",
     },
   },
 };

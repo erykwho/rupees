@@ -102,6 +102,29 @@ describe("extractProjectionBaseline", () => {
     expect(withReserve.currentValueBRL).toBe(7750);
     // Jan(1500), Feb(2000), Mar(4000) -> avg = 2500
     expect(withReserve.averageMonthlyContribution[3]).toBe(2500);
+
+    // Pension is OFF by default and included only when includePension is true
+    const pointsWithPension: EvolutionDayPoint[] = points.map((p, idx) => ({
+      ...p,
+      pension: {
+        marketValueBRL: 5000 + idx * 1000,
+        investedCostBRL: 5000 + idx * 1000,
+        netContributionBRL: idx < 3 ? 1000 : 0,
+      },
+    }));
+    const pensionOff = extractProjectionBaseline(pointsWithPension, {
+      includeReserve: false,
+      includePension: false,
+    });
+    expect(pensionOff.currentValueBRL).toBe(6200);
+    expect(pensionOff.pensionValueBRL).toBe(8000);
+
+    const pensionOn = extractProjectionBaseline(pointsWithPension, {
+      includeReserve: false,
+      includePension: true,
+    });
+    expect(pensionOn.currentValueBRL).toBe(14200);
+    expect(pensionOn.averageMonthlyContribution[3]).toBe(3000);
   });
 
   it("computes annualized TWR accurately even with mid-period contributions", () => {

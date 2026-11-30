@@ -3,6 +3,7 @@ import {
   aggregateEvolutionView,
   computeEstimatedFixedIncomeValuesAsOf,
   computePortfolioEvolution,
+  mergePensionIntoEvolutionData,
 } from "./evolution";
 import { computePortfolioSummary } from "./calculations";
 import type { AssetInput, GoalInput, TransactionInput } from "./types";
@@ -756,4 +757,68 @@ describe("computePortfolioEvolution — estimated fixed income (net of IR)", () 
       evo.points[evo.points.length - 1].byClass.EMERGENCY_RESERVE.marketValueBRL
     );
   });
+
+  it("merges pension daily series and keeps it excluded from evolution totals unless includePension is true", () => {
+    const evo = computePortfolioEvolution({
+      assets: baseAssets.slice(0, 1),
+      transactions: [
+        {
+          id: "t-petr",
+          assetId: "a-petr",
+          date: "2026-01-05",
+          type: "BUY",
+          quantity: 100,
+          unitPrice: 30,
+          totalAmount: 3000,
+        },
+      ],
+      historicalPrices: {
+        "PETR4.SA": { "2026-01-05": 30, "2026-01-10": 32 },
+      },
+      currentQuotes: { "PETR4.SA": { price: 32, updatedAt: null } },
+      currentUsdBrl: 5.5,
+      todayISO: "2026-01-10",
+    });
+
+    const merged = mergePensionIntoEvolutionData(evo, [
+      {
+        date: "2026-01-05",
+        grossBalanceBRL: 10000,
+        investedCostBRL: 9000,
+        netContributionBRL: 9000,
+      },
+      {
+        date: "2026-01-10",
+        grossBalanceBRL: 10500,
+        investedCostBRL: 9000,
+        netContributionBRL: 0,
+      },
+    ]);
+
+    expect(merged.hasPensionData).toBe(true);
+
+    const withoutPension = aggregateEvolutionView(merged.points, {
+      selectedClasses: [],
+      includeReserve: false,
+      includePension: false,
+      range: "ALL",
+      granularity: "DAILY",
+      contributionGrouping: "MONTHLY",
+    });
+    expect(withoutPension.kpis.currentMarketValueBRL).toBe(3200);
+    expect(withoutPension.activeClasses).not.toContain("PENSION");
+
+    const withPension = aggregateEvolutionView(merged.points, {
+      selectedClasses: [],
+      includeReserve: false,
+      includePension: true,
+      range: "ALL",
+      granularity: "DAILY",
+      contributionGrouping: "MONTHLY",
+    });
+    expect(withPension.kpis.currentMarketValueBRL).toBe(13700);
+    expect(withPension.activeClasses).toContain("PENSION");
+    expect(withPension.contributionSeries[0].PENSION).toBe(9000);
+  });
 });
+

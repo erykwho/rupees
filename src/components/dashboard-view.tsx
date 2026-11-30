@@ -16,6 +16,7 @@ import type {
   DashboardWidgetConfig,
 } from "@/lib/domain/dashboard-config";
 import type { DividendHomeSummary } from "@/lib/domain/dividends";
+import type { PensionHomeSummary } from "@/lib/domain/pension";
 import type { SavingsSummary } from "@/lib/domain/savings";
 import {
   formatBRL,
@@ -27,6 +28,7 @@ import {
   MonthlyPendingWidget,
   MonthlySummaryWidget,
 } from "@/components/dashboard-widgets/monthly-widgets";
+import { PensionSummaryWidget } from "@/components/dashboard-widgets/pension-widget";
 import {
   AllocationOverviewWidget,
   DividendsSummaryWidget,
@@ -47,6 +49,7 @@ interface DashboardViewProps {
   savingsSummary: SavingsSummary | null;
   monthlySummary: MonthlyBudgetHomeSummary | null;
   dividendsSummary?: DividendHomeSummary | null;
+  pensionSummary?: PensionHomeSummary | null;
 }
 
 export function DashboardView({
@@ -55,6 +58,7 @@ export function DashboardView({
   savingsSummary,
   monthlySummary,
   dividendsSummary = null,
+  pensionSummary = null,
 }: DashboardViewProps) {
   const router = useRouter();
   const { theme } = useTheme();
@@ -204,6 +208,17 @@ export function DashboardView({
             options={widget.options}
             isPrivate={isPrivate}
             theme={theme}
+            spanFull={spanFull}
+          />
+        );
+      case "pension_summary":
+        if (!pensionSummary) return null;
+        return (
+          <PensionSummaryWidget
+            key={widget.id}
+            summary={pensionSummary}
+            options={widget.options}
+            isPrivate={isPrivate}
             spanFull={spanFull}
           />
         );
