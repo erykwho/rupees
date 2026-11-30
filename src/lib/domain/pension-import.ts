@@ -1132,20 +1132,65 @@ export function parseGenericPensionCsv(
       : ",";
 
   const headers = splitCsvLine(headerLine, delimiter).map((h) =>
-    stripAccents(h).toLowerCase().replace(/[^a-z0-9_]+/g, "_")
+    stripAccents(h)
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, "_")
+      .replace(/^_+|_+$/g, "")
   );
 
-  const colIdx = (aliases: string[]): number =>
-    headers.findIndex((h) => aliases.some((a) => h === a || h.includes(a)));
+  // Resolve most-specific columns first, always preferring exact matches over
+  // substring fallbacks and preventing any two fields from claiming the same column.
+  const claimedCols = new Set<number>();
+  const findCol = (exact: string[], partial: string[]): number => {
+    const exactIdx = headers.findIndex(
+      (h, idx) => !claimedCols.has(idx) && exact.includes(h)
+    );
+    if (exactIdx !== -1) {
+      claimedCols.add(exactIdx);
+      return exactIdx;
+    }
+    const partialIdx = headers.findIndex(
+      (h, idx) =>
+        !claimedCols.has(idx) && partial.some((alias) => h.includes(alias))
+    );
+    if (partialIdx !== -1) {
+      claimedCols.add(partialIdx);
+    }
+    return partialIdx;
+  };
 
-  const dateCol = colIdx(["data", "date"]);
-  const taxDateCol = colIdx(["data_fiscal", "tax_date", "data_ir"]);
-  const typeCol = colIdx(["tipo", "type", "movimentacao", "operacao"]);
-  const fundCol = colIdx(["fundo", "plano", "fund", "plan"]);
-  const amountCol = colIdx(["valor", "amount", "valor_brl"]);
-  const sharesCol = colIdx(["cotas", "qtd_cotas", "shares", "quantidade"]);
-  const quotaCol = colIdx(["cota", "valor_cota", "quota", "preco"]);
-  const notesCol = colIdx(["obs", "notas", "notes", "descricao"]);
+  const taxDateCol = findCol(
+    ["data_fiscal", "tax_date", "data_ir"],
+    ["fiscal", "tax_date", "data_ir"]
+  );
+  const dateCol = findCol(
+    ["data", "date", "data_movimentacao"],
+    ["data", "date"]
+  );
+  const quotaCol = findCol(
+    ["valor_cota", "valor_da_cota", "cota", "quota", "preco_cota", "preco"],
+    ["valor_cota", "valor_da_cota", "quota", "preco"]
+  );
+  const sharesCol = findCol(
+    ["qtd_cotas", "qtd_de_cotas", "quantidade_cotas", "cotas", "shares", "quantidade"],
+    ["qtd", "cotas", "shares", "quant"]
+  );
+  const amountCol = findCol(
+    ["valor_brl", "valor_movimentado", "valor", "amount", "total"],
+    ["valor", "amount"]
+  );
+  const typeCol = findCol(
+    ["tipo", "type", "movimentacao", "operacao"],
+    ["tipo", "type", "moviment", "operac"]
+  );
+  const fundCol = findCol(
+    ["fundo", "plano", "fund", "plan"],
+    ["fundo", "plano", "fund", "plan"]
+  );
+  const notesCol = findCol(
+    ["notas", "obs", "observacoes", "notes", "descricao"],
+    ["nota", "obs", "note", "desc"]
+  );
 
   if (dateCol === -1 || amountCol === -1) {
     return {
@@ -1161,7 +1206,7 @@ export function parseGenericPensionCsv(
         parsedInflowsBRL: 0,
         parsedOutflowsBRL: 0,
         warnings: [
-          "Cabeçalho CSV inválido. Inclua ao menos as colunas 'data' e 'valor' (ex.: data;tipo;fundo;valor;cotas;cota;notas).",
+          "Cabeçalho CSV inválido. Inclua ao menos as colunas 'data' e 'valor_brl' (ex.: data;tipo;fundo;valor_brl;qtd_cotas;valor_cota;notas).",
         ],
       },
       rows: [],
@@ -1252,7 +1297,7 @@ export function parseGenericPensionCsv(
 }
 
 export const PENSION_CSV_TEMPLATE = [
-  "data;tipo;fundo;valor;cotas;cota;notas",
+  "data;tipo;fundo;valor_brl;qtd_cotas;valor_cota;notas",
   "12/05/2025;Seu aporte;ICATU SEG FIC CORPORATE RF;2630,77;1673,00005437;1,5724865;Folha maio/2025",
   "12/05/2025;Match empresa;ICATU SEG FIC CORPORATE RF;2630,77;1673,00005437;1,5724865;Match maio/2025",
 ].join("\n");

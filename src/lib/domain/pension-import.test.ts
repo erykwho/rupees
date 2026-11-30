@@ -458,17 +458,47 @@ describe("parseIcatuPdfPages & buildPensionImportPreview (full 29-row Year 1 sta
 });
 
 describe("parseGenericPensionCsv", () => {
-  it("parses the downloadable semicolon CSV template cleanly", () => {
+  it("parses the downloadable semicolon CSV template cleanly without colliding shares and quotaPrice", () => {
     const parsed = parseGenericPensionCsv(PENSION_CSV_TEMPLATE, "modelo.csv");
 
+    expect(PENSION_CSV_TEMPLATE.split("\n")[0]).toBe(
+      "data;tipo;fundo;valor_brl;qtd_cotas;valor_cota;notas"
+    );
     expect(parsed.fileSummary.format).toBe("GENERIC_CSV");
     expect(parsed.fileSummary.warnings).toEqual([]);
     expect(parsed.rows).toHaveLength(2);
     expect(parsed.rows[0].type).toBe("EMPLOYEE_CONTRIBUTION");
     expect(parsed.rows[0].amountBRL).toBe(2630.77);
     expect(parsed.rows[0].shares).toBeCloseTo(1673.00005437, 8);
+    expect(parsed.rows[0].quotaPrice).toBeCloseTo(1.5724865, 7);
     expect(parsed.rows[1].type).toBe("EMPLOYER_CONTRIBUTION");
+    expect(parsed.rows[1].quotaPrice).toBeCloseTo(1.5724865, 7);
     expect(parsed.fileSummary.parsedInflowsBRL).toBe(5261.54);
+  });
+
+  it("disambiguates legacy cotas/cota headers and valor da cota before valor movimentado", () => {
+    const legacyCsv = [
+      "data;tipo;fundo;valor;cotas;cota;notas",
+      "12/05/2025;Seu aporte;ICATU SEG FIC CORPORATE RF;2630,77;1673,00005437;1,5724865;Teste",
+    ].join("\n");
+    const legacy = parseGenericPensionCsv(legacyCsv, "legacy.csv");
+    expect(legacy.rows).toHaveLength(1);
+    expect(legacy.rows[0].amountBRL).toBe(2630.77);
+    expect(legacy.rows[0].shares).toBeCloseTo(1673.00005437, 8);
+    expect(legacy.rows[0].quotaPrice).toBeCloseTo(1.5724865, 7);
+
+    const icatuOrderCsv = [
+      "data;data fiscal;movimentacao;fundo;valor da cota;qtd. de cotas;valor movimentado",
+      "04/02/2025;04/12/2024;Portabilidade entrada;ICATU SEG FIC CORPORATE RF;1,5209818;7310,8304123;11119,64",
+    ].join("\n");
+    const icatuOrder = parseGenericPensionCsv(icatuOrderCsv, "icatu-order.csv");
+    expect(icatuOrder.rows).toHaveLength(1);
+    expect(icatuOrder.rows[0].date).toBe("2025-02-04");
+    expect(icatuOrder.rows[0].taxDate).toBe("2024-12-04");
+    expect(icatuOrder.rows[0].type).toBe("PORTABILITY_IN");
+    expect(icatuOrder.rows[0].quotaPrice).toBeCloseTo(1.5209818, 7);
+    expect(icatuOrder.rows[0].shares).toBeCloseTo(7310.8304123, 7);
+    expect(icatuOrder.rows[0].amountBRL).toBe(11119.64);
   });
 
   it("supports comma-delimited English headers and warns on missing required columns", () => {
@@ -480,6 +510,8 @@ describe("parseGenericPensionCsv", () => {
     expect(parsed.rows).toHaveLength(1);
     expect(parsed.rows[0].type).toBe("PORTABILITY_OUT");
     expect(parsed.rows[0].direction).toBe("OUT");
+    expect(parsed.rows[0].shares).toBeCloseTo(965.90754133, 8);
+    expect(parsed.rows[0].quotaPrice).toBeCloseTo(2.4048137, 7);
     expect(parsed.fileSummary.parsedOutflowsBRL).toBe(2322.83);
 
     const invalid = parseGenericPensionCsv("foo;bar\n1;2", "bad.csv");
