@@ -301,11 +301,15 @@ export function AllocationOverviewWidget({
               const color = getAssetClassColor(cls.assetClass, theme);
               const actualWidth = Math.min(100, Math.max(0, cls.actualPct));
               const targetPos = Math.min(100, Math.max(0, cls.targetPct));
-              const bandLeft = Math.max(0, Math.min(100, cls.lowerBandPct));
-              const bandWidth = Math.max(
-                0,
-                Math.min(100, cls.upperBandPct) - bandLeft
-              );
+              const hasBandRange =
+                Number.isFinite(cls.lowerBandPct) &&
+                Number.isFinite(cls.upperBandPct);
+              const bandLeft = hasBandRange
+                ? Math.max(0, Math.min(100, cls.lowerBandPct))
+                : 0;
+              const bandWidth = hasBandRange
+                ? Math.max(0, Math.min(100, cls.upperBandPct) - bandLeft)
+                : 0;
               const isOverBand = cls.bandStatus === "OVER_BAND";
               const isUnderBand = cls.bandStatus === "UNDER_BAND";
               const isUnder = cls.diffPct < -0.5;

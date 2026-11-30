@@ -1,8 +1,13 @@
 "use client";
 
-import { useEffect } from "react";
+import { startTransition, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { RotateCcw } from "lucide-react";
 import { RupeesLogo } from "@/components/rupees-logo";
+import {
+  claimOneShotDeploySkewReload,
+  isDeploySkewError,
+} from "@/lib/error-recovery";
 
 interface ErrorPageProps {
   error: Error & { digest?: string };
@@ -10,9 +15,27 @@ interface ErrorPageProps {
 }
 
 export default function AppError({ error, reset }: ErrorPageProps) {
+  const router = useRouter();
+
   useEffect(() => {
     console.error("[rupees] Erro não tratado na rota:", error);
+
+    if (
+      isDeploySkewError(error) &&
+      claimOneShotDeploySkewReload({
+        currentPath: `${window.location.pathname}${window.location.search}`,
+      })
+    ) {
+      window.location.reload();
+    }
   }, [error]);
+
+  function handleRetry() {
+    startTransition(() => {
+      router.refresh();
+      reset();
+    });
+  }
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center px-6 text-center">
@@ -29,6 +52,12 @@ export default function AppError({ error, reset }: ErrorPageProps) {
           seguros — tente novamente ou recarregue o aplicativo.
         </p>
 
+        {error?.digest && (
+          <p className="mt-2 font-mono text-[10px] text-slate-400 dark:text-slate-500">
+            Ref: {error.digest}
+          </p>
+        )}
+
         <div className="mt-6 grid grid-cols-2 gap-2.5">
           <button
             type="button"
@@ -39,7 +68,7 @@ export default function AppError({ error, reset }: ErrorPageProps) {
           </button>
           <button
             type="button"
-            onClick={() => reset()}
+            onClick={handleRetry}
             className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-brand-600 text-xs font-semibold text-white transition-colors hover:bg-brand-700"
           >
             <RotateCcw className="h-3.5 w-3.5" />

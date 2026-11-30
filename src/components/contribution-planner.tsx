@@ -26,6 +26,7 @@ import {
   type TaxReasonCode,
   computeContributionPlan,
   computeTaxAwareRebalancePlan,
+  normalizePortfolioTaxContext,
 } from "@/lib/domain/calculations";
 import {
   ASSET_CLASS_LABELS,
@@ -51,7 +52,7 @@ type PlannerMode = "BUY_ONLY" | "TAX_AWARE";
 
 interface ContributionPlannerProps {
   initialSummary: PortfolioSummary;
-  initialTaxContext: PortfolioTaxContext;
+  initialTaxContext?: Partial<PortfolioTaxContext> | null;
   initialAmountBRL?: number;
   initialMode?: PlannerMode;
 }
@@ -138,8 +139,9 @@ export function ContributionPlanner({
   const { theme } = useTheme();
 
   const [summary, setSummary] = useState<PortfolioSummary>(initialSummary);
-  const [taxContext, setTaxContext] =
-    useState<PortfolioTaxContext>(initialTaxContext);
+  const [taxContext, setTaxContext] = useState<PortfolioTaxContext>(() =>
+    normalizePortfolioTaxContext(initialTaxContext)
+  );
   const [mode, setMode] = useState<PlannerMode>(initialMode);
 
   const [amountInput, setAmountInput] = useState(() => {
@@ -375,7 +377,7 @@ export function ContributionPlanner({
       const data = await portRes.json();
       setSummary(data.summary);
       if (data.taxContext) {
-        setTaxContext(data.taxContext);
+        setTaxContext(normalizePortfolioTaxContext(data.taxContext));
       }
     }
     router.refresh();

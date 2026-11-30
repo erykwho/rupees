@@ -86,6 +86,72 @@ export interface PortfolioTaxContext {
   fixedIncomeFirstBuyDateByAssetId: Record<string, string | null>;
 }
 
+export function createDefaultPortfolioTaxContext(
+  asOfDate?: Date | string
+): PortfolioTaxContext {
+  const referenceDateISO = formatSaoPauloISODate(asOfDate ?? new Date());
+  return {
+    referenceDateISO,
+    referenceMonthISO: referenceDateISO.slice(0, 7),
+    brStockMonthlySoldBRL: 0,
+    brStockExemptionLimitBRL: BR_STOCK_MONTHLY_EXEMPTION_BRL,
+    brStockExemptionRemainingBRL: BR_STOCK_MONTHLY_EXEMPTION_BRL,
+    fixedIncomeFirstBuyDateByAssetId: {},
+  };
+}
+
+export function normalizePortfolioTaxContext(
+  input?: Partial<PortfolioTaxContext> | null,
+  asOfDate?: Date | string
+): PortfolioTaxContext {
+  const fallback = createDefaultPortfolioTaxContext(asOfDate);
+  if (!input || typeof input !== "object") {
+    return fallback;
+  }
+
+  const referenceDateISO =
+    typeof input.referenceDateISO === "string" &&
+    /^\d{4}-\d{2}-\d{2}/.test(input.referenceDateISO)
+      ? input.referenceDateISO.slice(0, 10)
+      : fallback.referenceDateISO;
+  const referenceMonthISO =
+    typeof input.referenceMonthISO === "string" &&
+    /^\d{4}-\d{2}/.test(input.referenceMonthISO)
+      ? input.referenceMonthISO.slice(0, 7)
+      : referenceDateISO.slice(0, 7);
+  const brStockExemptionLimitBRL =
+    typeof input.brStockExemptionLimitBRL === "number" &&
+    Number.isFinite(input.brStockExemptionLimitBRL) &&
+    input.brStockExemptionLimitBRL >= 0
+      ? round2(input.brStockExemptionLimitBRL)
+      : BR_STOCK_MONTHLY_EXEMPTION_BRL;
+  const brStockMonthlySoldBRL =
+    typeof input.brStockMonthlySoldBRL === "number" &&
+    Number.isFinite(input.brStockMonthlySoldBRL) &&
+    input.brStockMonthlySoldBRL >= 0
+      ? round2(input.brStockMonthlySoldBRL)
+      : 0;
+  const brStockExemptionRemainingBRL =
+    typeof input.brStockExemptionRemainingBRL === "number" &&
+    Number.isFinite(input.brStockExemptionRemainingBRL) &&
+    input.brStockExemptionRemainingBRL >= 0
+      ? round2(input.brStockExemptionRemainingBRL)
+      : round2(Math.max(0, brStockExemptionLimitBRL - brStockMonthlySoldBRL));
+
+  return {
+    referenceDateISO,
+    referenceMonthISO,
+    brStockMonthlySoldBRL,
+    brStockExemptionLimitBRL,
+    brStockExemptionRemainingBRL,
+    fixedIncomeFirstBuyDateByAssetId:
+      input.fixedIncomeFirstBuyDateByAssetId &&
+      typeof input.fixedIncomeFirstBuyDateByAssetId === "object"
+        ? input.fixedIncomeFirstBuyDateByAssetId
+        : {},
+  };
+}
+
 /**
  * Computes per-user tax context from already-loaded assets and transactions
  * (zero additional database queries required).
@@ -213,7 +279,7 @@ export interface TaxAwareClassImpact {
 
 export interface TaxAwareRebalanceParams {
   summary: PortfolioSummary;
-  taxContext: PortfolioTaxContext;
+  taxContext?: Partial<PortfolioTaxContext> | null;
   bandConfig?: Partial<ToleranceBandConfig>;
   newCashBRL: number;
   targetMode?: TaxAwareTargetMode;
@@ -467,7 +533,7 @@ export function computeTaxAwareRebalancePlan(
 ): TaxAwareRebalanceResult {
   const {
     summary,
-    taxContext,
+    taxContext: rawTaxContext,
     newCashBRL,
     targetMode = "BAND_EDGE",
     zeroTaxOnly = false,
@@ -485,6 +551,7 @@ export function computeTaxAwareRebalancePlan(
     ignoredBuyTickers = [],
   } = params;
 
+  const taxContext = normalizePortfolioTaxContext(rawTaxContext);
   const bandConfig = normalizeToleranceBandConfig(
     params.bandConfig ?? summary.bandConfig
   );

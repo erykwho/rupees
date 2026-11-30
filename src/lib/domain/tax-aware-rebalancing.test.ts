@@ -376,4 +376,76 @@ describe("tax-aware-rebalancing", () => {
     });
     expect(cdbSell?.estimatedTaxBRL).toBeCloseTo(187.5, 2);
   });
+
+  it("handles missing or partial taxContext defensively without throwing", () => {
+    const assets: AssetInput[] = [
+      {
+        id: "st1",
+        ticker: "WEGE3",
+        assetClass: "BR_STOCK",
+        sector: "Industria",
+        currency: "BRL",
+        targetPctInClass: 100,
+        priceMode: "AUTO_YAHOO",
+        manualPrice: null,
+        isActive: true,
+      },
+      {
+        id: "fi1",
+        ticker: "TESOURO",
+        assetClass: "FIXED_INCOME",
+        sector: "RF",
+        currency: "BRL",
+        targetPctInClass: 100,
+        priceMode: "MANUAL",
+        manualPrice: 1,
+        isActive: true,
+      },
+    ];
+    const txs: TransactionInput[] = [
+      {
+        id: "t1",
+        assetId: "st1",
+        date: "2025-01-10",
+        type: "BUY",
+        quantity: 2000,
+        unitPrice: 30,
+        totalAmount: 60_000,
+      },
+      {
+        id: "t2",
+        assetId: "fi1",
+        date: "2025-01-10",
+        type: "BUY",
+        quantity: 20_000,
+        unitPrice: 1,
+        totalAmount: 20_000,
+      },
+    ];
+    const summary = computePortfolioSummary({
+      assets,
+      transactions: txs,
+      goal: {
+        ...STANDARD_GOAL,
+        fixedIncomePct: 50,
+        variableIncomePct: 50,
+        brazilPct: 100,
+        usaPct: 0,
+        brStocksPct: 100,
+        brFiisPct: 0,
+      },
+      quotes: { "WEGE3.SA": { price: 40, updatedAt: null } },
+      usdBrl: 5,
+    });
+
+    const planWithMissingCtx = computeTaxAwareRebalancePlan({
+      summary,
+      taxContext: undefined,
+      newCashBRL: 0,
+    });
+
+    expect(planWithMissingCtx.brStockMonthlySoldBeforeBRL).toBe(0);
+    expect(planWithMissingCtx.sellSuggestions.length).toBeGreaterThan(0);
+    expect(planWithMissingCtx.totalEstimatedTaxBRL).toBe(0);
+  });
 });
