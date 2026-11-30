@@ -212,6 +212,8 @@ interface IcatuColumnLayout {
   valorX: number;
 }
 
+const PURE_NUMERIC_COL_TOKEN_RE = /^(?:R\$\s*[\d.,]*|\d[\d.]*,\d{3,})$/i;
+
 function detectIcatuColumnLayout(lines: readonly VisualLine[]): IcatuColumnLayout | null {
   for (const line of lines) {
     const norm = stripAccents(line.text).toUpperCase();
@@ -220,49 +222,79 @@ function detectIcatuColumnLayout(lines: readonly VisualLine[]): IcatuColumnLayou
       norm.includes("FUNDO") &&
       norm.includes("COTA")
     ) {
-      // Merge adjacent words within the same column header (e.g., "Valor" + "da" + "cota")
-      const headerCells: Array<{ text: string; x: number; endX: number }> = [];
-      for (const tok of line.tokens) {
-        const piece = tok.str.trim();
-        if (!piece) continue;
-        const prev = headerCells[headerCells.length - 1];
-        if (prev && tok.x - prev.endX <= 12) {
-          prev.text = `${prev.text} ${piece}`;
-          prev.endX = Math.max(prev.endX, tok.x + tok.width);
-        } else {
-          headerCells.push({
-            text: piece,
-            x: tok.x,
-            endX: tok.x + tok.width,
-          });
-        }
-      }
+      // Inspect individual tokens sorted by X — NEVER rely on tok.width (which can be
+      // inflated by headless-browser PDF generators and collapse distinct columns).
+      const tokens = line.tokens
+        .filter((tok) => tok.str.trim().length > 0)
+        .slice()
+        .sort((a, b) => a.x - b.x);
 
       let fundoX: number | null = null;
       let cotaX: number | null = null;
       let qtdX: number | null = null;
       let valorX: number | null = null;
 
-      for (const cell of headerCells) {
-        const t = stripAccents(cell.text).toUpperCase().trim();
-        if (t === "FUNDO" || t.startsWith("FUNDO")) {
-          if (fundoX === null) fundoX = cell.x;
-        } else if (
+      for (let i = 0; i < tokens.length; i++) {
+        const tok = tokens[i];
+        const t = stripAccents(tok.str).toUpperCase().trim();
+
+        if ((t === "FUNDO" || t.startsWith("FUNDO")) && !t.includes("COTA")) {
+          if (fundoX === null) fundoX = tok.x;
+          continue;
+        }
+
+        if (
           t.includes("VALOR DA COTA") ||
           t === "VALOR DA" ||
           (t.includes("COTA") && !t.includes("QTD") && !t.includes("COTAS"))
         ) {
-          if (cotaX === null) cotaX = cell.x;
-        } else if (t.includes("QTD") || t.includes("COTAS")) {
-          if (qtdX === null && (cotaX === null || cell.x > cotaX + 20)) {
-            qtdX = cell.x;
+          if (cotaX === null) {
+            // If "Valor" + "da" + "cota" were split into separate tokens, anchor at "Valor"
+            let anchorX = tok.x;
+            for (let j = i - 1; j >= Math.max(0, i - 2); j--) {
+              const prevNorm = stripAccents(tokens[j].str).toUpperCase().trim();
+              if (
+                (prevNorm === "VALOR" || prevNorm === "DA" || prevNorm === "VALOR DA") &&
+                tok.x - tokens[j].x <= 75
+              ) {
+                anchorX = tokens[j].x;
+              }
+            }
+            cotaX = anchorX;
           }
-        } else if (t.includes("MOVIMENTADO")) {
-          valorX = cell.x;
+          continue;
+        }
+
+        if (t.includes("QTD") || t.includes("COTAS")) {
+          if (qtdX === null && (cotaX === null || tok.x > cotaX + 15)) {
+            let anchorX = tok.x;
+            for (let j = i - 1; j >= Math.max(0, i - 2); j--) {
+              const prevNorm = stripAccents(tokens[j].str).toUpperCase().trim();
+              if (
+                (prevNorm.startsWith("QTD") || prevNorm === "DE") &&
+                tok.x - tokens[j].x <= 65
+              ) {
+                anchorX = tokens[j].x;
+              }
+            }
+            qtdX = anchorX;
+          }
+          continue;
+        }
+
+        if (t.includes("MOVIMENTADO")) {
+          let anchorX = tok.x;
+          if (i > 0) {
+            const prevNorm = stripAccents(tokens[i - 1].str).toUpperCase().trim();
+            if (prevNorm === "VALOR" && tok.x - tokens[i - 1].x <= 55) {
+              anchorX = tokens[i - 1].x;
+            }
+          }
+          valorX = anchorX;
         }
       }
 
-      if (fundoX !== null && cotaX !== null) {
+      if (fundoX !== null && cotaX !== null && cotaX > fundoX + 30) {
         return {
           fundoX: fundoX - 6,
           // Keep cotaX cleanly left of right-aligned quota decimals while staying right of fund names
@@ -274,6 +306,46 @@ function detectIcatuColumnLayout(lines: readonly VisualLine[]): IcatuColumnLayou
     }
   }
   return null;
+}
+
+/**
+ * Self-calibrates column X boundaries directly from the actual movement rows
+ * on the current page (using only token X start positions — zero reliance on
+ * token widths or out-of-table disclaimer lines).
+ */
+function inferLayoutFromTableTokens(
+  tableTokens: readonly PdfTextToken[],
+  minDateX: number
+): Partial<IcatuColumnLayout> {
+  const middleAnchorXs: number[] = [];
+  for (const t of tableTokens) {
+    if (t.x <= minDateX + 18) continue;
+    const s = t.str.trim();
+    if (/^Cert\.?(?:\s*\d{5,})?$/i.test(s) || /^(?:PGBL|VGBL)\b/i.test(s)) {
+      middleAnchorXs.push(t.x);
+    }
+  }
+
+  const inferredFundoX =
+    middleAnchorXs.length > 0 ? Math.min(...middleAnchorXs) - 6 : undefined;
+
+  const minNumXThreshold = (inferredFundoX ?? minDateX + 55) + 40;
+  const numericXs: number[] = [];
+  for (const t of tableTokens) {
+    if (t.x <= minNumXThreshold) continue;
+    const s = t.str.trim();
+    if (PURE_NUMERIC_COL_TOKEN_RE.test(s)) {
+      numericXs.push(t.x);
+    }
+  }
+
+  const inferredCotaX =
+    numericXs.length > 0 ? Math.min(...numericXs) - 10 : undefined;
+
+  return {
+    fundoX: inferredFundoX,
+    cotaX: inferredCotaX,
+  };
 }
 
 function extractIcatuSummaryMetadata(lines: readonly VisualLine[]): {
@@ -515,21 +587,29 @@ function parseNumericColumns(
     return { quotaPrice: null, shares: null, amountBRL: null };
   }
 
-  // Group horizontally adjacent tokens (gap <= 6pt) so split digits or "R$"+"2.630,77" stay together
+  // Merge only split fragments of a single value ("R$" + "2.630,77", or "1673," + "00005437")
+  // without relying on tok.width (which can be inflated and merge distinct columns).
   const chunks: string[] = [];
   let current = sorted[0].str.trim();
-  let prevEndX = sorted[0].x + sorted[0].width;
 
   for (let i = 1; i < sorted.length; i++) {
-    const tok = sorted[i];
-    const gap = tok.x - prevEndX;
-    if (gap <= 6 || current === "R$") {
-      current = current === "R$" ? `${current} ${tok.str.trim()}` : `${current}${tok.str.trim()}`;
+    const nextStr = sorted[i].str.trim();
+    const isSplitDecimalFragment =
+      !nextStr.toUpperCase().startsWith("R$") &&
+      !current.toUpperCase().startsWith("R$") &&
+      (current.endsWith(",") ||
+        current.endsWith(".") ||
+        nextStr.startsWith(",") ||
+        nextStr.startsWith("."));
+
+    if (current.toUpperCase() === "R$") {
+      current = `${current} ${nextStr}`;
+    } else if (isSplitDecimalFragment) {
+      current = `${current}${nextStr}`;
     } else {
       chunks.push(current);
-      current = tok.str.trim();
+      current = nextStr;
     }
-    prevEndX = Math.max(prevEndX, tok.x + tok.width);
   }
   chunks.push(current);
 
@@ -669,16 +749,7 @@ export function parseIcatuPdfPages(
 
     if (!inHistoryTable) continue;
 
-    // Estimate page width / default column layout if header wasn't captured
-    const maxX = rawTokens.reduce((acc, t) => Math.max(acc, t.x + t.width), 560);
-    const effectiveLayout: IcatuColumnLayout = columnLayout ?? {
-      fundoX: maxX * 0.16,
-      cotaX: maxX * 0.52,
-      qtdX: maxX * 0.67,
-      valorX: maxX * 0.82,
-    };
-
-    // Filter tokens strictly inside the table vertical zone
+    // Filter tokens strictly inside the table vertical zone BEFORE calibrating columns
     const tableTokens = rawTokens.filter((t) => {
       const s = t.str.trim();
       if (!s) return false;
@@ -689,11 +760,46 @@ export function parseIcatuPdfPages(
     });
 
     // Find leftmost-column date anchors (each defines the start of one movement row)
-    const dateAnchors = tableTokens
-      .filter(
-        (t) => DATE_TOKEN_RE.test(t.str.trim()) && t.x < effectiveLayout.fundoX
-      )
+    const allDateTokens = tableTokens.filter((t) =>
+      DATE_TOKEN_RE.test(t.str.trim())
+    );
+    if (allDateTokens.length === 0) continue;
+
+    const minDateX = allDateTokens.reduce(
+      (min, t) => Math.min(min, t.x),
+      Infinity
+    );
+    const dateAnchors = allDateTokens
+      .filter((t) => t.x <= minDateX + 30)
       .sort((a, b) => b.y - a.y);
+
+    // Self-calibrate column X coordinates from the actual movement rows on this page
+    const inferred = inferLayoutFromTableTokens(tableTokens, minDateX);
+    const maxTableX = tableTokens.reduce((acc, t) => Math.max(acc, t.x), 480);
+    const resolvedFundoX =
+      inferred.fundoX ?? columnLayout?.fundoX ?? minDateX + 55;
+    const validHeaderCotaX =
+      columnLayout &&
+      columnLayout.cotaX > resolvedFundoX + 40 &&
+      columnLayout.cotaX < maxTableX
+        ? columnLayout.cotaX
+        : undefined;
+    const resolvedCotaX =
+      validHeaderCotaX !== undefined && inferred.cotaX !== undefined
+        ? Math.min(validHeaderCotaX, inferred.cotaX)
+        : (inferred.cotaX ??
+          validHeaderCotaX ??
+          Math.max(resolvedFundoX + 100, maxTableX * 0.56));
+
+    const effectiveLayout: IcatuColumnLayout = {
+      fundoX: resolvedFundoX,
+      cotaX: resolvedCotaX,
+      qtdX: columnLayout?.qtdX ?? resolvedCotaX + 60,
+      valorX: columnLayout?.valorX ?? resolvedCotaX + 135,
+    };
+    if (!columnLayout && inferred.fundoX !== undefined && inferred.cotaX !== undefined) {
+      columnLayout = effectiveLayout;
+    }
 
     for (let i = 0; i < dateAnchors.length; i++) {
       const anchor = dateAnchors[i];
@@ -720,10 +826,29 @@ export function parseIcatuPdfPages(
       );
 
       const leftTokens = rowTokens.filter((t) => t.x < effectiveLayout.fundoX);
-      const middleTokens = rowTokens.filter(
+      const rawMiddleTokens = rowTokens.filter(
         (t) => t.x >= effectiveLayout.fundoX && t.x < effectiveLayout.cotaX
       );
       const rightTokens = rowTokens.filter((t) => t.x >= effectiveLayout.cotaX);
+
+      // Belt-and-suspenders: never allow pure numeric column tokens (quota/shares/R$)
+      // to stay in middleTokens if a row shifts slightly left of cotaX.
+      const middleTokens: PdfTextToken[] = [];
+      const sortedRawMiddle = rawMiddleTokens.slice().sort((a, b) => a.x - b.x);
+      let sawCurrencyPrefix = false;
+      for (const tok of sortedRawMiddle) {
+        const s = tok.str.trim();
+        if (PURE_NUMERIC_COL_TOKEN_RE.test(s)) {
+          rightTokens.push(tok);
+          sawCurrencyPrefix = s.toUpperCase() === "R$";
+        } else if (sawCurrencyPrefix && /^\d[\d.,]*$/.test(s)) {
+          rightTokens.push(tok);
+          sawCurrencyPrefix = false;
+        } else {
+          middleTokens.push(tok);
+          sawCurrencyPrefix = false;
+        }
+      }
 
       // Parse left column: Date, Direction (ENTRADA/SAÍDA), Operation label
       const leftLines = groupTokensIntoLines(leftTokens, 3.5);
