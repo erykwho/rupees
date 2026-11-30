@@ -19,6 +19,7 @@ import {
   Trash2,
   TrendingDown,
   TrendingUp,
+  Upload,
   Wallet,
   X,
 } from "lucide-react";
@@ -43,6 +44,7 @@ import {
 } from "@/lib/domain/pension";
 import { formatPct } from "@/lib/domain/types";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
+import { PensionImportModal } from "@/components/pension-import-modal";
 import { PensionMovementsTab } from "@/components/pension-movements-tab";
 import { PensionPlanModal } from "@/components/pension-plan-modal";
 import { usePrivacy } from "@/components/privacy-provider";
@@ -233,6 +235,7 @@ export function PensionView({
   const [planModal, setPlanModal] = useState<
     { mode: "create" } | { mode: "edit"; plan: PensionPlanSummary } | null
   >(null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
 
   const [externalMovementRequest, setExternalMovementRequest] = useState<{
     kind: "new" | "reconcile";
@@ -447,6 +450,17 @@ export function PensionView({
             />
           </button>
 
+          <button
+            type="button"
+            onClick={() => setImportModalOpen(true)}
+            title="Importar extrato (PDF / CSV)"
+            aria-label="Importar extrato (PDF / CSV)"
+            className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 sm:px-2.5 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Importar</span>
+          </button>
+
           {data.plans.length > 0 && (
             <button
               type="button"
@@ -480,18 +494,28 @@ export function PensionView({
           </h2>
           <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">
             Cadastre seus fundos PGBL ou VGBL pelo CNPJ para atualizar cotas
-            automaticamente via Dados Abertos da CVM, lançar aportes mensais em
-            folha com match da empresa e acompanhar a dedução fiscal de 12% e a
+            automaticamente via Dados Abertos da CVM, importe o histórico direto
+            do extrato em PDF ou CSV e acompanhe a dedução fiscal de 12% e a
             tabela regressiva.
           </p>
-          <button
-            type="button"
-            onClick={() => setPlanModal({ mode: "create" })}
-            className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700"
-          >
-            <Plus className="h-4 w-4" />
-            Cadastrar primeiro fundo
-          </button>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setPlanModal({ mode: "create" })}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700"
+            >
+              <Plus className="h-4 w-4" />
+              Cadastrar primeiro fundo
+            </button>
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Upload className="h-4 w-4" />
+              Importar extrato (PDF / CSV)
+            </button>
+          </div>
         </section>
       ) : (
         <>
@@ -976,6 +1000,7 @@ export function PensionView({
               todayISO={data.todayISO}
               isPrivate={isPrivate}
               onMutated={() => reloadData(false)}
+              onOpenImport={() => setImportModalOpen(true)}
               externalModalRequest={externalMovementRequest}
             />
           )}
@@ -1004,6 +1029,16 @@ export function PensionView({
           todayISO={data.todayISO}
           onClose={() => setPlanModal(null)}
           onSaved={() => reloadData(true)}
+        />
+      )}
+
+      {/* Statement Importer Modal */}
+      {importModalOpen && (
+        <PensionImportModal
+          existingPlans={data.plans}
+          isPrivate={isPrivate}
+          onClose={() => setImportModalOpen(false)}
+          onImported={() => reloadData(true)}
         />
       )}
 

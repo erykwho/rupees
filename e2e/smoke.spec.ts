@@ -240,6 +240,25 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
       "expected 401 for PUT /api/preferences/pension-income"
     ).toBe(401);
 
+    const pensionImportPreviewRes = await request.post(
+      "/api/pension/import/preview"
+    );
+    expect(
+      pensionImportPreviewRes.status(),
+      "expected 401 for POST /api/pension/import/preview"
+    ).toBe(401);
+
+    const pensionImportCommitRes = await request.post(
+      "/api/pension/import/commit",
+      {
+        data: { fundMappings: {}, movements: [] },
+      }
+    );
+    expect(
+      pensionImportCommitRes.status(),
+      "expected 401 for POST /api/pension/import/commit"
+    ).toBe(401);
+
     const planRes = await request.post("/api/contribution-plan", {
       data: { amountBRL: 1000 },
     });

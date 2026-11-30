@@ -187,7 +187,7 @@ export const ABOUT_PILLARS: AboutPillarDoc[] = [
       {
         title: "Previdência Privada fora do rebalanceamento",
         detail:
-          "Acompanha múltiplos fundos PGBL/VGBL (como planos empresariais com desconto em folha e match mensal) com atualização automática de cotas via Dados Abertos da CVM, lançamentos recorrentes automáticos, termômetro de 12% do PGBL, escada de IR regressivo (35% → 10%) e toggle opcional na Evolução — sem interferir nas metas da carteira.",
+          "Acompanha múltiplos fundos PGBL/VGBL (como planos empresariais com desconto em folha e match mensal) com atualização automática de cotas via Dados Abertos da CVM, importação nativa de extratos (PDF da Icatu ou CSV) com cotas exatas e deduplicação, lançamentos recorrentes automáticos, termômetro de 12% do PGBL, escada de IR regressivo (35% → 10%) e toggle opcional na Evolução — sem interferir nas metas da carteira.",
       },
     ],
     routes: [

@@ -393,4 +393,72 @@ describe("pension domain — multi-fund consolidation, FIFO tax lots, vesting & 
     expect(series.length).toBeGreaterThan(0);
     expect(series[series.length - 1].grossBalanceBRL).toBeCloseTo(25020, 2);
   });
+
+  it("preserves explicit employerCostBRL attribution and vesting on PORTABILITY_IN", () => {
+    const plan = makePlan({
+      id: "plan-icatu",
+      name: "ICATU SEG FIC CORPORATE RF",
+      planType: "PGBL",
+      taxRegime: "REGRESSIVE",
+      isCorporate: true,
+      vestingPct: 50,
+    });
+
+    const movements: PensionMovementInput[] = [
+      // Employer-origin internal portability (BÁSICA EMPR.)
+      makeMovement({
+        id: "port-empr",
+        planId: "plan-icatu",
+        type: "PORTABILITY_IN",
+        date: "2025-02-11",
+        taxDate: "2024-12-13",
+        amountBRL: 2321.88,
+        employeeCostBRL: 0,
+        employerCostBRL: 2321.88,
+        shares: 1523.01654723,
+        quotaPrice: 1.5245271,
+        sharesSource: "USER_EXACT",
+      }),
+      // Participant-origin internal portability (BÁSICA PARTICIP.)
+      makeMovement({
+        id: "port-part",
+        planId: "plan-icatu",
+        type: "PORTABILITY_IN",
+        date: "2025-02-04",
+        taxDate: "2024-12-13",
+        amountBRL: 2322.83,
+        employeeCostBRL: 2322.83,
+        employerCostBRL: 0,
+        shares: 1527.19118664,
+        quotaPrice: 1.5209818,
+        sharesSource: "USER_EXACT",
+      }),
+    ];
+
+    const dashboard = computePensionDashboard({
+      plans: [plan],
+      movements,
+      quotasByFundKey: {
+        [buildFundKey(plan.fundCnpj!, plan.fundSubClassId)]: {
+          "2025-02-04": 1.5209818,
+          "2025-02-11": 1.5245271,
+          "2025-05-30": 1.6,
+        },
+      },
+      syncMetaByFundKey: {},
+      annualTaxableIncomeBRL: null,
+      todayISO: "2025-05-30",
+      ipcaAnnualPct: 4.5,
+    });
+
+    const summary = dashboard.plans[0];
+    expect(summary.employeeContributedBRL).toBeCloseTo(2322.83, 2);
+    expect(summary.employerContributedBRL).toBeCloseTo(2321.88, 2);
+    // Employer lot at quota 1.60 = 1523.01654723 * 1.6 = 2436.82647557 -> 50% unvested = 1218.41
+    expect(summary.unvestedEmployerBRL).toBeCloseTo(1218.41, 2);
+    expect(summary.vestedBalanceBRL).toBeCloseTo(
+      summary.grossBalanceBRL - summary.unvestedEmployerBRL,
+      2
+    );
+  });
 });

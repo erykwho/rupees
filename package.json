@@ -33,6 +33,7 @@
     "react-dom": "19.3.0",
     "recharts": "^3.11.0",
     "tailwind-merge": "^3.7.1",
+    "unpdf": "^2.2.3",
     "yahoo-finance2": "^4.0.6",
     "zod": "^4.6.7"
   },

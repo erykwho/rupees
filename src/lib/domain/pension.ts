@@ -797,15 +797,36 @@ function replayPensionPlan(params: {
               : 0;
 
       const isEmployer = mov.type === "EMPLOYER_CONTRIBUTION";
-      const empCost = isEmployer ? 0 : absAmount;
-      const erCost = isEmployer ? absAmount : 0;
+      const hasExplicitPortabilityBreakdown =
+        mov.type === "PORTABILITY_IN" &&
+        (mov.employeeCostBRL !== null || mov.employerCostBRL !== null);
+      const empCost = hasExplicitPortabilityBreakdown
+        ? Math.max(0, mov.employeeCostBRL ?? 0)
+        : isEmployer
+          ? 0
+          : absAmount;
+      const erCost = hasExplicitPortabilityBreakdown
+        ? Math.max(0, mov.employerCostBRL ?? 0)
+        : isEmployer
+          ? absAmount
+          : 0;
+      const totalLotCost = hasExplicitPortabilityBreakdown
+        ? empCost + erCost
+        : absAmount;
+      const employerRatio = hasExplicitPortabilityBreakdown
+        ? totalLotCost > EPSILON
+          ? Math.min(1, Math.max(0, erCost / totalLotCost))
+          : 0
+        : isEmployer
+          ? 1
+          : 0;
 
       if (shares > EPSILON) {
         lots.push({
           taxDate: taxDateISO,
           shares,
-          costBRL: absAmount,
-          employerRatio: isEmployer ? 1 : 0,
+          costBRL: totalLotCost > EPSILON ? totalLotCost : absAmount,
+          employerRatio,
         });
       }
       totalShares += shares;
@@ -820,7 +841,7 @@ function replayPensionPlan(params: {
         quotaUsed,
         employeeCostDelta: empCost,
         employerCostDelta: erCost,
-        netFlowBRL: absAmount,
+        netFlowBRL: totalLotCost > EPSILON ? totalLotCost : absAmount,
         isScaleReconciliation: false,
       });
     } else if (mov.type === "REDEMPTION" || mov.type === "PORTABILITY_OUT") {
