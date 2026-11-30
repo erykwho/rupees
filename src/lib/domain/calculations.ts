@@ -74,6 +74,8 @@ export {
   US_FOREIGN_TAX_RATE,
   buildPortfolioTaxContext,
   computeTaxAwareRebalancePlan,
+  createDefaultPortfolioTaxContext,
+  normalizePortfolioTaxContext,
   type PortfolioTaxContext,
   type TaxAwareClassImpact,
   type TaxAwareRebalanceParams,

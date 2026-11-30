@@ -4,6 +4,7 @@ import {
   type PortfolioTaxContext,
   buildPortfolioTaxContext,
   computePortfolioSummary,
+  normalizePortfolioTaxContext,
 } from "@/lib/domain/calculations";
 import {
   computeEstimatedFixedIncomeValuesAsOf,
@@ -296,7 +297,7 @@ export async function loadCachedUserPortfolio(
   userId: string
 ): Promise<LoadedPortfolio> {
   const snapshot = await runCachedForUser({
-    keyPrefix: "user-portfolio",
+    keyPrefix: "user-portfolio-v2",
     userId,
     tags: [userPortfolioTag(userId)],
     loader: () =>
@@ -342,7 +343,7 @@ export async function loadCachedUserPortfolio(
     summary: snapshot.summary,
     goal: snapshot.goal,
     sectorGoals: snapshot.sectorGoals,
-    taxContext: snapshot.taxContext,
+    taxContext: normalizePortfolioTaxContext(snapshot.taxContext),
     refreshedQuotesCount: snapshot.refreshedQuotesCount,
   };
 }

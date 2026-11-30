@@ -281,8 +281,13 @@ export function PortfolioManager({
 
   const bandBreachClasses = useMemo(() => {
     return summary.classes
-      .filter((c) => c.bandStatus !== "OK")
-      .sort((a, b) => Math.abs(b.bandBreachPp) - Math.abs(a.bandBreachPp));
+      .filter(
+        (c) => c.bandStatus === "OVER_BAND" || c.bandStatus === "UNDER_BAND"
+      )
+      .sort(
+        (a, b) =>
+          Math.abs(b.bandBreachPp ?? 0) - Math.abs(a.bandBreachPp ?? 0)
+      );
   }, [summary.classes]);
 
   const thesisReviewIssues = useMemo(() => {
@@ -709,7 +714,7 @@ export function PortfolioManager({
                         <span className="font-mono text-[10px] font-normal text-slate-500 dark:text-slate-400">
                           {a.reviewStatus === "DRAWDOWN_ALERT"
                             ? `${formatPct(a.profitLossPct, 1)} PM`
-                            : a.daysSinceReview !== null
+                            : typeof a.daysSinceReview === "number"
                               ? formatReviewAgeLabel(a.daysSinceReview)
                               : "Revisar"}
                         </span>
@@ -1187,11 +1192,15 @@ export function PortfolioManager({
                                       <span className="font-semibold text-slate-600 dark:text-slate-300">
                                         Tese:{" "}
                                         <span className="text-slate-900 dark:text-slate-100">
-                                          {ASSET_THESIS_STATUS_LABELS[a.thesisStatus]}
+                                          {
+                                            ASSET_THESIS_STATUS_LABELS[
+                                              a.thesisStatus ?? "BUY_OK"
+                                            ]
+                                          }
                                         </span>
                                       </span>
                                       <span className="font-mono text-[10px] text-slate-400 dark:text-slate-500">
-                                        {a.daysSinceReview !== null
+                                        {typeof a.daysSinceReview === "number"
                                           ? `Revisado ${formatReviewAgeLabel(a.daysSinceReview)}`
                                           : "Sem revisão"}
                                       </span>
@@ -1222,7 +1231,8 @@ export function PortfolioManager({
                                         Tese OK hoje
                                       </button>
                                       {ASSET_THESIS_STATUSES.filter(
-                                        (st) => st !== a.thesisStatus
+                                        (st) =>
+                                          st !== (a.thesisStatus ?? "BUY_OK")
                                       ).map((st) => (
                                         <button
                                           key={st}
