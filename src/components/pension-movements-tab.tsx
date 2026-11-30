@@ -7,6 +7,7 @@ import {
   Plus,
   Scale,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import {
@@ -24,6 +25,7 @@ interface PensionMovementsTabProps {
   todayISO: string;
   isPrivate: boolean;
   onMutated: () => Promise<void> | void;
+  onOpenImport?: () => void;
   externalModalRequest?: {
     kind: "new" | "reconcile";
     planId?: string;
@@ -87,6 +89,7 @@ export function PensionMovementsTab({
   todayISO,
   isPrivate,
   onMutated,
+  onOpenImport,
   externalModalRequest = null,
 }: PensionMovementsTabProps) {
   const [filterPlanId, setFilterPlanId] = useState<string>("ALL");
@@ -204,7 +207,17 @@ export function PensionMovementsTab({
           </select>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onOpenImport && (
+            <button
+              type="button"
+              onClick={onOpenImport}
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Importar
+            </button>
+          )}
           {plans.length > 0 && (
             <>
               <button

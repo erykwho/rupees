@@ -146,13 +146,19 @@ export async function PATCH(
           ...(d.employeeCostBRL !== undefined
             ? {
                 employeeCostBRL:
-                  nextType === "INITIAL_BALANCE" ? d.employeeCostBRL : null,
+                  nextType === "INITIAL_BALANCE" ||
+                  nextType === "PORTABILITY_IN"
+                    ? d.employeeCostBRL
+                    : null,
               }
             : {}),
           ...(d.employerCostBRL !== undefined
             ? {
                 employerCostBRL:
-                  nextType === "INITIAL_BALANCE" ? d.employerCostBRL : null,
+                  nextType === "INITIAL_BALANCE" ||
+                  nextType === "PORTABILITY_IN"
+                    ? d.employerCostBRL
+                    : null,
               }
             : {}),
           ...(d.shares !== undefined ? { shares: nextShares } : {}),

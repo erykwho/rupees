@@ -242,11 +242,11 @@ export async function POST(request: Request) {
           type: data.type,
           amountBRL: signedAmount,
           employeeCostBRL:
-            data.type === "INITIAL_BALANCE"
+            data.type === "INITIAL_BALANCE" || data.type === "PORTABILITY_IN"
               ? (data.employeeCostBRL ?? null)
               : null,
           employerCostBRL:
-            data.type === "INITIAL_BALANCE"
+            data.type === "INITIAL_BALANCE" || data.type === "PORTABILITY_IN"
               ? (data.employerCostBRL ?? null)
               : null,
           shares: hasExplicitShares ? data.shares : null,
