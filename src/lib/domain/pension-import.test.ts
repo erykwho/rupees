@@ -389,6 +389,72 @@ describe("parseIcatuPdfPages & buildPensionImportPreview (full 29-row Year 1 sta
     expect(dups.has(0)).toBe(true);
     expect(dups.has(1)).toBe(false);
   });
+
+  it("ignores inflated PDF token widths on disclaimer boxes, headers, and numeric cells (real Icatu regression)", () => {
+    const basePages = buildYear1IcatuPages();
+    // Inject real-world headless-browser PDF artifacts:
+    // - Massive tok.width on Page 1 disclaimer box ("Se houver movimentação financeira...")
+    // - Massive tok.width on Page 3 disclaimer paragraph ("Os Planos que possuem...")
+    // - Oversized tok.width on table header & numeric tokens that previously collapsed columns
+    const inflatedPages: PdfTextToken[][] = basePages.map((page, idx) => {
+      const bloated = page.map((t) => ({
+        ...t,
+        width: t.width * 6,
+      }));
+      if (idx === 0) {
+        bloated.push({
+          str: "Se houver movimentação financeira (Contribuição, Aporte, Portabilidade, Resgate, etc.) na data inicial do período",
+          x: 52,
+          y: 628,
+          width: 1250,
+          height: 10,
+        });
+      }
+      if (idx === 2) {
+        bloated.push({
+          str: "Os Planos que possuem o termo Qualificado em sua denominação são destinados exclusivamente aos proponentes",
+          x: 52,
+          y: 320,
+          width: 1120,
+          height: 10,
+        });
+      }
+      return bloated;
+    });
+
+    const parsed = parseIcatuPdfPages(inflatedPages, "Extrato Consolidado.pdf");
+    expect(parsed.rows).toHaveLength(29);
+    expect(parsed.fileSummary.parsedInflowsBRL).toBe(80819.71);
+    expect(parsed.fileSummary.parsedOutflowsBRL).toBe(15764.35);
+    expect(parsed.fileSummary.warnings).toEqual([]);
+    // Verify Page 1 and Page 3 rows kept their fundName, certificate, and originTag intact
+    expect(parsed.rows[0].fundName).toBe("ICATU SEG FIC CORPORATE RF");
+    expect(parsed.rows[0].certificate).toBe("000003945362");
+    expect(parsed.rows[0].type).toBe("EMPLOYER_CONTRIBUTION");
+    expect(parsed.rows[28].fundName).toBe("ICATU SEG FIC CORPORATE RF");
+    expect(parsed.rows[28].certificate).toBe("000003945363");
+    expect(parsed.rows[28].type).toBe("EMPLOYEE_CONTRIBUTION");
+
+    // Also verify self-calibration works even when the table header line is absent/undetectable
+    const headerlessPages = inflatedPages.map((page, idx) =>
+      idx === 0
+        ? page.filter(
+            (t) =>
+              !["Movimentação", "Fundo", "Valor", "da", "cota", "Qtd.", "de", "cotas", "movimentado"].includes(
+                t.str
+              )
+          )
+        : page
+    );
+    const parsedHeaderless = parseIcatuPdfPages(
+      headerlessPages,
+      "Extrato Consolidado (sem cabecalho).pdf"
+    );
+    expect(parsedHeaderless.rows).toHaveLength(29);
+    expect(parsedHeaderless.fileSummary.parsedInflowsBRL).toBe(80819.71);
+    expect(parsedHeaderless.fileSummary.parsedOutflowsBRL).toBe(15764.35);
+    expect(parsedHeaderless.fileSummary.warnings).toEqual([]);
+  });
 });
 
 describe("parseGenericPensionCsv", () => {
