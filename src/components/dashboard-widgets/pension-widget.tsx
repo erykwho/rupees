@@ -32,10 +32,10 @@ export function PensionSummaryWidget({
     return (
       <WidgetCard
         pillar="LONG_TERM"
-        title="Previdência Privada"
+        title="Previdência"
         icon={<Landmark className="h-4 w-4" />}
         href="/previdencia"
-        linkLabel="Previdência"
+        linkLabel="Abrir"
         spanFull={spanFull}
       >
         <div className="flex flex-col items-start justify-between gap-3 py-1 sm:flex-row sm:items-center">
@@ -79,26 +79,49 @@ export function PensionSummaryWidget({
   return (
     <WidgetCard
       pillar="LONG_TERM"
-      title="Previdência Privada"
+      title="Previdência"
       icon={<Landmark className="h-4 w-4" />}
       href="/previdencia"
-      linkLabel="Previdência"
+      linkLabel="Abrir"
       spanFull={spanFull}
     >
       <div
         className={cn(
-          "grid gap-2.5 sm:gap-3",
-          options.showNetValue ? "grid-cols-3" : "grid-cols-2"
+          "grid grid-cols-2 gap-x-3 gap-y-3",
+          options.showNetValue && "sm:grid-cols-3"
         )}
       >
-        <div className="min-w-0">
-          <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Saldo Bruto
-          </p>
-          <p className="mt-0.5 truncate font-mono text-base font-bold text-slate-900 tabular-nums dark:text-slate-100">
+        <div
+          className={cn(
+            "min-w-0",
+            options.showNetValue && "col-span-2 sm:col-span-1"
+          )}
+        >
+          <div className="flex items-baseline justify-between gap-2 sm:block">
+            <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Saldo Bruto
+            </p>
+            {options.showNetValue && (
+              <p className="shrink-0 font-mono text-[10px] text-slate-400 tabular-nums sm:hidden dark:text-slate-500">
+                {summary.activePlansCount}{" "}
+                {summary.activePlansCount === 1 ? "fundo" : "fundos"}
+              </p>
+            )}
+          </div>
+          <p
+            className={cn(
+              "mt-0.5 font-mono font-bold tracking-tight text-slate-900 tabular-nums dark:text-slate-100",
+              options.showNetValue ? "text-lg sm:text-base" : "text-base"
+            )}
+          >
             {maskBRL(summary.grossBalanceBRL, isPrivate)}
           </p>
-          <p className="truncate font-mono text-[10px] text-slate-400 tabular-nums dark:text-slate-500">
+          <p
+            className={cn(
+              "truncate font-mono text-[10px] text-slate-400 tabular-nums dark:text-slate-500",
+              options.showNetValue && "hidden sm:block"
+            )}
+          >
             {summary.activePlansCount}{" "}
             {summary.activePlansCount === 1 ? "fundo" : "fundos"}
           </p>
@@ -109,7 +132,7 @@ export function PensionSummaryWidget({
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Líquido est.
             </p>
-            <p className="mt-0.5 truncate font-mono text-base font-bold text-cyan-700 tabular-nums dark:text-cyan-400">
+            <p className="mt-0.5 font-mono text-sm font-bold text-cyan-700 tabular-nums dark:text-cyan-400">
               {maskBRL(summary.netBalanceBRL, isPrivate)}
             </p>
             <p className="truncate font-mono text-[10px] text-slate-400 tabular-nums dark:text-slate-500">
@@ -124,7 +147,7 @@ export function PensionSummaryWidget({
           </p>
           <p
             className={cn(
-              "mt-0.5 truncate font-mono text-base font-bold tabular-nums",
+              "mt-0.5 font-mono text-sm font-bold tabular-nums",
               isGainPositive
                 ? "text-emerald-700 dark:text-emerald-400"
                 : "text-rose-600 dark:text-rose-400"
