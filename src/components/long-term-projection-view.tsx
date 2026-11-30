@@ -5,6 +5,7 @@ import {
   ChevronDown,
   Coins,
   Flag,
+  Landmark,
   RotateCcw,
   Shield,
   SlidersHorizontal,
@@ -220,13 +221,15 @@ export function LongTermProjectionView({
 
   const [simulatorOpen, setSimulatorOpen] = useState(false);
   const [includeReserve, setIncludeReserve] = useState(false);
+  const [includePension, setIncludePension] = useState(false);
 
   const baseline = useMemo(
     () =>
       extractProjectionBaseline(evolutionData.points, {
         includeReserve,
+        includePension,
       }),
-    [evolutionData.points, includeReserve]
+    [evolutionData.points, includeReserve, includePension]
   );
 
   // User-editable parameters (null means synced with live baseline)
@@ -299,10 +302,12 @@ export function LongTermProjectionView({
     horizonYears !== DEFAULT_HORIZON_YEARS ||
     !adjustContributionForInflation ||
     contributionWindow !== DEFAULT_CONTRIBUTION_WINDOW ||
-    includeReserve;
+    includeReserve ||
+    includePension;
 
   function handleResetDefaults() {
     setIncludeReserve(false);
+    setIncludePension(false);
     setContributionWindow(DEFAULT_CONTRIBUTION_WINDOW);
     setInitialValueOverride(null);
     setMonthlyContributionOverride(null);
@@ -425,19 +430,36 @@ export function LongTermProjectionView({
                     className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
                   />
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setIncludeReserve((prev) => !prev)}
-                  className={cn(
-                    "mt-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition",
-                    includeReserve
-                      ? "bg-brand-100 text-brand-800 dark:bg-brand-950/70 dark:text-brand-300"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"
+                <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setIncludeReserve((prev) => !prev)}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition",
+                      includeReserve
+                        ? "bg-brand-100 text-brand-800 dark:bg-brand-950/70 dark:text-brand-300"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"
+                    )}
+                  >
+                    <Shield className="h-3 w-3" />
+                    {includeReserve ? "Com Reserva" : "+ Reserva"}
+                  </button>
+                  {evolutionData.hasPensionData && (
+                    <button
+                      type="button"
+                      onClick={() => setIncludePension((prev) => !prev)}
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition",
+                        includePension
+                          ? "bg-cyan-100 text-cyan-800 dark:bg-cyan-950/70 dark:text-cyan-300"
+                          : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"
+                      )}
+                    >
+                      <Landmark className="h-3 w-3" />
+                      {includePension ? "Com Previdência" : "+ Previdência"}
+                    </button>
                   )}
-                >
-                  <Shield className="h-3 w-3" />
-                  {includeReserve ? "Com Reserva" : "+ Reserva"}
-                </button>
+                </div>
               </div>
 
               {/* Monthly Contribution */}

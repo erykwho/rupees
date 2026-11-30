@@ -4,6 +4,8 @@ import {
   type AuditAction,
   type AuditEntityType,
   type AuditEvent,
+  type PensionMovement,
+  type PensionPlan,
   Prisma,
   type SavingsGoal,
   type SavingsMovement,
@@ -20,6 +22,8 @@ import {
   type AuditSnapshot,
   type GoalSnapshot,
   LONG_TERM_AUDIT_ENTITY_TYPES,
+  type PensionMovementSnapshot,
+  type PensionPlanSnapshot,
   SAVINGS_AUDIT_ENTITY_TYPES,
   type SavingsGoalSnapshot,
   type SavingsMovementLegSnapshot,
@@ -29,6 +33,15 @@ import {
   type TransactionSnapshot,
   evaluateRevertEligibility,
 } from "@/lib/domain/audit";
+import {
+  PENSION_MOVEMENT_TYPE_LABELS,
+  type PensionMovementTypeKey,
+  type PensionPlanTypeKey,
+  type PensionPriceModeKey,
+  type PensionRecurrenceModeKey,
+  type PensionSharesSourceKey,
+  type PensionTaxRegimeKey,
+} from "@/lib/domain/pension";
 import {
   SAVINGS_MOVEMENT_TYPE_LABELS,
   type SavingsMovementTypeKey,
@@ -56,6 +69,10 @@ export type TransactionWithAssetInfo = Transaction & {
 export type SavingsMovementWithInfo = SavingsMovement & {
   goal: { id: string; name: string };
   vehicle: { id: string; name: string };
+};
+
+export type PensionMovementWithPlanInfo = PensionMovement & {
+  plan: { id: string; name: string };
 };
 
 export function toAssetSnapshot(
@@ -200,6 +217,71 @@ export function buildTransactionEntityLabel(tx: {
   type: TransactionTypeKey;
 }): string {
   return `${tx.assetTicker} (${TRANSACTION_TYPE_LABELS[tx.type]})`;
+}
+
+export function toPensionPlanSnapshot(plan: PensionPlan): PensionPlanSnapshot {
+  return {
+    id: plan.id,
+    name: plan.name,
+    institution: plan.institution,
+    planType: plan.planType as PensionPlanTypeKey,
+    taxRegime: plan.taxRegime as PensionTaxRegimeKey,
+    isCorporate: plan.isCorporate,
+    employerName: plan.employerName,
+    vestingPct: plan.vestingPct !== null ? Number(plan.vestingPct) : null,
+    fundCnpj: plan.fundCnpj,
+    fundSubClassId: plan.fundSubClassId,
+    fundName: plan.fundName,
+    priceMode: plan.priceMode as PensionPriceModeKey,
+    manualQuotaPrice:
+      plan.manualQuotaPrice !== null ? Number(plan.manualQuotaPrice) : null,
+    autoContributionEnabled: plan.autoContributionEnabled,
+    recurrenceMode: plan.recurrenceMode as PensionRecurrenceModeKey,
+    autoContributionDay: plan.autoContributionDay,
+    autoEmployeeAmountBRL:
+      plan.autoEmployeeAmountBRL !== null
+        ? Number(plan.autoEmployeeAmountBRL)
+        : null,
+    autoEmployerAmountBRL:
+      plan.autoEmployerAmountBRL !== null
+        ? Number(plan.autoEmployerAmountBRL)
+        : null,
+    autoContributionStartDate: plan.autoContributionStartDate
+      ? plan.autoContributionStartDate.toISOString().slice(0, 10)
+      : null,
+    isArchived: plan.isArchived,
+    notes: plan.notes,
+  };
+}
+
+export function toPensionMovementSnapshot(
+  m: PensionMovementWithPlanInfo
+): PensionMovementSnapshot {
+  return {
+    id: m.id,
+    planId: m.planId,
+    planName: m.plan.name,
+    date: m.date.toISOString(),
+    taxDate: m.taxDate ? m.taxDate.toISOString().slice(0, 10) : null,
+    type: m.type as PensionMovementTypeKey,
+    amountBRL: Number(m.amountBRL),
+    employeeCostBRL:
+      m.employeeCostBRL !== null ? Number(m.employeeCostBRL) : null,
+    employerCostBRL:
+      m.employerCostBRL !== null ? Number(m.employerCostBRL) : null,
+    shares: m.shares !== null ? Number(m.shares) : null,
+    quotaPrice: m.quotaPrice !== null ? Number(m.quotaPrice) : null,
+    sharesSource: m.sharesSource as PensionSharesSourceKey,
+    recurringPeriodKey: m.recurringPeriodKey,
+    notes: m.notes,
+  };
+}
+
+export function buildPensionMovementEntityLabel(mov: {
+  planName: string;
+  type: PensionMovementTypeKey;
+}): string {
+  return `${mov.planName} (${PENSION_MOVEMENT_TYPE_LABELS[mov.type]})`;
 }
 
 function toJsonValue(
@@ -476,11 +558,14 @@ export async function listAuditEvents(
     SECTOR_GOAL: new Set(),
     SAVINGS_GOAL: new Set(),
     SAVINGS_MOVEMENT: new Set(),
+    PENSION_PLAN: new Set(),
+    PENSION_MOVEMENT: new Set(),
   };
   const relevantParentAssetIds = new Set<string>();
   const relevantTickers = new Set<string>();
   const relevantSavingsGoalIds = new Set<string>();
   const relevantSavingsVehicleIds = new Set<string>();
+  const relevantPensionPlanIds = new Set<string>();
 
   for (const ev of pageEvents) {
     entityIdsByType[ev.entityType as AuditEntityTypeKey].add(ev.entityId);
@@ -500,6 +585,9 @@ export async function listAuditEvents(
         relevantSavingsVehicleIds.add(m.counterpart.vehicleId);
       }
     }
+    if (ev.entityType === "PENSION_MOVEMENT" && before) {
+      relevantPensionPlanIds.add((before as PensionMovementSnapshot).planId);
+    }
   }
 
   const allEntityIds = [
@@ -509,6 +597,8 @@ export async function listAuditEvents(
     ...entityIdsByType.SECTOR_GOAL,
     ...entityIdsByType.SAVINGS_GOAL,
     ...entityIdsByType.SAVINGS_MOVEMENT,
+    ...entityIdsByType.PENSION_PLAN,
+    ...entityIdsByType.PENSION_MOVEMENT,
   ];
 
   const [
@@ -523,6 +613,9 @@ export async function listAuditEvents(
     savingsGoalMovementRows,
     existingSavingsMovements,
     existingSavingsVehicles,
+    existingPensionPlans,
+    pensionPlanMovementRows,
+    existingPensionMovements,
   ] = await Promise.all([
     prisma.auditEvent.findMany({
       where: {
@@ -620,6 +713,31 @@ export async function listAuditEvents(
           select: { id: true },
         })
       : Promise.resolve([]),
+    entityIdsByType.PENSION_PLAN.size > 0 || relevantPensionPlanIds.size > 0
+      ? prisma.pensionPlan.findMany({
+          where: { userId },
+          select: { id: true, name: true },
+        })
+      : Promise.resolve([]),
+    entityIdsByType.PENSION_PLAN.size > 0
+      ? prisma.pensionMovement.findMany({
+          where: {
+            userId,
+            planId: { in: [...entityIdsByType.PENSION_PLAN] },
+          },
+          select: { planId: true },
+          distinct: ["planId"],
+        })
+      : Promise.resolve([]),
+    entityIdsByType.PENSION_MOVEMENT.size > 0
+      ? prisma.pensionMovement.findMany({
+          where: {
+            userId,
+            id: { in: [...entityIdsByType.PENSION_MOVEMENT] },
+          },
+          select: { id: true },
+        })
+      : Promise.resolve([]),
   ]);
 
   const latestEventIdMap = new Map<string, string>();
@@ -661,6 +779,17 @@ export async function listAuditEvents(
     existingSavingsVehicles.map((v) => v.id)
   );
 
+  const existingPensionPlanIdSet = new Set(existingPensionPlans.map((p) => p.id));
+  const pensionPlanNameToId = new Map(
+    existingPensionPlans.map((p) => [p.name, p.id])
+  );
+  const pensionPlanIdsWithMovements = new Set(
+    pensionPlanMovementRows.map((r) => r.planId)
+  );
+  const existingPensionMovementIdSet = new Set(
+    existingPensionMovements.map((m) => m.id)
+  );
+
   const events: AuditEventDTO[] = pageEvents.map((ev) => {
     const entityType = ev.entityType as AuditEntityTypeKey;
     const action = ev.action as AuditActionKey;
@@ -679,6 +808,9 @@ export async function listAuditEvents(
     let savingsGoalNameConflictExists: boolean | undefined;
     let savingsGoalHasMovements: boolean | undefined;
     let savingsParentsExist: boolean | undefined;
+    let pensionPlanNameConflictExists: boolean | undefined;
+    let pensionPlanHasMovements: boolean | undefined;
+    let pensionParentPlanExists: boolean | undefined;
 
     if (entityType === "ASSET") {
       currentEntityExists = existingAssetIdSet.has(ev.entityId);
@@ -735,6 +867,22 @@ export async function listAuditEvents(
           : true;
         savingsParentsExist = primaryOk && counterpartOk;
       }
+    } else if (entityType === "PENSION_PLAN") {
+      currentEntityExists = existingPensionPlanIdSet.has(ev.entityId);
+      pensionPlanHasMovements = pensionPlanIdsWithMovements.has(ev.entityId);
+      if (beforeState) {
+        const beforePlan = beforeState as PensionPlanSnapshot;
+        const ownerId = pensionPlanNameToId.get(beforePlan.name);
+        pensionPlanNameConflictExists =
+          ownerId !== undefined && ownerId !== ev.entityId;
+      }
+    } else if (entityType === "PENSION_MOVEMENT") {
+      currentEntityExists = existingPensionMovementIdSet.has(ev.entityId);
+      if (beforeState) {
+        pensionParentPlanExists = existingPensionPlanIdSet.has(
+          (beforeState as PensionMovementSnapshot).planId
+        );
+      }
     }
 
     const eligibility = evaluateRevertEligibility({
@@ -753,6 +901,9 @@ export async function listAuditEvents(
       savingsGoalNameConflictExists,
       savingsGoalHasMovements,
       savingsParentsExist,
+      pensionPlanNameConflictExists,
+      pensionPlanHasMovements,
+      pensionParentPlanExists,
     });
 
     return {
@@ -826,6 +977,9 @@ export async function revertAuditEvent(
     let savingsGoalNameConflictExists: boolean | undefined;
     let savingsGoalHasMovements: boolean | undefined;
     let savingsParentsExist: boolean | undefined;
+    let pensionPlanNameConflictExists: boolean | undefined;
+    let pensionPlanHasMovements: boolean | undefined;
+    let pensionParentPlanExists: boolean | undefined;
 
     if (entityType === "ASSET") {
       const currentAsset = await tx.asset.findFirst({
@@ -963,6 +1117,47 @@ export async function revertAuditEvent(
           foundGoals.length === uniqueGoalIds.length &&
           foundVehicles.length === uniqueVehicleIds.length;
       }
+    } else if (entityType === "PENSION_PLAN") {
+      const currentPlan = await tx.pensionPlan.findFirst({
+        where: { id: target.entityId, userId },
+        select: { id: true },
+      });
+      currentEntityExists = Boolean(currentPlan);
+
+      if (currentPlan) {
+        const linkedMov = await tx.pensionMovement.findFirst({
+          where: { userId, planId: target.entityId },
+          select: { id: true },
+        });
+        pensionPlanHasMovements = Boolean(linkedMov);
+      }
+
+      if (beforeState) {
+        const beforePlan = beforeState as PensionPlanSnapshot;
+        const conflict = await tx.pensionPlan.findFirst({
+          where: {
+            userId,
+            name: beforePlan.name,
+            id: { not: target.entityId },
+          },
+          select: { id: true },
+        });
+        pensionPlanNameConflictExists = Boolean(conflict);
+      }
+    } else if (entityType === "PENSION_MOVEMENT") {
+      const currentMov = await tx.pensionMovement.findFirst({
+        where: { id: target.entityId, userId },
+        select: { id: true },
+      });
+      currentEntityExists = Boolean(currentMov);
+
+      if (beforeState) {
+        const parent = await tx.pensionPlan.findFirst({
+          where: { id: (beforeState as PensionMovementSnapshot).planId, userId },
+          select: { id: true },
+        });
+        pensionParentPlanExists = Boolean(parent);
+      }
     }
 
     const eligibility = evaluateRevertEligibility({
@@ -981,6 +1176,9 @@ export async function revertAuditEvent(
       savingsGoalNameConflictExists,
       savingsGoalHasMovements,
       savingsParentsExist,
+      pensionPlanNameConflictExists,
+      pensionPlanHasMovements,
+      pensionParentPlanExists,
     });
 
     if (!eligibility.canRevert) {
@@ -1364,6 +1562,131 @@ export async function revertAuditEvent(
         }
         const snap = toSavingsMovementSnapshot(updatedPrimary, updatedCounterpart);
         nextLabel = buildSavingsMovementEntityLabel(snap);
+        nextAfterState = snap;
+      }
+    } else if (entityType === "PENSION_PLAN") {
+      const before = beforeState as PensionPlanSnapshot | null;
+      const after = afterState as PensionPlanSnapshot | null;
+
+      if (!before && after) {
+        await tx.pensionPlan.delete({ where: { id: target.entityId } });
+        nextLabel = after.name;
+      } else if (before && !after) {
+        await tx.pensionPlan.create({
+          data: {
+            id: before.id,
+            userId,
+            name: before.name,
+            institution: before.institution,
+            planType: before.planType,
+            taxRegime: before.taxRegime,
+            isCorporate: before.isCorporate,
+            employerName: before.employerName,
+            vestingPct: before.vestingPct,
+            fundCnpj: before.fundCnpj,
+            fundSubClassId: before.fundSubClassId,
+            fundName: before.fundName,
+            priceMode: before.priceMode,
+            manualQuotaPrice: before.manualQuotaPrice,
+            autoContributionEnabled: before.autoContributionEnabled,
+            recurrenceMode: before.recurrenceMode,
+            autoContributionDay: before.autoContributionDay,
+            autoEmployeeAmountBRL: before.autoEmployeeAmountBRL,
+            autoEmployerAmountBRL: before.autoEmployerAmountBRL,
+            autoContributionStartDate: before.autoContributionStartDate
+              ? new Date(`${before.autoContributionStartDate.slice(0, 10)}T12:00:00.000Z`)
+              : null,
+            isArchived: before.isArchived,
+            notes: before.notes,
+          },
+        });
+        nextLabel = before.name;
+      } else if (before && after) {
+        const updated = await tx.pensionPlan.update({
+          where: { id: target.entityId },
+          data: {
+            name: before.name,
+            institution: before.institution,
+            planType: before.planType,
+            taxRegime: before.taxRegime,
+            isCorporate: before.isCorporate,
+            employerName: before.employerName,
+            vestingPct: before.vestingPct,
+            fundCnpj: before.fundCnpj,
+            fundSubClassId: before.fundSubClassId,
+            fundName: before.fundName,
+            priceMode: before.priceMode,
+            manualQuotaPrice: before.manualQuotaPrice,
+            autoContributionEnabled: before.autoContributionEnabled,
+            recurrenceMode: before.recurrenceMode,
+            autoContributionDay: before.autoContributionDay,
+            autoEmployeeAmountBRL: before.autoEmployeeAmountBRL,
+            autoEmployerAmountBRL: before.autoEmployerAmountBRL,
+            autoContributionStartDate: before.autoContributionStartDate
+              ? new Date(`${before.autoContributionStartDate.slice(0, 10)}T12:00:00.000Z`)
+              : null,
+            isArchived: before.isArchived,
+            notes: before.notes,
+          },
+        });
+        const snap = toPensionPlanSnapshot(updated);
+        nextLabel = snap.name;
+        nextAfterState = snap;
+      }
+    } else if (entityType === "PENSION_MOVEMENT") {
+      const before = beforeState as PensionMovementSnapshot | null;
+      const after = afterState as PensionMovementSnapshot | null;
+
+      if (!before && after) {
+        await tx.pensionMovement.delete({ where: { id: target.entityId } });
+        nextLabel = buildPensionMovementEntityLabel(after);
+      } else if (before && !after) {
+        await tx.pensionMovement.create({
+          data: {
+            id: before.id,
+            userId,
+            planId: before.planId,
+            date: new Date(before.date),
+            taxDate: before.taxDate
+              ? new Date(`${before.taxDate.slice(0, 10)}T12:00:00.000Z`)
+              : null,
+            type: before.type,
+            amountBRL: before.amountBRL,
+            employeeCostBRL: before.employeeCostBRL,
+            employerCostBRL: before.employerCostBRL,
+            shares: before.shares,
+            quotaPrice: before.quotaPrice,
+            sharesSource: before.sharesSource,
+            recurringPeriodKey: before.recurringPeriodKey,
+            notes: before.notes,
+          },
+        });
+        nextLabel = buildPensionMovementEntityLabel(before);
+      } else if (before && after) {
+        const updated = await tx.pensionMovement.update({
+          where: { id: target.entityId },
+          data: {
+            planId: before.planId,
+            date: new Date(before.date),
+            taxDate: before.taxDate
+              ? new Date(`${before.taxDate.slice(0, 10)}T12:00:00.000Z`)
+              : null,
+            type: before.type,
+            amountBRL: before.amountBRL,
+            employeeCostBRL: before.employeeCostBRL,
+            employerCostBRL: before.employerCostBRL,
+            shares: before.shares,
+            quotaPrice: before.quotaPrice,
+            sharesSource: before.sharesSource,
+            recurringPeriodKey: before.recurringPeriodKey,
+            notes: before.notes,
+          },
+          include: {
+            plan: { select: { id: true, name: true } },
+          },
+        });
+        const snap = toPensionMovementSnapshot(updated);
+        nextLabel = buildPensionMovementEntityLabel(snap);
         nextAfterState = snap;
       }
     }

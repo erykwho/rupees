@@ -21,6 +21,8 @@ const VALID_ENTITY_TYPES = new Set<AuditEntityTypeKey | "ALL">([
   "SECTOR_GOAL",
   "SAVINGS_GOAL",
   "SAVINGS_MOVEMENT",
+  "PENSION_PLAN",
+  "PENSION_MOVEMENT",
 ]);
 
 const VALID_ACTIONS = new Set<AuditActionKey | "ALL">([

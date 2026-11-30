@@ -39,6 +39,8 @@ enum AuditEntityType {
   SECTOR_GOAL
   SAVINGS_GOAL
   SAVINGS_MOVEMENT
+  PENSION_PLAN
+  PENSION_MOVEMENT
 }
 
 enum AuditAction {
@@ -102,36 +104,75 @@ enum AssetThesisStatus {
   EXIT_PLANNED
 }
 
+enum PensionPlanType {
+  PGBL
+  VGBL
+}
+
+enum PensionTaxRegime {
+  REGRESSIVE
+  PROGRESSIVE
+}
+
+enum PensionPriceMode {
+  AUTO_CVM
+  MANUAL
+}
+
+enum PensionRecurrenceMode {
+  AUTO_POST
+  MANUAL_CONFIRM
+}
+
+enum PensionMovementType {
+  EMPLOYEE_CONTRIBUTION
+  EMPLOYER_CONTRIBUTION
+  INITIAL_BALANCE
+  REDEMPTION
+  PORTABILITY_IN
+  PORTABILITY_OUT
+  RECONCILIATION
+}
+
+enum PensionSharesSource {
+  AUTO_CVM
+  USER_EXACT
+  MANUAL_BALANCE
+}
+
 model User {
-  id                     String                  @id @default(cuid())
-  email                  String                  @unique
-  name                   String?
-  image                  String?
-  appLockEnabled         Boolean                 @default(false)
-  appLockPinHash         String?
-  appLockTimeoutMinutes  Int                     @default(30)
-  appLockRequirePinOnly  Boolean                 @default(false)
-  appLockFailedAttempts  Int                     @default(0)
-  appLockLockedUntil     DateTime?
-  dashboardConfigJson    Json?
-  dividendMonthlyGoalBRL Decimal?                @db.Decimal(18, 2)
-  createdAt              DateTime                @default(now())
-  updatedAt              DateTime                @updatedAt
-  goal                   AllocationGoal?
-  sectorGoals            SectorGoal[]
-  assets                 Asset[]
-  transactions           Transaction[]
-  auditEvents            AuditEvent[]
-  webAuthnCredentials    WebAuthnCredential[]
-  securityChallenges     SecurityChallenge[]
-  savingsGoals           SavingsGoal[]
-  savingsVehicles        SavingsVehicle[]
-  savingsMovements       SavingsMovement[]
-  emergencyReserveConfig EmergencyReserveConfig?
-  monthlyBudgets         MonthlyBudget[]
-  monthlyIncomes         MonthlyIncome[]
-  monthlyExpenses        MonthlyExpense[]
-  monthlyAllocations     MonthlyAllocation[]
+  id                              String                  @id @default(cuid())
+  email                           String                  @unique
+  name                            String?
+  image                           String?
+  appLockEnabled                  Boolean                 @default(false)
+  appLockPinHash                  String?
+  appLockTimeoutMinutes           Int                     @default(30)
+  appLockRequirePinOnly           Boolean                 @default(false)
+  appLockFailedAttempts           Int                     @default(0)
+  appLockLockedUntil              DateTime?
+  dashboardConfigJson             Json?
+  dividendMonthlyGoalBRL          Decimal?                @db.Decimal(18, 2)
+  pensionAnnualTaxableIncomeBRL   Decimal?                @db.Decimal(18, 2)
+  createdAt                       DateTime                @default(now())
+  updatedAt                       DateTime                @updatedAt
+  goal                            AllocationGoal?
+  sectorGoals                     SectorGoal[]
+  assets                          Asset[]
+  transactions                    Transaction[]
+  auditEvents                     AuditEvent[]
+  webAuthnCredentials             WebAuthnCredential[]
+  securityChallenges              SecurityChallenge[]
+  savingsGoals                    SavingsGoal[]
+  savingsVehicles                 SavingsVehicle[]
+  savingsMovements                SavingsMovement[]
+  emergencyReserveConfig          EmergencyReserveConfig?
+  monthlyBudgets                  MonthlyBudget[]
+  monthlyIncomes                  MonthlyIncome[]
+  monthlyExpenses                 MonthlyExpense[]
+  monthlyAllocations              MonthlyAllocation[]
+  pensionPlans                    PensionPlan[]
+  pensionMovements                PensionMovement[]
 }
 
 model AllocationGoal {
@@ -460,4 +501,89 @@ model MonthlyAllocation {
   @@index([userId])
   @@index([savingsGoalId])
 }
+
+model PensionPlan {
+  id                        String                @id @default(cuid())
+  userId                    String
+  user                      User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name                      String
+  institution               String?
+  planType                  PensionPlanType       @default(PGBL)
+  taxRegime                 PensionTaxRegime      @default(REGRESSIVE)
+  isCorporate               Boolean               @default(true)
+  employerName              String?
+  vestingPct                Decimal?              @db.Decimal(5, 2)
+  fundCnpj                  String?
+  fundSubClassId            String                @default("")
+  fundName                  String?
+  priceMode                 PensionPriceMode      @default(AUTO_CVM)
+  manualQuotaPrice          Decimal?              @db.Decimal(18, 8)
+  autoContributionEnabled   Boolean               @default(false)
+  recurrenceMode            PensionRecurrenceMode @default(AUTO_POST)
+  autoContributionDay       Int?
+  autoEmployeeAmountBRL     Decimal?              @db.Decimal(18, 2)
+  autoEmployerAmountBRL     Decimal?              @db.Decimal(18, 2)
+  autoContributionStartDate DateTime?
+  isArchived                Boolean               @default(false)
+  notes                     String?
+  createdAt                 DateTime              @default(now())
+  updatedAt                 DateTime              @updatedAt
+  movements                 PensionMovement[]
+
+  @@unique([userId, name])
+  @@index([userId, isArchived])
+  @@index([fundCnpj])
+}
+
+model PensionMovement {
+  id                 String              @id @default(cuid())
+  userId             String
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planId             String
+  plan               PensionPlan         @relation(fields: [planId], references: [id], onDelete: Cascade)
+  date               DateTime
+  taxDate            DateTime?
+  type               PensionMovementType
+  amountBRL          Decimal             @db.Decimal(18, 2)
+  employeeCostBRL    Decimal?            @db.Decimal(18, 2)
+  employerCostBRL    Decimal?            @db.Decimal(18, 2)
+  shares             Decimal?            @db.Decimal(20, 8)
+  quotaPrice         Decimal?            @db.Decimal(18, 8)
+  sharesSource       PensionSharesSource @default(AUTO_CVM)
+  recurringPeriodKey String?
+  notes              String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  @@unique([planId, type, recurringPeriodKey])
+  @@index([userId, date])
+  @@index([planId, date])
+}
+
+model FundQuotaCache {
+  cnpj       String
+  subClassId String   @default("")
+  date       String   // Format "YYYY-MM-DD"
+  quotaValue Decimal  @db.Decimal(18, 8)
+  netWorth   Decimal? @db.Decimal(20, 2)
+  updatedAt  DateTime @updatedAt
+
+  @@id([cnpj, subClassId, date])
+  @@index([cnpj, date])
+}
+
+model FundQuotaSync {
+  cnpj        String
+  subClassId  String   @default("")
+  fundName    String?
+  latestDate  String?  // Format "YYYY-MM-DD"
+  latestQuota Decimal? @db.Decimal(18, 8)
+  coveredFrom String   // Format "YYYY-MM-DD"
+  coveredTo   String   // Format "YYYY-MM-DD"
+  lastError   String?
+  updatedAt   DateTime @updatedAt
+
+  @@id([cnpj, subClassId])
+}
+
 

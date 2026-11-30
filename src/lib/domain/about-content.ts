@@ -184,6 +184,11 @@ export const ABOUT_PILLARS: AboutPillarDoc[] = [
         detail:
           "Estima dividendos, JCP (-15% IR), rendimentos de FIIs e dividendos dos EUA (-30% IR) pela quantidade exata na Data-Com via B3 + Yahoo, com DY, Yield on Cost, agenda, sazonalidade e meta mensal.",
       },
+      {
+        title: "Previdência Privada fora do rebalanceamento",
+        detail:
+          "Acompanha múltiplos fundos PGBL/VGBL (como planos empresariais com desconto em folha e match mensal) com atualização automática de cotas via Dados Abertos da CVM, lançamentos recorrentes automáticos, termômetro de 12% do PGBL, escada de IR regressivo (35% → 10%) e toggle opcional na Evolução — sem interferir nas metas da carteira.",
+      },
     ],
     routes: [
       {
@@ -209,12 +214,17 @@ export const ABOUT_PILLARS: AboutPillarDoc[] = [
       {
         href: "/evolucao",
         label: "Evolução",
-        summary: "Histórico patrimonial, Projeção RF e Projeção de Longo Prazo",
+        summary: "Histórico patrimonial (com toggle de Previdência e Reserva), Projeção RF e Longo Prazo",
       },
       {
         href: "/proventos",
         label: "Proventos",
         summary: "Dividendos estimados, DY/YoC, agenda, sazonalidade e simulador",
+      },
+      {
+        href: "/previdencia",
+        label: "Previdência",
+        summary: "Fundos PGBL/VGBL via CVM, aportes automáticos + match, teto 12% e IR regressivo",
       },
     ],
   },
@@ -639,15 +649,16 @@ export function getAboutResourcesCatalog(): AboutResourceDoc[] {
     },
     {
       id: "market-data-projections",
-      title: "Cotações automáticas, BCB e Projeções",
-      badge: "B3 · EUA · BCB",
+      title: "Cotações automáticas, BCB, CVM e Projeções",
+      badge: "B3 · EUA · BCB · CVM",
       description:
-        "Preços de ativos da B3, ações/REITs nos EUA, dólar (USDBRL=X) e taxas oficiais do Banco Central são atualizados com cache e revalidação em segundo plano.",
+        "Preços de ativos da B3, ações/REITs nos EUA, dólar (USDBRL=X), taxas oficiais do Banco Central e cotas diárias de fundos de previdência na CVM são atualizados com cache e revalidação em segundo plano.",
       bullets: [
         "Validação de tickers na criação/edição e cache de 15 minutos com fallback para a última cotação válida.",
         "Atualização em segundo plano (Stale-While-Revalidate) para manter a navegação rápida no celular.",
         "Proventos automáticos da Renda Variável via B3 + Yahoo (cache de 12h), separando Dividendos, JCP (-15% IR), FIIs e EUA (-30% IR).",
-        "Projeção de Renda Fixa (CDI, Selic, IPCA e Prefixado com IR progressivo ou isento) e Projeção de Longo Prazo com inflação.",
+        "Cotas diárias oficiais de fundos PGBL/VGBL via Dados Abertos da CVM (cache de 12h), com suporte a ICVM 555 e RCVM 175.",
+        "Projeção de Renda Fixa (CDI, Selic, IPCA e Prefixado com IR progressivo ou isento), Previdência e Longo Prazo com inflação.",
       ],
       routes: [
         {
@@ -665,6 +676,11 @@ export function getAboutResourcesCatalog(): AboutResourceDoc[] {
           label: "Abrir Proventos",
           summary: "Dividendos estimados, DY/YoC, agenda e simulador",
         },
+        {
+          href: "/previdencia",
+          label: "Abrir Previdência",
+          summary: "Fundos PGBL/VGBL, cotas CVM, teto 12% e simulador",
+        },
       ],
     },
     {
@@ -672,7 +688,7 @@ export function getAboutResourcesCatalog(): AboutResourceDoc[] {
       title: "Histórico auditável de Eventos",
       badge: "Auditoria",
       description:
-        "Toda criação, edição, exclusão ou reversão em Ativos, Lançamentos, Metas, Setores e Caixinhas gera um evento transacional na mesma operação de banco.",
+        "Toda criação, edição, exclusão ou reversão em Ativos, Lançamentos, Metas, Setores, Previdência Privada e Caixinhas gera um evento transacional na mesma operação de banco.",
       bullets: [
         "Filtro por pilar (Todos, Longo Prazo ou Caixinhas) para revisar decisões sem ruído.",
         "Alterações rotineiras do Controle do Mês, reordenação visual, aparência e segurança ficam fora da linha do tempo de auditoria.",

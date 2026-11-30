@@ -17,6 +17,20 @@ import {
   SAVINGS_MOVEMENT_TYPE_LABELS,
   type SavingsMovementTypeKey,
 } from "./savings";
+import {
+  PENSION_MOVEMENT_TYPE_LABELS,
+  PENSION_PLAN_TYPE_LABELS,
+  PENSION_PRICE_MODE_LABELS,
+  PENSION_RECURRENCE_MODE_LABELS,
+  PENSION_TAX_REGIME_SHORT_LABELS,
+  type PensionMovementTypeKey,
+  type PensionPlanTypeKey,
+  type PensionPriceModeKey,
+  type PensionRecurrenceModeKey,
+  type PensionSharesSourceKey,
+  type PensionTaxRegimeKey,
+  formatCnpj,
+} from "./pension";
 import { MASKED_BRL, MASKED_QTY, MASKED_USD } from "../privacy";
 
 export type AuditEntityTypeKey =
@@ -25,7 +39,9 @@ export type AuditEntityTypeKey =
   | "GOAL"
   | "SECTOR_GOAL"
   | "SAVINGS_GOAL"
-  | "SAVINGS_MOVEMENT";
+  | "SAVINGS_MOVEMENT"
+  | "PENSION_PLAN"
+  | "PENSION_MOVEMENT";
 
 export type AuditPillarFilter = "ALL" | "LONG_TERM" | "SAVINGS";
 
@@ -34,6 +50,8 @@ export const LONG_TERM_AUDIT_ENTITY_TYPES: AuditEntityTypeKey[] = [
   "TRANSACTION",
   "GOAL",
   "SECTOR_GOAL",
+  "PENSION_PLAN",
+  "PENSION_MOVEMENT",
 ];
 
 export const SAVINGS_AUDIT_ENTITY_TYPES: AuditEntityTypeKey[] = [
@@ -50,6 +68,8 @@ export const AUDIT_ENTITY_LABELS: Record<AuditEntityTypeKey, string> = {
   SECTOR_GOAL: "Setores",
   SAVINGS_GOAL: "Caixinhas",
   SAVINGS_MOVEMENT: "Mov. Caixinhas",
+  PENSION_PLAN: "Previdência",
+  PENSION_MOVEMENT: "Mov. Previdência",
 };
 
 export const AUDIT_ACTION_LABELS: Record<AuditActionKey, string> = {
@@ -153,13 +173,56 @@ export interface SavingsMovementSnapshot extends SavingsMovementLegSnapshot {
   counterpart?: SavingsMovementLegSnapshot | null;
 }
 
+export interface PensionPlanSnapshot {
+  id: string;
+  name: string;
+  institution: string | null;
+  planType: PensionPlanTypeKey;
+  taxRegime: PensionTaxRegimeKey;
+  isCorporate: boolean;
+  employerName: string | null;
+  vestingPct: number | null;
+  fundCnpj: string | null;
+  fundSubClassId: string;
+  fundName: string | null;
+  priceMode: PensionPriceModeKey;
+  manualQuotaPrice: number | null;
+  autoContributionEnabled: boolean;
+  recurrenceMode: PensionRecurrenceModeKey;
+  autoContributionDay: number | null;
+  autoEmployeeAmountBRL: number | null;
+  autoEmployerAmountBRL: number | null;
+  autoContributionStartDate: string | null;
+  isArchived: boolean;
+  notes: string | null;
+}
+
+export interface PensionMovementSnapshot {
+  id: string;
+  planId: string;
+  planName: string;
+  date: string;
+  taxDate: string | null;
+  type: PensionMovementTypeKey;
+  amountBRL: number;
+  employeeCostBRL: number | null;
+  employerCostBRL: number | null;
+  shares: number | null;
+  quotaPrice: number | null;
+  sharesSource: PensionSharesSourceKey;
+  recurringPeriodKey: string | null;
+  notes: string | null;
+}
+
 export type AuditSnapshot =
   | AssetSnapshot
   | TransactionSnapshot
   | GoalSnapshot
   | SectorGoalSnapshot
   | SavingsGoalSnapshot
-  | SavingsMovementSnapshot;
+  | SavingsMovementSnapshot
+  | PensionPlanSnapshot
+  | PensionMovementSnapshot;
 
 export interface AuditDiffField {
   key: string;
@@ -205,6 +268,9 @@ export interface RevertEligibilityInput {
   savingsGoalNameConflictExists?: boolean;
   savingsGoalHasMovements?: boolean;
   savingsParentsExist?: boolean;
+  pensionPlanNameConflictExists?: boolean;
+  pensionPlanHasMovements?: boolean;
+  pensionParentPlanExists?: boolean;
 }
 
 function formatMaskedCurrency(
@@ -703,6 +769,203 @@ export function computeAuditDiffs(
     return diffs;
   }
 
+  if (entityType === "PENSION_PLAN") {
+    const before = beforeState as PensionPlanSnapshot | null;
+    const after = afterState as PensionPlanSnapshot | null;
+    const diffs: AuditDiffField[] = [];
+
+    const pushIfChanged = (
+      key: string,
+      label: string,
+      same: boolean,
+      beforeStr: string | null,
+      afterStr: string | null,
+      sensitive = false
+    ) => {
+      if (before && after && same) return;
+      if (!before && afterStr === null) return;
+      if (!after && beforeStr === null) return;
+      diffs.push({ key, label, before: beforeStr, after: afterStr, sensitive });
+    };
+
+    pushIfChanged("name", "Nome", before?.name === after?.name, before?.name ?? null, after?.name ?? null);
+    pushIfChanged(
+      "institution",
+      "Instituição",
+      (before?.institution ?? "") === (after?.institution ?? ""),
+      before?.institution ?? null,
+      after?.institution ?? null
+    );
+    pushIfChanged(
+      "planType",
+      "Modalidade",
+      before?.planType === after?.planType,
+      before ? PENSION_PLAN_TYPE_LABELS[before.planType] : null,
+      after ? PENSION_PLAN_TYPE_LABELS[after.planType] : null
+    );
+    pushIfChanged(
+      "taxRegime",
+      "Tributação",
+      before?.taxRegime === after?.taxRegime,
+      before ? PENSION_TAX_REGIME_SHORT_LABELS[before.taxRegime] : null,
+      after ? PENSION_TAX_REGIME_SHORT_LABELS[after.taxRegime] : null
+    );
+    pushIfChanged(
+      "fundCnpj",
+      "CNPJ do Fundo",
+      (before?.fundCnpj ?? "") === (after?.fundCnpj ?? ""),
+      before?.fundCnpj ? formatCnpj(before.fundCnpj) : null,
+      after?.fundCnpj ? formatCnpj(after.fundCnpj) : null
+    );
+    pushIfChanged(
+      "priceMode",
+      "Cotação",
+      before?.priceMode === after?.priceMode,
+      before ? PENSION_PRICE_MODE_LABELS[before.priceMode] : null,
+      after ? PENSION_PRICE_MODE_LABELS[after.priceMode] : null
+    );
+    pushIfChanged(
+      "autoContributionEnabled",
+      "Aporte automático",
+      before?.autoContributionEnabled === after?.autoContributionEnabled,
+      before ? (before.autoContributionEnabled ? "Ativo" : "Desativado") : null,
+      after ? (after.autoContributionEnabled ? "Ativo" : "Desativado") : null
+    );
+    pushIfChanged(
+      "recurrenceMode",
+      "Modo recorrência",
+      before?.recurrenceMode === after?.recurrenceMode,
+      before?.autoContributionEnabled
+        ? PENSION_RECURRENCE_MODE_LABELS[before.recurrenceMode]
+        : null,
+      after?.autoContributionEnabled
+        ? PENSION_RECURRENCE_MODE_LABELS[after.recurrenceMode]
+        : null
+    );
+    pushIfChanged(
+      "autoContributionDay",
+      "Dia do aporte",
+      before?.autoContributionDay === after?.autoContributionDay,
+      before?.autoContributionDay ? `Dia ${before.autoContributionDay}` : null,
+      after?.autoContributionDay ? `Dia ${after.autoContributionDay}` : null
+    );
+    pushIfChanged(
+      "autoEmployeeAmountBRL",
+      "Aporte mensal (você)",
+      numbersEqual(before?.autoEmployeeAmountBRL, after?.autoEmployeeAmountBRL),
+      before?.autoEmployeeAmountBRL != null
+        ? formatMaskedCurrency(before.autoEmployeeAmountBRL, "BRL", isPrivate)
+        : null,
+      after?.autoEmployeeAmountBRL != null
+        ? formatMaskedCurrency(after.autoEmployeeAmountBRL, "BRL", isPrivate)
+        : null,
+      true
+    );
+    pushIfChanged(
+      "autoEmployerAmountBRL",
+      "Match empresa (mês)",
+      numbersEqual(before?.autoEmployerAmountBRL, after?.autoEmployerAmountBRL),
+      before?.autoEmployerAmountBRL != null
+        ? formatMaskedCurrency(before.autoEmployerAmountBRL, "BRL", isPrivate)
+        : null,
+      after?.autoEmployerAmountBRL != null
+        ? formatMaskedCurrency(after.autoEmployerAmountBRL, "BRL", isPrivate)
+        : null,
+      true
+    );
+    pushIfChanged(
+      "vestingPct",
+      "Vesting",
+      numbersEqual(before?.vestingPct, after?.vestingPct),
+      before?.vestingPct != null ? formatPct(before.vestingPct, 0) : null,
+      after?.vestingPct != null ? formatPct(after.vestingPct, 0) : null
+    );
+    pushIfChanged(
+      "isArchived",
+      "Status",
+      before?.isArchived === after?.isArchived,
+      before ? (before.isArchived ? "Arquivado" : "Ativo") : null,
+      after ? (after.isArchived ? "Arquivado" : "Ativo") : null
+    );
+
+    return diffs;
+  }
+
+  if (entityType === "PENSION_MOVEMENT") {
+    const before = beforeState as PensionMovementSnapshot | null;
+    const after = afterState as PensionMovementSnapshot | null;
+    const diffs: AuditDiffField[] = [];
+
+    const pushIfChanged = (
+      key: string,
+      label: string,
+      same: boolean,
+      beforeStr: string | null,
+      afterStr: string | null,
+      sensitive = false
+    ) => {
+      if (before && after && same) return;
+      if (!before && afterStr === null) return;
+      if (!after && beforeStr === null) return;
+      diffs.push({ key, label, before: beforeStr, after: afterStr, sensitive });
+    };
+
+    pushIfChanged(
+      "planName",
+      "Fundo",
+      before?.planName === after?.planName,
+      before?.planName ?? null,
+      after?.planName ?? null
+    );
+    pushIfChanged(
+      "type",
+      "Tipo",
+      before?.type === after?.type,
+      before ? PENSION_MOVEMENT_TYPE_LABELS[before.type] : null,
+      after ? PENSION_MOVEMENT_TYPE_LABELS[after.type] : null
+    );
+    pushIfChanged(
+      "date",
+      "Data",
+      before?.date?.slice(0, 10) === after?.date?.slice(0, 10),
+      before ? formatDatePtBR(before.date) : null,
+      after ? formatDatePtBR(after.date) : null
+    );
+    pushIfChanged(
+      "amountBRL",
+      "Valor",
+      numbersEqual(before?.amountBRL, after?.amountBRL),
+      before ? formatMaskedCurrency(before.amountBRL, "BRL", isPrivate) : null,
+      after ? formatMaskedCurrency(after.amountBRL, "BRL", isPrivate) : null,
+      true
+    );
+    pushIfChanged(
+      "shares",
+      "Cotas",
+      numbersEqual(before?.shares, after?.shares),
+      before?.shares != null
+        ? isPrivate
+          ? MASKED_QTY
+          : before.shares.toLocaleString("pt-BR", { maximumFractionDigits: 6 })
+        : null,
+      after?.shares != null
+        ? isPrivate
+          ? MASKED_QTY
+          : after.shares.toLocaleString("pt-BR", { maximumFractionDigits: 6 })
+        : null,
+      true
+    );
+    pushIfChanged(
+      "notes",
+      "Observações",
+      (before?.notes ?? "") === (after?.notes ?? ""),
+      before?.notes ?? null,
+      after?.notes ?? null
+    );
+
+    return diffs;
+  }
+
   // GOAL
   const before = beforeState as GoalSnapshot | null;
   const after = afterState as GoalSnapshot | null;
@@ -896,6 +1159,51 @@ export function buildEventSummary(
     return `${after?.goalName ?? entityLabel} · ${preview}${diffs.length > 2 ? ` (+${diffs.length - 2})` : ""}`;
   }
 
+  if (entityType === "PENSION_PLAN") {
+    const before = beforeState as PensionPlanSnapshot | null;
+    const after = afterState as PensionPlanSnapshot | null;
+    if (!before && after) {
+      const prefix = action === "REVERT" ? "Plano restaurado" : "Novo fundo de previdência";
+      const typeLabel = PENSION_PLAN_TYPE_LABELS[after.planType];
+      return `${prefix}: ${after.name} (${typeLabel}${after.institution ? ` · ${after.institution}` : ""})`;
+    }
+    if (before && !after) {
+      const prefix = action === "REVERT" ? "Criação desfeita" : "Fundo excluído";
+      return `${prefix}: ${before.name}`;
+    }
+    const diffs = computeAuditDiffs(entityType, beforeState, afterState, { isPrivate });
+    if (diffs.length === 0) return `${entityLabel} atualizado`;
+    const preview = diffs
+      .slice(0, 2)
+      .map((d) => `${d.label}: ${d.before ?? "—"} → ${d.after ?? "—"}`)
+      .join(" · ");
+    return `${after?.name ?? entityLabel} · ${preview}${diffs.length > 2 ? ` (+${diffs.length - 2})` : ""}`;
+  }
+
+  if (entityType === "PENSION_MOVEMENT") {
+    const before = beforeState as PensionMovementSnapshot | null;
+    const after = afterState as PensionMovementSnapshot | null;
+    if (!before && after) {
+      const label = PENSION_MOVEMENT_TYPE_LABELS[after.type];
+      const amt = formatMaskedCurrency(after.amountBRL, "BRL", isPrivate);
+      const verb = action === "REVERT" ? "Lançamento restaurado" : label;
+      return `${verb} em ${after.planName} (${amt})`;
+    }
+    if (before && !after) {
+      const label = PENSION_MOVEMENT_TYPE_LABELS[before.type];
+      const amt = formatMaskedCurrency(before.amountBRL, "BRL", isPrivate);
+      const verb = action === "REVERT" ? "Lançamento desfeito" : `${label} excluído`;
+      return `${verb}: ${before.planName} (${amt})`;
+    }
+    const diffs = computeAuditDiffs(entityType, beforeState, afterState, { isPrivate });
+    if (diffs.length === 0) return `Lançamento ${entityLabel} atualizado`;
+    const preview = diffs
+      .slice(0, 2)
+      .map((d) => `${d.label}: ${d.before ?? "—"} → ${d.after ?? "—"}`)
+      .join(" · ");
+    return `${after?.planName ?? entityLabel} · ${preview}${diffs.length > 2 ? ` (+${diffs.length - 2})` : ""}`;
+  }
+
   // GOAL
   if (!beforeState && afterState) {
     const goal = afterState as GoalSnapshot;
@@ -989,6 +1297,30 @@ export function buildRevertDescription(
     return `Restaurar os dados anteriores da movimentação em "${before?.goalName ?? ""}".`;
   }
 
+  if (entityType === "PENSION_PLAN") {
+    const before = beforeState as PensionPlanSnapshot | null;
+    const after = afterState as PensionPlanSnapshot | null;
+    if (!before && after) {
+      return `Remover o fundo de previdência "${after.name}".`;
+    }
+    if (before && !after) {
+      return `Restaurar o fundo de previdência "${before.name}".`;
+    }
+    return `Restaurar as configurações anteriores de "${before?.name ?? ""}".`;
+  }
+
+  if (entityType === "PENSION_MOVEMENT") {
+    const before = beforeState as PensionMovementSnapshot | null;
+    const after = afterState as PensionMovementSnapshot | null;
+    if (!before && after) {
+      return `Remover o lançamento de ${PENSION_MOVEMENT_TYPE_LABELS[after.type].toLowerCase()} em "${after.planName}".`;
+    }
+    if (before && !after) {
+      return `Restaurar o lançamento de ${PENSION_MOVEMENT_TYPE_LABELS[before.type].toLowerCase()} em "${before.planName}".`;
+    }
+    return `Restaurar os dados anteriores do lançamento em "${before?.planName ?? ""}".`;
+  }
+
   return "Restaurar os percentuais anteriores da alocação.";
 }
 
@@ -1062,6 +1394,14 @@ export function evaluateRevertEligibility(
       };
     }
 
+    if (input.entityType === "PENSION_PLAN" && input.pensionPlanHasMovements) {
+      return {
+        canRevert: false,
+        reason:
+          "Este fundo de previdência possui lançamentos vinculados. Remova ou reverta os lançamentos antes de desfazer este evento.",
+      };
+    }
+
     return { canRevert: true, reason: null };
   }
 
@@ -1122,6 +1462,27 @@ export function evaluateRevertEligibility(
       };
     }
 
+    if (input.entityType === "PENSION_PLAN") {
+      const beforePlan = input.beforeState as PensionPlanSnapshot;
+      if (input.pensionPlanNameConflictExists) {
+        return {
+          canRevert: false,
+          reason: `Já existe outro fundo de previdência chamado "${beforePlan.name}".`,
+        };
+      }
+    }
+
+    if (
+      input.entityType === "PENSION_MOVEMENT" &&
+      !input.pensionParentPlanExists
+    ) {
+      const beforeMov = input.beforeState as PensionMovementSnapshot;
+      return {
+        canRevert: false,
+        reason: `O fundo "${beforeMov.planName}" não existe mais. Reverta a exclusão do fundo primeiro.`,
+      };
+    }
+
     return { canRevert: true, reason: null };
   }
 
@@ -1174,6 +1535,28 @@ export function evaluateRevertEligibility(
         canRevert: false,
         reason:
           "A caixinha ou o produto anteriores não existem mais para restaurar esta movimentação.",
+      };
+    }
+
+    if (
+      input.entityType === "PENSION_PLAN" &&
+      input.pensionPlanNameConflictExists
+    ) {
+      const beforePlan = input.beforeState as PensionPlanSnapshot;
+      return {
+        canRevert: false,
+        reason: `Já existe outro fundo de previdência chamado "${beforePlan.name}".`,
+      };
+    }
+
+    if (
+      input.entityType === "PENSION_MOVEMENT" &&
+      !input.pensionParentPlanExists
+    ) {
+      return {
+        canRevert: false,
+        reason:
+          "O fundo de previdência anterior não existe mais para restaurar este lançamento.",
       };
     }
 

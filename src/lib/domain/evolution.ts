@@ -1,12 +1,15 @@
 import {
   ALL_ASSET_CLASSES,
+  ASSET_CLASS_LABELS,
   type AssetClassKey,
   type AssetInput,
   INVESTMENT_CLASSES,
   type TransactionInput,
+  getAssetClassColor,
   getYahooSymbol,
   isFixedIncomeClass,
 } from "./types";
+import { THEME_DEFINITIONS, type ThemeId } from "@/lib/themes";
 import type { QuoteMapEntry } from "./calculations";
 import {
   type HistoricalBenchmarkRates,
@@ -17,6 +20,28 @@ import {
 const EPSILON = 1e-8;
 const DAYS_PER_YEAR = 365;
 const USD_BRL_SYMBOL = "USDBRL=X";
+
+export type EvolutionSeriesKey = AssetClassKey | "PENSION";
+
+export const ALL_EVOLUTION_SERIES_KEYS: EvolutionSeriesKey[] = [
+  ...ALL_ASSET_CLASSES,
+  "PENSION",
+];
+
+export const EVOLUTION_SERIES_LABELS: Record<EvolutionSeriesKey, string> = {
+  ...ASSET_CLASS_LABELS,
+  PENSION: "Previdência",
+};
+
+export function getEvolutionSeriesColor(
+  key: EvolutionSeriesKey,
+  theme: ThemeId
+): string {
+  if (key === "PENSION") {
+    return THEME_DEFINITIONS[theme].chartPalette.pension;
+  }
+  return getAssetClassColor(key, theme);
+}
 
 export type EvolutionRange =
   | "1M"
@@ -41,6 +66,7 @@ export interface EvolutionDayPoint {
   date: string; // "YYYY-MM-DD"
   usdBrl: number;
   byClass: Record<AssetClassKey, ClassDayMetrics>;
+  pension?: ClassDayMetrics;
 }
 
 export interface EvolutionData {
@@ -50,6 +76,7 @@ export interface EvolutionData {
   usdBrl: number;
   usdBrlUpdatedAt: string | null;
   hasEstimatedFixedIncome?: boolean;
+  hasPensionData?: boolean;
 }
 
 export interface AggregatedEvolutionPoint {
@@ -61,9 +88,9 @@ export interface AggregatedEvolutionPoint {
   profitLossBRL: number;
   profitLossPct: number;
   usdBrl: number;
-  classMarketValue: Record<AssetClassKey, number>;
-  classProfitLoss: Record<AssetClassKey, number>;
-  classProfitLossPct: Record<AssetClassKey, number>;
+  classMarketValue: Record<EvolutionSeriesKey, number>;
+  classProfitLoss: Record<EvolutionSeriesKey, number>;
+  classProfitLossPct: Record<EvolutionSeriesKey, number>;
 }
 
 export interface AggregatedContributionPoint {
@@ -77,6 +104,7 @@ export interface AggregatedContributionPoint {
   US_STOCK: number;
   US_REIT: number;
   EMERGENCY_RESERVE: number;
+  PENSION: number;
 }
 
 export interface EvolutionKpis {
@@ -91,7 +119,7 @@ export interface EvolutionKpis {
 }
 
 export interface AggregatedEvolutionResult {
-  activeClasses: AssetClassKey[];
+  activeClasses: EvolutionSeriesKey[];
   evolutionSeries: AggregatedEvolutionPoint[];
   contributionSeries: AggregatedContributionPoint[];
   kpis: EvolutionKpis;
@@ -1003,15 +1031,130 @@ function getRangeStartDate(endDate: string, range: EvolutionRange): string | nul
   }
 }
 
+function getPointClassMetrics(
+  point: EvolutionDayPoint,
+  cls: EvolutionSeriesKey
+): ClassDayMetrics | undefined {
+  if (cls === "PENSION") {
+    return point.pension;
+  }
+  return point.byClass[cls];
+}
+
+function createZeroByClass(): Record<AssetClassKey, ClassDayMetrics> {
+  return {
+    FIXED_INCOME: { marketValueBRL: 0, investedCostBRL: 0, netContributionBRL: 0 },
+    BR_STOCK: { marketValueBRL: 0, investedCostBRL: 0, netContributionBRL: 0 },
+    BR_FII: { marketValueBRL: 0, investedCostBRL: 0, netContributionBRL: 0 },
+    US_STOCK: { marketValueBRL: 0, investedCostBRL: 0, netContributionBRL: 0 },
+    US_REIT: { marketValueBRL: 0, investedCostBRL: 0, netContributionBRL: 0 },
+    EMERGENCY_RESERVE: { marketValueBRL: 0, investedCostBRL: 0, netContributionBRL: 0 },
+  };
+}
+
+/**
+ * Merges daily Private Pension valuation points into EvolutionData without altering
+ * default portfolio asset classes (consumed when the user activates the "+ Previdência" toggle).
+ */
+export function mergePensionIntoEvolutionData(
+  evolution: EvolutionData,
+  pensionSeries: ReadonlyArray<{
+    date: string;
+    grossBalanceBRL: number;
+    investedCostBRL: number;
+    netContributionBRL: number;
+  }>
+): EvolutionData {
+  if (pensionSeries.length === 0) {
+    return { ...evolution, hasPensionData: false };
+  }
+
+  const pensionByDate = new Map<string, ClassDayMetrics>();
+  for (const pt of pensionSeries) {
+    pensionByDate.set(pt.date, {
+      marketValueBRL: round2(pt.grossBalanceBRL),
+      investedCostBRL: round2(pt.investedCostBRL),
+      netContributionBRL: round2(pt.netContributionBRL),
+    });
+  }
+
+  const portfolioByDate = new Map<string, EvolutionDayPoint>();
+  for (const pt of evolution.points) {
+    portfolioByDate.set(pt.date, pt);
+  }
+
+  const allDates = Array.from(
+    new Set([...portfolioByDate.keys(), ...pensionByDate.keys()])
+  ).sort();
+
+  let lastUsdBrl =
+    evolution.points[0]?.usdBrl ?? evolution.usdBrl ?? 5.5;
+  let lastByClass = createZeroByClass();
+  let lastPension: ClassDayMetrics | undefined;
+
+  const mergedPoints: EvolutionDayPoint[] = allDates.map((date) => {
+    const portPt = portfolioByDate.get(date);
+    if (portPt) {
+      lastUsdBrl = portPt.usdBrl;
+      // Preserve running balances when carrying forward (with 0 net contribution on non-portfolio days)
+      lastByClass = {
+        FIXED_INCOME: { ...portPt.byClass.FIXED_INCOME, netContributionBRL: 0 },
+        BR_STOCK: { ...portPt.byClass.BR_STOCK, netContributionBRL: 0 },
+        BR_FII: { ...portPt.byClass.BR_FII, netContributionBRL: 0 },
+        US_STOCK: { ...portPt.byClass.US_STOCK, netContributionBRL: 0 },
+        US_REIT: { ...portPt.byClass.US_REIT, netContributionBRL: 0 },
+        EMERGENCY_RESERVE: {
+          ...portPt.byClass.EMERGENCY_RESERVE,
+          netContributionBRL: 0,
+        },
+      };
+    }
+
+    const penPt = pensionByDate.get(date);
+    if (penPt) {
+      lastPension = {
+        marketValueBRL: penPt.marketValueBRL,
+        investedCostBRL: penPt.investedCostBRL,
+        netContributionBRL: 0,
+      };
+    }
+
+    const effectivePension =
+      penPt ??
+      (lastPension
+        ? { ...lastPension }
+        : { marketValueBRL: 0, investedCostBRL: 0, netContributionBRL: 0 });
+
+    return {
+      date,
+      usdBrl: portPt?.usdBrl ?? lastUsdBrl,
+      byClass: portPt?.byClass ?? lastByClass,
+      pension: effectivePension,
+    };
+  });
+
+  return {
+    ...evolution,
+    points: mergedPoints,
+    firstTransactionDate:
+      mergedPoints.length > 0 ? mergedPoints[0].date : evolution.firstTransactionDate,
+    lastDate:
+      mergedPoints.length > 0
+        ? mergedPoints[mergedPoints.length - 1].date
+        : evolution.lastDate,
+    hasPensionData: true,
+  };
+}
+
 function sumClasses(
   point: EvolutionDayPoint,
-  classes: AssetClassKey[]
+  classes: EvolutionSeriesKey[]
 ): { marketValueBRL: number; investedCostBRL: number; netContributionBRL: number } {
   let marketValueBRL = 0;
   let investedCostBRL = 0;
   let netContributionBRL = 0;
   for (const cls of classes) {
-    const m = point.byClass[cls];
+    const m = getPointClassMetrics(point, cls);
     if (!m) continue;
     marketValueBRL += m.marketValueBRL;
     investedCostBRL += m.investedCostBRL;
@@ -1027,8 +1170,9 @@ function sumClasses(
 export function aggregateEvolutionView(
   points: EvolutionDayPoint[],
   options: {
-    selectedClasses: AssetClassKey[];
+    selectedClasses: EvolutionSeriesKey[];
     includeReserve: boolean;
+    includePension?: boolean;
     range: EvolutionRange;
     granularity: EvolutionGranularity;
     contributionGrouping: EvolutionGranularity;
@@ -1037,14 +1181,18 @@ export function aggregateEvolutionView(
   const {
     selectedClasses,
     includeReserve,
+    includePension = false,
     range,
     granularity,
     contributionGrouping,
   } = options;
 
-  const eligibleClasses: AssetClassKey[] = includeReserve
-    ? ALL_ASSET_CLASSES
-    : INVESTMENT_CLASSES;
+  const baseClasses: EvolutionSeriesKey[] = includeReserve
+    ? [...ALL_ASSET_CLASSES]
+    : [...INVESTMENT_CLASSES];
+  const eligibleClasses: EvolutionSeriesKey[] = includePension
+    ? [...baseClasses, "PENSION"]
+    : baseClasses;
 
   const filteredSelection = selectedClasses.filter((c) =>
     eligibleClasses.includes(c)
@@ -1106,12 +1254,12 @@ export function aggregateEvolutionView(
         ? round2((profitLossBRL / sums.investedCostBRL) * 100)
         : 0;
 
-    const classMarketValue = {} as Record<AssetClassKey, number>;
-    const classProfitLoss = {} as Record<AssetClassKey, number>;
-    const classProfitLossPct = {} as Record<AssetClassKey, number>;
+    const classMarketValue = {} as Record<EvolutionSeriesKey, number>;
+    const classProfitLoss = {} as Record<EvolutionSeriesKey, number>;
+    const classProfitLossPct = {} as Record<EvolutionSeriesKey, number>;
 
-    for (const cls of ALL_ASSET_CLASSES) {
-      const m = pt.byClass[cls];
+    for (const cls of ALL_EVOLUTION_SERIES_KEYS) {
+      const m = getPointClassMetrics(pt, cls);
       const mv = m?.marketValueBRL ?? 0;
       const cost = m?.investedCostBRL ?? 0;
       const pl = round2(mv - cost);
@@ -1181,11 +1329,12 @@ export function aggregateEvolutionView(
           US_STOCK: 0,
           US_REIT: 0,
           EMERGENCY_RESERVE: 0,
+          PENSION: 0,
         };
         byMonth.set(ym, row);
       }
       for (const cls of activeClasses) {
-        const val = pt.byClass[cls]?.netContributionBRL ?? 0;
+        const val = getPointClassMetrics(pt, cls)?.netContributionBRL ?? 0;
         if (Math.abs(val) > EPSILON) {
           row[cls] = round2(row[cls] + val);
           row.totalBRL = round2(row.totalBRL + val);
@@ -1208,9 +1357,10 @@ export function aggregateEvolutionView(
         US_STOCK: 0,
         US_REIT: 0,
         EMERGENCY_RESERVE: 0,
+        PENSION: 0,
       };
       for (const cls of activeClasses) {
-        const val = pt.byClass[cls]?.netContributionBRL ?? 0;
+        const val = getPointClassMetrics(pt, cls)?.netContributionBRL ?? 0;
         if (Math.abs(val) > EPSILON) {
           row[cls] = round2(val);
           dayTotal += val;

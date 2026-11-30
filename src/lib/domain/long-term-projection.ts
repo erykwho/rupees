@@ -27,6 +27,7 @@ export interface ProjectionBaseline {
   currentValueBRL: number;
   investedOnlyValueBRL: number;
   reserveValueBRL: number;
+  pensionValueBRL: number;
   averageMonthlyContribution: Record<ContributionAverageWindow, number>;
   monthsUsedByWindow: Record<ContributionAverageWindow, number>;
   closedMonthsAvailable: number;
@@ -176,7 +177,8 @@ function formatMonthYearFull(isoDate: string): string {
 
 function sumClassValues(
   point: EvolutionDayPoint,
-  classes: AssetClassKey[]
+  classes: AssetClassKey[],
+  includePension = false
 ): { marketValueBRL: number; netContributionBRL: number } {
   let marketValueBRL = 0;
   let netContributionBRL = 0;
@@ -185,6 +187,10 @@ function sumClassValues(
     if (!m) continue;
     marketValueBRL += m.marketValueBRL;
     netContributionBRL += m.netContributionBRL;
+  }
+  if (includePension && point.pension) {
+    marketValueBRL += point.pension.marketValueBRL;
+    netContributionBRL += point.pension.netContributionBRL;
   }
   return { marketValueBRL, netContributionBRL };
 }
@@ -205,15 +211,16 @@ export function computeRealAnnualRatePct(
 
 /**
  * Extracts live portfolio defaults from daily EvolutionData points:
- * - Current portfolio value (with and without Emergency Reserve)
+ * - Current portfolio value (with optional Emergency Reserve and Private Pension)
  * - Average net monthly contributions over the last 3, 6, and 12 closed months
  * - Annualized historical Time-Weighted Return (TWR) with safe fallback to 10% a.a.
  */
 export function extractProjectionBaseline(
   points: EvolutionDayPoint[],
-  options: { includeReserve?: boolean } = {}
+  options: { includeReserve?: boolean; includePension?: boolean } = {}
 ): ProjectionBaseline {
   const includeReserve = options.includeReserve ?? false;
+  const includePension = options.includePension ?? false;
   const activeClasses: AssetClassKey[] = includeReserve
     ? ALL_ASSET_CLASSES
     : INVESTMENT_CLASSES;
@@ -223,6 +230,7 @@ export function extractProjectionBaseline(
       currentValueBRL: 0,
       investedOnlyValueBRL: 0,
       reserveValueBRL: 0,
+      pensionValueBRL: 0,
       averageMonthlyContribution: { 3: 0, 6: 0, 12: 0 },
       monthsUsedByWindow: { 3: 0, 6: 0, 12: 0 },
       closedMonthsAvailable: 0,
@@ -237,20 +245,27 @@ export function extractProjectionBaseline(
 
   const lastPoint = points[points.length - 1];
   const investedOnlyValueBRL = round2(
-    sumClassValues(lastPoint, INVESTMENT_CLASSES).marketValueBRL
+    sumClassValues(lastPoint, INVESTMENT_CLASSES, false).marketValueBRL
   );
   const reserveValueBRL = round2(
     lastPoint.byClass.EMERGENCY_RESERVE?.marketValueBRL ?? 0
   );
+  const pensionValueBRL = round2(lastPoint.pension?.marketValueBRL ?? 0);
   const currentValueBRL = round2(
-    includeReserve ? investedOnlyValueBRL + reserveValueBRL : investedOnlyValueBRL
+    investedOnlyValueBRL +
+      (includeReserve ? reserveValueBRL : 0) +
+      (includePension ? pensionValueBRL : 0)
   );
 
   // Aggregate net contributions by calendar month ("YYYY-MM")
   const monthlyContributions = new Map<string, number>();
   for (const pt of points) {
     const ym = pt.date.slice(0, 7);
-    const { netContributionBRL } = sumClassValues(pt, activeClasses);
+    const { netContributionBRL } = sumClassValues(
+      pt,
+      activeClasses,
+      includePension
+    );
     monthlyContributions.set(
       ym,
       (monthlyContributions.get(ym) ?? 0) + netContributionBRL
@@ -299,7 +314,8 @@ export function extractProjectionBaseline(
   for (const pt of points) {
     const { marketValueBRL, netContributionBRL } = sumClassValues(
       pt,
-      activeClasses
+      activeClasses,
+      includePension
     );
 
     if (firstActiveDate === null) {
@@ -362,6 +378,7 @@ export function extractProjectionBaseline(
     currentValueBRL,
     investedOnlyValueBRL,
     reserveValueBRL,
+    pensionValueBRL,
     averageMonthlyContribution,
     monthsUsedByWindow,
     closedMonthsAvailable: closedMonths.length,
