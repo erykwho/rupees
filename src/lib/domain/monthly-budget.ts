@@ -103,6 +103,20 @@ export interface MonthlyBudgetTotals {
   pendingAllocationCount: number;
 }
 
+export interface MonthlySectionSummary {
+  totalCount: number;
+  openCount: number;
+  completedCount: number;
+  totalBRL: number;
+  openBRL: number;
+  completedBRL: number;
+}
+
+export interface DepositAllocationBreakdown {
+  savings: MonthlySectionSummary;
+  longTerm: MonthlySectionSummary;
+}
+
 export interface MonthlyBudgetSummary {
   id: string;
   year: number;
@@ -233,6 +247,65 @@ export function computeCheckingBalanceDelta(params: {
   const completedSign = isInflow ? 1 : -1;
   const direction = params.nextCompleted ? 1 : -1;
   return roundMoney(absAmount * completedSign * direction);
+}
+
+/**
+ * Computes item counts and BRL totals split into open (pending), completed, and
+ * overall values for a single monthly budget section (regular expenses,
+ * unexpected expenses, incomes, deposit allocations, or withdrawal allocations).
+ */
+export function computeMonthlySectionSummary<T>(
+  items: readonly T[],
+  getAmount: (item: T) => number,
+  isCompleted: (item: T) => boolean
+): MonthlySectionSummary {
+  let openCount = 0;
+  let completedCount = 0;
+  let totalRaw = 0;
+  let openRaw = 0;
+  let completedRaw = 0;
+
+  for (const item of items) {
+    const amount = roundMoney(getAmount(item));
+    totalRaw += amount;
+    if (isCompleted(item)) {
+      completedCount += 1;
+      completedRaw += amount;
+    } else {
+      openCount += 1;
+      openRaw += amount;
+    }
+  }
+
+  return {
+    totalCount: items.length,
+    openCount,
+    completedCount,
+    totalBRL: roundMoney(totalRaw),
+    openBRL: roundMoney(openRaw),
+    completedBRL: roundMoney(completedRaw),
+  };
+}
+
+/**
+ * Splits deposit allocations into Caixinhas (SAVINGS_DEPOSIT) and Long-Term
+ * (LONG_TERM_DEPOSIT) totals and open sums, ignoring any SAVINGS_WITHDRAWAL rows.
+ */
+export function computeDepositAllocationBreakdown(
+  allocations: readonly MonthlyAllocationItem[]
+): DepositAllocationBreakdown {
+  return {
+    savings: computeMonthlySectionSummary(
+      allocations.filter((item) => item.kind === "SAVINGS_DEPOSIT"),
+      (item) => item.amount,
+      (item) => item.isExecuted
+    ),
+    longTerm: computeMonthlySectionSummary(
+      allocations.filter((item) => item.kind === "LONG_TERM_DEPOSIT"),
+      (item) => item.amount,
+      (item) => item.isExecuted
+    ),
+  };
 }
 
 export function computeMonthlyBudgetSummary(

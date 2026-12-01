@@ -33,7 +33,10 @@ import {
   type MonthlyExpenseCategoryKey,
   type MonthlyExpenseWithShare,
   type MonthlyIncomeItem,
+  type MonthlySectionSummary,
   computeCheckingBalanceDelta,
+  computeDepositAllocationBreakdown,
+  computeMonthlySectionSummary,
   formatMonthLongPtBR,
   formatMonthShortPtBR,
   getAdjacentYearMonth,
@@ -144,6 +147,133 @@ function getCategoryBadgeClass(cat: MonthlyExpenseCategoryKey): string {
   }
 }
 
+type MonthlySectionTone =
+  | "expense"
+  | "unexpected"
+  | "income"
+  | "deposit"
+  | "withdrawal";
+
+interface MonthlySectionHeaderProps {
+  title: string;
+  summary: MonthlySectionSummary;
+  settledLabel: string;
+  tone: MonthlySectionTone;
+  isPrivate: boolean;
+  children?: React.ReactNode;
+}
+
+function MonthlySectionHeader({
+  title,
+  summary,
+  settledLabel,
+  tone,
+  isPrivate,
+  children,
+}: MonthlySectionHeaderProps) {
+  const isUnexpected = tone === "unexpected";
+  const hasOpen = summary.openCount > 0;
+
+  const openDotClass =
+    tone === "expense" || tone === "unexpected"
+      ? "border-rose-500 dark:border-rose-400"
+      : tone === "income"
+        ? "border-emerald-600 dark:border-emerald-400"
+        : tone === "withdrawal"
+          ? "border-amber-600 dark:border-amber-400"
+          : "border-brand-600 dark:border-brand-400";
+
+  const openAmountClass = !hasOpen
+    ? "text-emerald-700 dark:text-emerald-400"
+    : tone === "expense" || tone === "unexpected"
+      ? "text-rose-600 dark:text-rose-400"
+      : tone === "income"
+        ? "text-emerald-700 dark:text-emerald-400"
+        : tone === "withdrawal"
+          ? "text-amber-700 dark:text-amber-400"
+          : "text-slate-900 dark:text-slate-100";
+
+  return (
+    <div
+      className={cn(
+        "border-b px-4 py-2.5",
+        isUnexpected
+          ? "border-amber-100 bg-amber-50/40 dark:border-amber-900/40 dark:bg-amber-950/20"
+          : "border-slate-100 dark:border-slate-800"
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2
+          className={cn(
+            "truncate text-xs font-bold",
+            isUnexpected
+              ? "text-amber-900 dark:text-amber-300"
+              : "text-slate-700 dark:text-slate-300"
+          )}
+        >
+          {title} ({summary.totalCount})
+        </h2>
+        <span
+          className={cn(
+            "shrink-0 font-mono text-[11px] font-medium tabular-nums",
+            isUnexpected
+              ? "text-amber-800/80 dark:text-amber-300/80"
+              : "text-slate-500 dark:text-slate-400"
+          )}
+        >
+          {summary.totalCount > 0 ? "Total " : ""}
+          {maskBRL(summary.totalBRL, isPrivate)}
+        </span>
+      </div>
+
+      {summary.totalCount > 0 && (
+        <div className="mt-1 flex items-center justify-between gap-2">
+          <span
+            className={cn(
+              "inline-flex min-w-0 items-center gap-1.5 truncate text-[11px] font-medium",
+              hasOpen
+                ? isUnexpected
+                  ? "text-amber-800/90 dark:text-amber-200/80"
+                  : "text-slate-500 dark:text-slate-400"
+                : "text-emerald-700 dark:text-emerald-400"
+            )}
+          >
+            {hasOpen ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "h-2 w-2 shrink-0 rounded-full border-[1.5px]",
+                    openDotClass
+                  )}
+                />
+                <span className="truncate">
+                  Em aberto ({summary.openCount})
+                </span>
+              </>
+            ) : (
+              <>
+                <Check className="h-3 w-3 shrink-0 stroke-[2.5]" />
+                <span className="truncate">{settledLabel}</span>
+              </>
+            )}
+          </span>
+          <span
+            className={cn(
+              "shrink-0 font-mono text-xs font-bold tabular-nums",
+              openAmountClass
+            )}
+          >
+            {maskBRL(summary.openBRL, isPrivate)}
+          </span>
+        </div>
+      )}
+
+      {children}
+    </div>
+  );
+}
+
 export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
   const router = useRouter();
   const { isPrivate } = usePrivacy();
@@ -237,6 +367,35 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
   const selectedLabelLong = formatMonthLongPtBR(
     data.selectedYear,
     data.selectedMonth
+  );
+
+  const regularExpenseSummary = computeMonthlySectionSummary(
+    budget?.regularExpenses ?? [],
+    (e) => e.amount,
+    (e) => e.isPaid
+  );
+  const unexpectedExpenseSummary = computeMonthlySectionSummary(
+    budget?.unexpectedExpenses ?? [],
+    (e) => e.amount,
+    (e) => e.isPaid
+  );
+  const incomeSummary = computeMonthlySectionSummary(
+    budget?.incomes ?? [],
+    (i) => i.amount,
+    (i) => i.isReceived
+  );
+  const depositAllocSummary = computeMonthlySectionSummary(
+    budget?.depositAllocations ?? [],
+    (a) => a.amount,
+    (a) => a.isExecuted
+  );
+  const depositBreakdown = computeDepositAllocationBreakdown(
+    budget?.depositAllocations ?? []
+  );
+  const withdrawalAllocSummary = computeMonthlySectionSummary(
+    budget?.withdrawalAllocations ?? [],
+    (a) => a.amount,
+    (a) => a.isExecuted
   );
 
   async function loadMonth(year: number, month: number) {
@@ -1150,7 +1309,14 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <span className="font-mono text-xs font-bold text-slate-900 tabular-nums sm:text-sm dark:text-slate-100">
+          <span
+            className={cn(
+              "font-mono text-xs font-bold tabular-nums sm:text-sm",
+              item.isExecuted
+                ? "text-slate-400 dark:text-slate-500"
+                : "text-slate-900 dark:text-slate-100"
+            )}
+          >
             {maskBRL(item.amount, isPrivate)}
           </span>
           <button
@@ -1242,7 +1408,14 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
-        <span className="font-mono text-xs font-bold text-amber-700 tabular-nums sm:text-sm dark:text-amber-400">
+        <span
+          className={cn(
+            "font-mono text-xs font-bold tabular-nums sm:text-sm",
+            item.isExecuted
+              ? "text-slate-400 dark:text-slate-500"
+              : "text-amber-700 dark:text-amber-400"
+          )}
+        >
           +{maskBRL(item.amount, isPrivate)}
         </span>
         <button
@@ -1605,17 +1778,13 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
               </div>
 
               <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-                <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
-                  <h2 className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    Despesas do mês ({budget.regularExpenses.length})
-                  </h2>
-                  <span className="font-mono text-xs font-semibold text-slate-500 tabular-nums dark:text-slate-400">
-                    {maskBRL(
-                      budget.regularExpenses.reduce((s, e) => s + e.amount, 0),
-                      isPrivate
-                    )}
-                  </span>
-                </div>
+                <MonthlySectionHeader
+                  title="Despesas do mês"
+                  summary={regularExpenseSummary}
+                  settledLabel="Tudo pago"
+                  tone="expense"
+                  isPrivate={isPrivate}
+                />
 
                 {budget.regularExpenses.length === 0 ? (
                   <div className="px-4 py-8 text-center text-xs text-slate-400 dark:text-slate-500">
@@ -1639,20 +1808,13 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
 
               {budget.unexpectedExpenses.length > 0 && (
                 <section className="overflow-hidden rounded-2xl border border-amber-200/80 bg-white shadow-2xs dark:border-amber-900/50 dark:bg-slate-900">
-                  <div className="flex items-center justify-between border-b border-amber-100 bg-amber-50/40 px-4 py-2.5 dark:border-amber-900/40 dark:bg-amber-950/20">
-                    <h2 className="text-xs font-bold text-amber-900 dark:text-amber-300">
-                      Outros / Inesperados ({budget.unexpectedExpenses.length})
-                    </h2>
-                    <span className="font-mono text-xs font-semibold text-amber-800 tabular-nums dark:text-amber-300">
-                      {maskBRL(
-                        budget.unexpectedExpenses.reduce(
-                          (s, e) => s + e.amount,
-                          0
-                        ),
-                        isPrivate
-                      )}
-                    </span>
-                  </div>
+                  <MonthlySectionHeader
+                    title="Outros / Inesperados"
+                    summary={unexpectedExpenseSummary}
+                    settledLabel="Tudo pago"
+                    tone="unexpected"
+                    isPrivate={isPrivate}
+                  />
                   <SortableReorderList
                     contextId="monthly-unexpected-expenses"
                     items={budget.unexpectedExpenses}
@@ -1690,6 +1852,14 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
               </div>
 
               <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+                <MonthlySectionHeader
+                  title="Receitas do mês"
+                  summary={incomeSummary}
+                  settledLabel="Tudo recebido"
+                  tone="income"
+                  isPrivate={isPrivate}
+                />
+
                 {budget.incomes.length === 0 ? (
                   <div className="px-4 py-8 text-center text-xs text-slate-400 dark:text-slate-500">
                     Nenhuma receita cadastrada neste mês.
@@ -1746,14 +1916,77 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
 
               {/* Aportes planejados */}
               <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-                <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
-                  <h2 className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    Objetivos e Investimentos ({budget.depositAllocations.length})
-                  </h2>
-                  <span className="font-mono text-xs font-semibold text-slate-500 tabular-nums dark:text-slate-400">
-                    {maskBRL(budget.totals.plannedInvestmentsBRL, isPrivate)}
-                  </span>
-                </div>
+                <MonthlySectionHeader
+                  title="Objetivos e Investimentos"
+                  summary={depositAllocSummary}
+                  settledLabel="Tudo concluído"
+                  tone="deposit"
+                  isPrivate={isPrivate}
+                >
+                  {budget.depositAllocations.length > 0 && (
+                    <div className="mt-2.5 grid grid-cols-2 gap-2">
+                      <div className="rounded-xl border border-teal-200/70 bg-teal-50/50 px-2.5 py-2 dark:border-teal-900/50 dark:bg-teal-950/25">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="inline-flex min-w-0 items-center gap-1 text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                            <PiggyBank className="h-3 w-3 shrink-0" />
+                            <span className="truncate">Caixinhas</span>
+                          </span>
+                          <span className="shrink-0 font-mono text-[10px] font-semibold text-teal-700/70 tabular-nums dark:text-teal-300/70">
+                            ({depositBreakdown.savings.totalCount})
+                          </span>
+                        </div>
+                        <p className="mt-0.5 font-mono text-xs font-bold text-slate-900 tabular-nums dark:text-slate-100">
+                          {maskBRL(depositBreakdown.savings.totalBRL, isPrivate)}
+                        </p>
+                        <p
+                          className={cn(
+                            "mt-0.5 truncate font-mono text-[10px] tabular-nums",
+                            depositBreakdown.savings.totalCount > 0 &&
+                              depositBreakdown.savings.openCount === 0
+                              ? "font-medium text-emerald-700 dark:text-emerald-400"
+                              : "text-slate-500 dark:text-slate-400"
+                          )}
+                        >
+                          {depositBreakdown.savings.totalCount === 0
+                            ? "Sem aportes"
+                            : depositBreakdown.savings.openCount > 0
+                              ? `Aberto ${maskBRL(depositBreakdown.savings.openBRL, isPrivate)}`
+                              : "Tudo concluído"}
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/50 px-2.5 py-2 dark:border-emerald-900/50 dark:bg-emerald-950/25">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="inline-flex min-w-0 items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                            <Compass className="h-3 w-3 shrink-0" />
+                            <span className="truncate">Longo prazo</span>
+                          </span>
+                          <span className="shrink-0 font-mono text-[10px] font-semibold text-emerald-700/70 tabular-nums dark:text-emerald-300/70">
+                            ({depositBreakdown.longTerm.totalCount})
+                          </span>
+                        </div>
+                        <p className="mt-0.5 font-mono text-xs font-bold text-slate-900 tabular-nums dark:text-slate-100">
+                          {maskBRL(depositBreakdown.longTerm.totalBRL, isPrivate)}
+                        </p>
+                        <p
+                          className={cn(
+                            "mt-0.5 truncate font-mono text-[10px] tabular-nums",
+                            depositBreakdown.longTerm.totalCount > 0 &&
+                              depositBreakdown.longTerm.openCount === 0
+                              ? "font-medium text-emerald-700 dark:text-emerald-400"
+                              : "text-slate-500 dark:text-slate-400"
+                          )}
+                        >
+                          {depositBreakdown.longTerm.totalCount === 0
+                            ? "Sem aportes"
+                            : depositBreakdown.longTerm.openCount > 0
+                              ? `Aberto ${maskBRL(depositBreakdown.longTerm.openBRL, isPrivate)}`
+                              : "Tudo concluído"}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </MonthlySectionHeader>
 
                 {budget.depositAllocations.length === 0 ? (
                   <div className="px-4 py-8 text-center text-xs text-slate-400 dark:text-slate-500">
@@ -1777,14 +2010,13 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
 
               {/* Resgates planejados (Para sacar de objetivos) */}
               <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-                <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
-                  <h2 className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    Para sacar de objetivos ({budget.withdrawalAllocations.length})
-                  </h2>
-                  <span className="font-mono text-xs font-semibold text-amber-700 tabular-nums dark:text-amber-400">
-                    {maskBRL(budget.totals.totalSavingsWithdrawalsBRL, isPrivate)}
-                  </span>
-                </div>
+                <MonthlySectionHeader
+                  title="Para sacar de objetivos"
+                  summary={withdrawalAllocSummary}
+                  settledLabel="Tudo sacado"
+                  tone="withdrawal"
+                  isPrivate={isPrivate}
+                />
 
                 {budget.withdrawalAllocations.length === 0 ? (
                   <div className="px-4 py-6 text-center text-xs text-slate-400 dark:text-slate-500">
