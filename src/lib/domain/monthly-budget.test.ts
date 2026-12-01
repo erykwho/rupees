@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   buildClonedMonthPayload,
   computeCheckingBalanceDelta,
+  computeDepositAllocationBreakdown,
   computeMonthlyBudgetSummary,
+  computeMonthlySectionSummary,
   formatMonthLongPtBR,
   formatMonthShortPtBR,
   getAdjacentYearMonth,
@@ -229,5 +231,164 @@ describe("monthly-budget domain engine", () => {
     expect(formatMonthLongPtBR(2026, 12)).toBe("Dezembro de 2026");
     expect(getAdjacentYearMonth(2026, 12, 1)).toEqual({ year: 2027, month: 1 });
     expect(getAdjacentYearMonth(2026, 1, -1)).toEqual({ year: 2025, month: 12 });
+  });
+
+  it("computes open, completed, and total sums per section for expenses, incomes, and allocations", () => {
+    const regularExpenses = [
+      { amount: 4600, isPaid: false },
+      { amount: 13000, isPaid: true },
+      { amount: 6200, isPaid: true },
+      { amount: 1000, isPaid: false },
+      { amount: 5708.68, isPaid: true },
+      { amount: 683.78, isPaid: true },
+      { amount: 70, isPaid: true },
+      { amount: 550, isPaid: false },
+      { amount: 0, isPaid: true },
+    ];
+    expect(
+      computeMonthlySectionSummary(
+        regularExpenses,
+        (e) => e.amount,
+        (e) => e.isPaid
+      )
+    ).toEqual({
+      totalCount: 9,
+      openCount: 3,
+      completedCount: 6,
+      totalBRL: 31812.46,
+      openBRL: 6150,
+      completedBRL: 25662.46,
+    });
+
+    const incomes = [
+      { amount: 9562.98, isReceived: true },
+      { amount: 6341.99, isReceived: false },
+      { amount: 1200.01, isReceived: false },
+    ];
+    expect(
+      computeMonthlySectionSummary(
+        incomes,
+        (i) => i.amount,
+        (i) => i.isReceived
+      )
+    ).toEqual({
+      totalCount: 3,
+      openCount: 2,
+      completedCount: 1,
+      totalBRL: 17104.98,
+      openBRL: 7542,
+      completedBRL: 9562.98,
+    });
+
+    const allSettledAllocations = [
+      { amount: 500.1, isExecuted: true },
+      { amount: 250.2, isExecuted: true },
+    ];
+    expect(
+      computeMonthlySectionSummary(
+        allSettledAllocations,
+        (a) => a.amount,
+        (a) => a.isExecuted
+      )
+    ).toEqual({
+      totalCount: 2,
+      openCount: 0,
+      completedCount: 2,
+      totalBRL: 750.3,
+      openBRL: 0,
+      completedBRL: 750.3,
+    });
+
+    expect(
+      computeMonthlySectionSummary(
+        [] as Array<{ amount: number; isPaid: boolean }>,
+        (e) => e.amount,
+        (e) => e.isPaid
+      )
+    ).toEqual({
+      totalCount: 0,
+      openCount: 0,
+      completedCount: 0,
+      totalBRL: 0,
+      openBRL: 0,
+      completedBRL: 0,
+    });
+  });
+
+  it("splits deposit allocations into Caixinhas and Long-Term totals while ignoring withdrawals", () => {
+    const breakdown = computeDepositAllocationBreakdown([
+      {
+        id: "a1",
+        kind: "LONG_TERM_DEPOSIT",
+        name: "Carteira Ações",
+        savingsGoalId: null,
+        amount: 2500,
+        isExecuted: false,
+        linkedMovementId: null,
+        isRecurring: true,
+        sortOrder: 0,
+      },
+      {
+        id: "a2",
+        kind: "LONG_TERM_DEPOSIT",
+        name: "Tesouro IPCA",
+        savingsGoalId: null,
+        amount: 1000,
+        isExecuted: true,
+        linkedMovementId: null,
+        isRecurring: true,
+        sortOrder: 1,
+      },
+      {
+        id: "a3",
+        kind: "SAVINGS_DEPOSIT",
+        name: "Reserva de Emergência",
+        savingsGoalId: "g-res",
+        amount: 500,
+        isExecuted: true,
+        linkedMovementId: "m-1",
+        isRecurring: true,
+        sortOrder: 2,
+      },
+      {
+        id: "a4",
+        kind: "SAVINGS_DEPOSIT",
+        name: "Viagem",
+        savingsGoalId: "g-trip",
+        amount: 300.5,
+        isExecuted: false,
+        linkedMovementId: null,
+        isRecurring: true,
+        sortOrder: 3,
+      },
+      {
+        id: "a5",
+        kind: "SAVINGS_WITHDRAWAL",
+        name: "Saque Reforma",
+        savingsGoalId: "g-ref",
+        amount: 5000,
+        isExecuted: false,
+        linkedMovementId: null,
+        isRecurring: false,
+        sortOrder: 4,
+      },
+    ]);
+
+    expect(breakdown.savings).toEqual({
+      totalCount: 2,
+      openCount: 1,
+      completedCount: 1,
+      totalBRL: 800.5,
+      openBRL: 300.5,
+      completedBRL: 500,
+    });
+    expect(breakdown.longTerm).toEqual({
+      totalCount: 2,
+      openCount: 1,
+      completedCount: 1,
+      totalBRL: 3500,
+      openBRL: 2500,
+      completedBRL: 1000,
+    });
   });
 });
