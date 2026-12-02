@@ -18,6 +18,7 @@ import {
   readOfflinePrewarmEnabled,
   writeOfflinePrewarmEnabled,
 } from "@/lib/offline/network-state";
+import { FULL_PREWARM_ROUTES } from "@/lib/offline/prewarm";
 import { cn } from "@/lib/utils";
 
 const prewarmPrefListeners = new Set<() => void>();
@@ -194,7 +195,7 @@ export function OfflineSettingsSection() {
             Telas salvas
           </p>
           <p className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">
-            {cachedRoutes.length}
+            {cachedRoutes.length}/{FULL_PREWARM_ROUTES.length}
           </p>
         </div>
         <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-2 dark:border-slate-800 dark:bg-slate-800/40">
@@ -234,7 +235,7 @@ export function OfflineSettingsSection() {
         <span>
           {lastUpdateLabel
             ? `Última sincronização: ${lastUpdateLabel}`
-            : "Ainda não pré-carregado"}
+            : "Sincronizando em segundo plano"}
         </span>
       </div>
 
@@ -242,11 +243,11 @@ export function OfflineSettingsSection() {
       <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/50 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-800/30">
         <div className="min-w-0">
           <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-            Pré-carregar telas principais automaticamente
+            Pré-carregar todas as telas automaticamente
           </p>
           <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            Mantém Início, Mês, Caixinhas, Carteira e Aporte prontos quando há
-            Wi-Fi/4G.
+            Salva em segundo plano as {FULL_PREWARM_ROUTES.length} telas do app
+            ao abrir no Wi-Fi/4G, começando pelos pilares principais.
           </p>
         </div>
 
@@ -254,7 +255,7 @@ export function OfflineSettingsSection() {
           type="button"
           role="switch"
           aria-checked={prewarmEnabled}
-          aria-label="Pré-carregar telas principais automaticamente"
+          aria-label="Pré-carregar todas as telas automaticamente"
           onClick={handleTogglePrewarm}
           className={cn(
             "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500",

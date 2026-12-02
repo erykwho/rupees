@@ -53,7 +53,7 @@ Mobile-first personal investment tracker (**PWA**) for Brazilian equities & FIIs
 9. **Offline & Weak-Network Resilience (`src/app/sw.js/route.ts`, `src/app/offline/page.tsx`, `src/lib/offline/*`, `src/lib/idempotency.ts`):**
    - Turbopack-native Service Worker (`/sw.js`, `Cache-Control: no-cache`, build-versioned) caches immutable static assets and user-partitioned HTML/read-API responses with weak-network timeout fallback; it MUST NEVER cache `/login`, `/unlock`, `/api/auth/**`, `/api/security/**`, `/api/health`, RSC flight payloads (`RSC: 1`), redirects, or `401`/`423` responses, and purges user caches immediately on sign-out, account switch, or `401`.
    - Daily offline mutations (`/mes` balance/items/toggles, `/caixinhas` movements, `/lancamentos` & `/aporte` new transactions) queue in user-scoped IndexedDB (`outbox`) with optimistic local preview, Privacy Mode masking (`displayMeta`), and FIFO sync via `X-Idempotency-Key` backed by `IdempotencyRecord` (`@@unique([userId, key, endpoint])`) to prevent duplicate writes on flaky mobile connections.
-   - Background pre-warming warms the 5 core routes (`/`, `/mes`, `/caixinhas`, `/carteira`, `/aporte`) on good connections (30-min cooldown, toggled via `rupees-offline-prewarm-enabled`), with manual refresh/clear controls in `/configuracoes`.
+   - Background pre-warming automatically warms all 13 readable screens (`FULL_PREWARM_ROUTES`, prioritizing the 5 core routes first, then the remaining 8 screens with concurrency 2 and low priority) on good connections, automatically filling missing routes after deploys and applying a 30-min full-refresh cooldown (toggled via `rupees-offline-prewarm-enabled`), with manual refresh/clear controls in `/configuracoes`.
 
 ## Core Domain Business Rules
 

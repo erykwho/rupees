@@ -367,7 +367,8 @@ export function NetworkStatusProvider({
       if (!cancelled) {
         setSwReady(true);
       }
-      // Immediately cache the currently open page so going offline right away works
+      // Immediately cache the currently open page so going offline right away works,
+      // without stamping lastPrewarmAt (so the full 2-tier background prewarm still runs).
       if (
         !cancelled &&
         typeof window !== "undefined" &&
@@ -375,7 +376,11 @@ export function NetworkStatusProvider({
       ) {
         const currentRoute = `${window.location.pathname}${window.location.search}`;
         if (currentRoute && currentRoute !== "/offline") {
-          void prewarmOfflineRoutes({ routes: [currentRoute] }).then(() => {
+          void prewarmOfflineRoutes({
+            routes: [currentRoute],
+            concurrency: 1,
+            markComplete: false,
+          }).then(() => {
             if (!cancelled) {
               void refreshCacheStats();
             }
@@ -624,13 +629,16 @@ export function NetworkStatusProvider({
     }
   }, [appLockEnabled, appLockExpiresAtMs, isOffline, nowTickMs]);
 
-  // Gentle background pre-warming of the 5 core routes when online and idle
+  // Lightweight 2-tier background pre-warming of all 13 readable routes when online & idle
   useEffect(() => {
     if (isOffline || isSlow || isLockedOffline || !swReady) return;
     const controller = new AbortController();
+    let idleId: number | null = null;
 
-    const timerId = window.setTimeout(() => {
+    const runPrewarm = () => {
+      if (controller.signal.aborted) return;
       void maybeRunBackgroundPrewarm({
+        userId,
         isOnline: !isOffline,
         isLockedOffline,
         connectionHint: readBrowserConnectionHint(),
@@ -640,13 +648,27 @@ export function NetworkStatusProvider({
           void refreshCacheStats();
         }
       });
-    }, 3500);
+    };
+
+    const timerId = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === "function") {
+        idleId = window.requestIdleCallback(runPrewarm, { timeout: 2000 });
+      } else {
+        runPrewarm();
+      }
+    }, 800);
 
     return () => {
       window.clearTimeout(timerId);
+      if (
+        idleId !== null &&
+        typeof window.cancelIdleCallback === "function"
+      ) {
+        window.cancelIdleCallback(idleId);
+      }
       controller.abort();
     };
-  }, [isLockedOffline, isOffline, isSlow, refreshCacheStats, swReady]);
+  }, [isLockedOffline, isOffline, isSlow, refreshCacheStats, swReady, userId]);
 
   // Clean up toast timer on unmount
   useEffect(() => {
