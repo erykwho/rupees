@@ -3,7 +3,7 @@ export const dynamic = "force-static";
 const SW_VERSION = (
   process.env.VERCEL_GIT_COMMIT_SHA ||
   process.env.VERCEL_DEPLOYMENT_ID ||
-  "dev-v2"
+  "dev-v3"
 )
   .replace(/[^a-zA-Z0-9_-]/g, "")
   .slice(0, 12);
@@ -64,6 +64,29 @@ let sessionContext = {
   appLockExpiresAtMs: null,
   slowMode: false,
 };
+
+/**
+ * Creates a Safari/WebKit-safe background task tracker by calling
+ * event.waitUntil() synchronously during the fetch event dispatch.
+ * Calling event.waitUntil() asynchronously inside .then() throws
+ * InvalidStateError in iOS Safari/WebKit.
+ */
+function attachBackgroundTracker(event) {
+  const tasks = [];
+  let resolveDone;
+  const donePromise = new Promise((resolve) => {
+    resolveDone = resolve;
+  });
+  event.waitUntil(donePromise);
+  return {
+    track(promise) {
+      tasks.push(Promise.resolve(promise).catch(() => {}));
+    },
+    finish() {
+      Promise.all(tasks).finally(() => resolveDone());
+    },
+  };
+}
 
 function readSessionMetaFromIdb() {
   return new Promise((resolve) => {
@@ -194,6 +217,10 @@ function buildCanonicalPageUrl(urlObj) {
   return clean.href;
 }
 
+function buildPathnameOnlyUrl(urlObj) {
+  return new URL(urlObj.pathname, self.location.origin).href;
+}
+
 function buildCleanHeaders(originalHeaders, extraHeaders) {
   const headers = new Headers(originalHeaders);
   STRIP_CACHE_HEADERS.forEach((h) => headers.delete(h));
@@ -242,9 +269,17 @@ async function cacheStaticUrlList(urls) {
         const res = await fetch(resolved.href, { credentials: "same-origin" });
         if (!res || !res.ok) return;
 
-        await cache.put(resolved.href, res.clone());
+        const bodyBuf = await res.arrayBuffer();
+        const headers = buildCleanHeaders(res.headers, {
+          "Content-Type":
+            res.headers.get("content-type") || "application/octet-stream",
+        });
+        await cache.put(
+          resolved.href,
+          new Response(bodyBuf, { status: 200, headers })
+        );
         if (resolved.pathname.endsWith(".css")) {
-          const cssText = await res.text().catch(() => "");
+          const cssText = new TextDecoder().decode(bodyBuf);
           if (cssText) cssAssetsToScan.push(cssText);
         }
       } catch {
@@ -270,7 +305,15 @@ async function cacheStaticUrlList(urls) {
             if (existing) return;
             const res = await fetch(resolved.href, { credentials: "same-origin" });
             if (res && res.ok) {
-              await cache.put(resolved.href, res);
+              const bodyBuf = await res.arrayBuffer();
+              const headers = buildCleanHeaders(res.headers, {
+                "Content-Type":
+                  res.headers.get("content-type") || "application/octet-stream",
+              });
+              await cache.put(
+                resolved.href,
+                new Response(bodyBuf, { status: 200, headers })
+              );
             }
           } catch {
             // Ignore font prefetch failure
@@ -281,24 +324,32 @@ async function cacheStaticUrlList(urls) {
   }
 }
 
-async function cacheHtmlDocument(cache, canonicalUrl, response) {
-  try {
-    const htmlText = await response.clone().text();
-    const headers = buildCleanHeaders(response.headers, {
-      "Content-Type": "text/html; charset=utf-8",
-      "X-Rupees-Cached-At": new Date().toISOString(),
-    });
-    await cache.put(
-      canonicalUrl,
-      new Response(htmlText, { status: 200, headers })
-    );
-    const subresources = extractNextStaticUrls(htmlText);
-    if (subresources.length > 0) {
-      await cacheStaticUrlList(subresources);
-    }
-  } catch {
-    // Ignore cache write failure
+async function storeHtmlAndExtractStatic(pageCache, canonicalUrl, response) {
+  const htmlText = await response.clone().text();
+  const headers = buildCleanHeaders(response.headers, {
+    "Content-Type": "text/html; charset=utf-8",
+    "X-Rupees-Cached-At": new Date().toISOString(),
+  });
+  await pageCache.put(
+    canonicalUrl,
+    new Response(htmlText, { status: 200, headers })
+  );
+  return extractNextStaticUrls(htmlText);
+}
+
+async function matchCachedPage(pageCache, urlObj) {
+  if (!pageCache) return null;
+  const exactUrl = buildCanonicalPageUrl(urlObj);
+  const exact = await pageCache.match(exactUrl, { ignoreVary: true });
+  if (exact) return exact;
+
+  // Fallback to pathname-only match when URL has query params (e.g. /aporte?valor=1000)
+  if (urlObj.search) {
+    const pathOnlyUrl = buildPathnameOnlyUrl(urlObj);
+    const pathMatch = await pageCache.match(pathOnlyUrl, { ignoreVary: true });
+    if (pathMatch) return pathMatch;
   }
+  return null;
 }
 
 self.addEventListener("install", (event) => {
@@ -312,7 +363,7 @@ self.addEventListener("install", (event) => {
               const res = await fetch(new Request(url, { cache: "reload" }));
               if (!res || !res.ok) return;
               if (url === "/offline") {
-                const htmlText = await res.clone().text();
+                const htmlText = await res.text();
                 const headers = buildCleanHeaders(res.headers, {
                   "Content-Type": "text/html; charset=utf-8",
                 });
@@ -322,7 +373,16 @@ self.addEventListener("install", (event) => {
                 );
                 await cacheStaticUrlList(extractNextStaticUrls(htmlText));
               } else {
-                await cache.put(new URL(url, self.location.origin).href, res);
+                const bodyBuf = await res.arrayBuffer();
+                const headers = buildCleanHeaders(res.headers, {
+                  "Content-Type":
+                    res.headers.get("content-type") ||
+                    "application/octet-stream",
+                });
+                await cache.put(
+                  new URL(url, self.location.origin).href,
+                  new Response(bodyBuf, { status: 200, headers })
+                );
               }
             } catch {
               // Ignore precache item failure
@@ -425,7 +485,20 @@ async function handleStaticRequest(request) {
     response.ok &&
     (response.type === "basic" || response.type === "cors")
   ) {
-    cache.put(request.url, response.clone()).catch(() => {});
+    try {
+      const cloned = response.clone();
+      const bodyBuf = await cloned.arrayBuffer();
+      const headers = buildCleanHeaders(cloned.headers, {
+        "Content-Type":
+          cloned.headers.get("content-type") || "application/octet-stream",
+      });
+      await cache.put(
+        request.url,
+        new Response(bodyBuf, { status: 200, headers })
+      );
+    } catch {
+      // Ignore cache write errors
+    }
   }
   return response;
 }
@@ -438,13 +511,18 @@ async function handleOfflineFallback(isLocked) {
   const offlineUrl = new URL("/offline", self.location.origin).href;
   const cachedOffline = await cache.match(offlineUrl, { ignoreVary: true });
   if (cachedOffline) {
-    return cachedOffline;
+    return withCacheHeaders(cachedOffline, {
+      "X-Rupees-Offline-Fallback": "1",
+    });
   }
   return new Response(
     "<!DOCTYPE html><html lang='pt-BR'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Rupees — Sem internet</title></head><body style='font-family:system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px;text-align:center'><div><h1>Sem conexão com a internet</h1><p>Reconecte-se para atualizar seus dados no Rupees.</p></div></body></html>",
     {
       status: 200,
-      headers: { "Content-Type": "text/html; charset=utf-8" },
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "X-Rupees-Offline-Fallback": "1",
+      },
     }
   );
 }
@@ -452,20 +530,15 @@ async function handleOfflineFallback(isLocked) {
 /**
  * Handles Next.js App Router RSC flight requests (RSC: 1 / ?_rsc=...).
  * Never caches raw RSC payloads (to avoid Next-Router-State-Tree mismatches).
- * Instead, when offline or timed out, returns a non-RSC 503 HTML response so
- * Next.js's own fetchServerResponse triggers clean MPA navigation into
- * handleNavigationRequest — serving the SW-cached HTML without crashing into error.tsx.
+ * When offline or timed out, returns a non-RSC 503 HTML response so Next.js's
+ * fetchServerResponse triggers clean MPA navigation into handleNavigationRequest.
  */
-async function handleRscRequest(event, urlObj) {
-  const request = event.request;
+async function handleRscRequest(request, urlObj) {
   const ctx = await resolveSessionContext();
-  const canonicalUrl = buildCanonicalPageUrl(urlObj);
   const pageCache = ctx.activeUserId
     ? await caches.open(getPageCacheName(ctx.activeUserId))
     : null;
-  const hasCachedPage = pageCache
-    ? Boolean(await pageCache.match(canonicalUrl, { ignoreVary: true }))
-    : false;
+  const hasCachedPage = Boolean(await matchCachedPage(pageCache, urlObj));
   const timeoutMs = hasCachedPage ? (ctx.slowMode ? 3500 : 8000) : 15000;
 
   try {
@@ -486,148 +559,223 @@ async function handleRscRequest(event, urlObj) {
   }
 }
 
-async function handleNavigationRequest(event, urlObj) {
-  const request = event.request;
+async function handlePrewarmRequest(request, urlObj) {
   const ctx = await resolveSessionContext();
   const userId = ctx.activeUserId;
-  const canonicalUrl = buildCanonicalPageUrl(urlObj);
-  const pageCache = userId ? await caches.open(getPageCacheName(userId)) : null;
-  const cachedResponse = pageCache
-    ? await pageCache.match(canonicalUrl, { ignoreVary: true })
-    : null;
+  if (!userId) {
+    return new Response("missing-session", {
+      status: 503,
+      headers: { "X-Rupees-Offline-Fallback": "1" },
+    });
+  }
 
-  const timeoutMs = cachedResponse ? (ctx.slowMode ? 3500 : 8000) : 15000;
-
-  const networkPromise = fetch(request).then(async (response) => {
+  try {
+    const response = await fetch(request);
     const finalUrl = response.url ? new URL(response.url) : urlObj;
     if (finalUrl.pathname === "/login") {
       await purgeUserCaches(null);
-      return response;
+      return new Response("unauthorized", { status: 401 });
     }
     if (finalUrl.pathname === "/unlock") {
       sessionContext.appLockExpiresAtMs = 0;
-      return response;
+      return new Response("locked", { status: 423 });
     }
     if (
-      response.ok &&
-      !response.redirected &&
-      userId &&
-      pageCache &&
-      (response.headers.get("content-type") || "").includes("text/html")
+      !response.ok ||
+      response.redirected ||
+      !(response.headers.get("content-type") || "").includes("text/html")
     ) {
-      event.waitUntil(cacheHtmlDocument(pageCache, canonicalUrl, response.clone()));
-    }
-    return response;
-  });
-
-  try {
-    if (cachedResponse) {
-      return await Promise.race([
-        networkPromise,
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("SW_TIMEOUT")), timeoutMs)
-        ),
-      ]);
-    }
-    return await networkPromise;
-  } catch {
-    event.waitUntil(networkPromise.catch(() => {}));
-
-    const freshCtx = await resolveSessionContext();
-    if (isLockedFailClosed(freshCtx)) {
-      return handleOfflineFallback(true);
-    }
-
-    if (cachedResponse) {
-      return withCacheHeaders(cachedResponse, {
-        "X-Rupees-Cache-Fallback": "1",
+      return new Response("skip", {
+        status: response.status || 503,
+        headers: { "X-Rupees-Offline-Fallback": "1" },
       });
     }
 
-    return handleOfflineFallback(false);
+    const pageCache = await caches.open(getPageCacheName(userId));
+    const canonicalUrl = buildCanonicalPageUrl(urlObj);
+    const subresources = await storeHtmlAndExtractStatic(
+      pageCache,
+      canonicalUrl,
+      response
+    );
+    if (subresources.length > 0) {
+      await cacheStaticUrlList(subresources);
+    }
+
+    return new Response("prewarmed", {
+      status: 200,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "X-Rupees-Prewarmed": "1",
+      },
+    });
+  } catch {
+    return new Response("offline", {
+      status: 503,
+      headers: { "X-Rupees-Offline-Fallback": "1" },
+    });
   }
 }
 
-async function handleApiGetRequest(event, urlObj) {
-  const request = event.request;
-  const ctx = await resolveSessionContext();
-  const userId = ctx.activeUserId;
-  const apiCache = userId ? await caches.open(getApiCacheName(userId)) : null;
-  const cacheKey = new URL(urlObj.pathname + urlObj.search, self.location.origin).href;
-  const cachedResponse = apiCache
-    ? await apiCache.match(cacheKey, { ignoreVary: true })
-    : null;
-  const timeoutMs = cachedResponse ? (ctx.slowMode ? 3500 : 8000) : 15000;
+async function handleNavigationRequest(request, urlObj, bg) {
+  try {
+    const ctx = await resolveSessionContext();
+    const userId = ctx.activeUserId;
+    const canonicalUrl = buildCanonicalPageUrl(urlObj);
+    const pageCache = userId ? await caches.open(getPageCacheName(userId)) : null;
+    const cachedResponse = await matchCachedPage(pageCache, urlObj);
 
-  const networkPromise = fetch(request).then(async (response) => {
-    if (response.status === 401) {
-      await purgeUserCaches(null);
+    const timeoutMs = cachedResponse ? (ctx.slowMode ? 3500 : 8000) : 15000;
+
+    const networkPromise = fetch(request).then(async (response) => {
+      const finalUrl = response.url ? new URL(response.url) : urlObj;
+      if (finalUrl.pathname === "/login") {
+        await purgeUserCaches(null);
+        return response;
+      }
+      if (finalUrl.pathname === "/unlock") {
+        sessionContext.appLockExpiresAtMs = 0;
+        return response;
+      }
+      if (
+        response.ok &&
+        !response.redirected &&
+        userId &&
+        pageCache &&
+        (response.headers.get("content-type") || "").includes("text/html")
+      ) {
+        try {
+          const subresources = await storeHtmlAndExtractStatic(
+            pageCache,
+            canonicalUrl,
+            response
+          );
+          if (subresources.length > 0) {
+            bg.track(cacheStaticUrlList(subresources));
+          }
+        } catch {
+          // Never fail live navigation if caching hits a storage quota error
+        }
+      }
       return response;
-    }
-    if (response.status === 423) {
-      sessionContext.appLockExpiresAtMs = 0;
-      return response;
-    }
-    if (response.ok && userId && apiCache) {
-      const bodyText = await response.clone().text().catch(() => null);
-      if (bodyText !== null) {
-        const headers = buildCleanHeaders(response.headers, {
-          "Content-Type":
-            response.headers.get("content-type") || "application/json",
-          "X-Rupees-Cached-At": new Date().toISOString(),
+    });
+
+    try {
+      if (cachedResponse) {
+        return await Promise.race([
+          networkPromise,
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error("SW_TIMEOUT")), timeoutMs)
+          ),
+        ]);
+      }
+      return await networkPromise;
+    } catch {
+      bg.track(networkPromise);
+
+      const freshCtx = await resolveSessionContext();
+      if (isLockedFailClosed(freshCtx)) {
+        return handleOfflineFallback(true);
+      }
+
+      if (cachedResponse) {
+        return withCacheHeaders(cachedResponse, {
+          "X-Rupees-Cache-Fallback": "1",
         });
-        await apiCache.put(
-          cacheKey,
-          new Response(bodyText, { status: response.status, headers })
+      }
+
+      return handleOfflineFallback(false);
+    }
+  } finally {
+    bg.finish();
+  }
+}
+
+async function handleApiGetRequest(request, urlObj, bg) {
+  try {
+    const ctx = await resolveSessionContext();
+    const userId = ctx.activeUserId;
+    const apiCache = userId ? await caches.open(getApiCacheName(userId)) : null;
+    const cacheKey = new URL(urlObj.pathname + urlObj.search, self.location.origin).href;
+    const cachedResponse = apiCache
+      ? await apiCache.match(cacheKey, { ignoreVary: true })
+      : null;
+    const timeoutMs = cachedResponse ? (ctx.slowMode ? 3500 : 8000) : 15000;
+
+    const networkPromise = fetch(request).then(async (response) => {
+      if (response.status === 401) {
+        await purgeUserCaches(null);
+        return response;
+      }
+      if (response.status === 423) {
+        sessionContext.appLockExpiresAtMs = 0;
+        return response;
+      }
+      if (response.ok && userId && apiCache) {
+        try {
+          const bodyText = await response.clone().text();
+          const headers = buildCleanHeaders(response.headers, {
+            "Content-Type":
+              response.headers.get("content-type") || "application/json",
+            "X-Rupees-Cached-At": new Date().toISOString(),
+          });
+          await apiCache.put(
+            cacheKey,
+            new Response(bodyText, { status: response.status, headers })
+          );
+        } catch {
+          // Ignore cache write errors
+        }
+      }
+      return response;
+    });
+
+    try {
+      if (cachedResponse) {
+        return await Promise.race([
+          networkPromise,
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error("SW_TIMEOUT")), timeoutMs)
+          ),
+        ]);
+      }
+      return await networkPromise;
+    } catch {
+      bg.track(networkPromise);
+
+      const freshCtx = await resolveSessionContext();
+      if (isLockedFailClosed(freshCtx)) {
+        return new Response(
+          JSON.stringify({
+            error: "Aplicativo bloqueado. Reconecte-se para desbloquear.",
+            code: "APP_LOCKED",
+          }),
+          {
+            status: 423,
+            headers: { "Content-Type": "application/json" },
+          }
         );
       }
-    }
-    return response;
-  });
 
-  try {
-    if (cachedResponse) {
-      return await Promise.race([
-        networkPromise,
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("SW_TIMEOUT")), timeoutMs)
-        ),
-      ]);
-    }
-    return await networkPromise;
-  } catch {
-    event.waitUntil(networkPromise.catch(() => {}));
+      if (cachedResponse) {
+        return withCacheHeaders(cachedResponse, {
+          "X-Rupees-Cache-Fallback": "1",
+        });
+      }
 
-    const freshCtx = await resolveSessionContext();
-    if (isLockedFailClosed(freshCtx)) {
       return new Response(
         JSON.stringify({
-          error: "Aplicativo bloqueado. Reconecte-se para desbloquear.",
-          code: "APP_LOCKED",
+          error: "Você está sem internet e estes dados ainda não foram salvos no dispositivo.",
+          code: "OFFLINE",
         }),
         {
-          status: 423,
+          status: 503,
           headers: { "Content-Type": "application/json" },
         }
       );
     }
-
-    if (cachedResponse) {
-      return withCacheHeaders(cachedResponse, {
-        "X-Rupees-Cache-Fallback": "1",
-      });
-    }
-
-    return new Response(
-      JSON.stringify({
-        error: "Você está sem internet e estes dados ainda não foram salvos no dispositivo.",
-        code: "OFFLINE",
-      }),
-      {
-        status: 503,
-        headers: { "Content-Type": "application/json" },
-      }
-    );
+  } finally {
+    bg.finish();
   }
 }
 
@@ -663,18 +811,25 @@ self.addEventListener("fetch", (event) => {
 
   // Intercept Next.js RSC flight requests so offline/timeout gracefully triggers MPA fallback
   if (request.headers.get("RSC") === "1" || urlObj.searchParams.has("_rsc")) {
-    event.respondWith(handleRscRequest(event, urlObj));
+    event.respondWith(handleRscRequest(request, urlObj));
     return;
   }
 
   const isPrewarmHtml = request.headers.get("X-Rupees-Prewarm") === "1";
-  if (request.mode === "navigate" || isPrewarmHtml) {
-    event.respondWith(handleNavigationRequest(event, urlObj));
+  if (isPrewarmHtml) {
+    event.respondWith(handlePrewarmRequest(request, urlObj));
+    return;
+  }
+
+  if (request.mode === "navigate") {
+    const bg = attachBackgroundTracker(event);
+    event.respondWith(handleNavigationRequest(request, urlObj, bg));
     return;
   }
 
   if (isCacheableApiPath(pathname)) {
-    event.respondWith(handleApiGetRequest(event, urlObj));
+    const bg = attachBackgroundTracker(event);
+    event.respondWith(handleApiGetRequest(request, urlObj, bg));
   }
 });
 `;

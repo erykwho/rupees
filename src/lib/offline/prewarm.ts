@@ -281,8 +281,10 @@ export async function prewarmOfflineRoutes(params: {
           };
 
           const res = await fetchImpl(route, requestInit);
+          const isFallback =
+            res.headers.get("X-Rupees-Offline-Fallback") === "1";
 
-          if (res.ok && !res.redirected) {
+          if (res.ok && !res.redirected && !isFallback) {
             succeeded.push(route);
           } else if (res.status === 401 || res.status === 423) {
             abortedForAuthOrNetwork = true;

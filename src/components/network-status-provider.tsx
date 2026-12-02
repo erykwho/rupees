@@ -220,9 +220,8 @@ export function NetworkStatusProvider({
       listCachedRoutesFromCacheStorage(userId),
       readPrewarmMeta(),
     ]);
-    const merged = Array.from(new Set([...fromCache, ...meta.cachedRoutes])).sort();
-    setCachedRoutes(merged);
-    setLastPrewarmAt(meta.lastPrewarmAt);
+    setCachedRoutes(fromCache);
+    setLastPrewarmAt(fromCache.length > 0 ? meta.lastPrewarmAt : null);
   }, [userId]);
 
   const syncSessionToStorageAndSw = useCallback(

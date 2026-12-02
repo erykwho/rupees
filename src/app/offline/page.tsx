@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Lock, RefreshCw, WifiOff } from "lucide-react";
 import { RupeesLogo } from "@/components/rupees-logo";
 import { APP_NAV_ITEMS } from "@/lib/navigation";
-import { readPrewarmMeta, readSessionMeta } from "@/lib/offline/db";
+import { readSessionMeta } from "@/lib/offline/db";
 import { listCachedRoutesFromCacheStorage } from "@/lib/offline/prewarm";
 
 function OfflinePageContent() {
@@ -24,17 +24,16 @@ function OfflinePageContent() {
       const session = await readSessionMeta();
       if (!session?.activeUserId) return;
 
-      const [fromCache, prewarmMeta] = await Promise.all([
-        listCachedRoutesFromCacheStorage(session.activeUserId),
-        readPrewarmMeta(),
-      ]);
-
-      const merged = Array.from(
-        new Set([...fromCache, ...prewarmMeta.cachedRoutes])
-      ).filter((route) => route !== "/offline" && route !== "/login" && route !== "/unlock");
+      const fromCache = await listCachedRoutesFromCacheStorage(
+        session.activeUserId
+      );
+      const validRoutes = fromCache.filter(
+        (route) =>
+          route !== "/offline" && route !== "/login" && route !== "/unlock"
+      );
 
       if (!cancelled) {
-        setCachedRoutes(merged);
+        setCachedRoutes(validRoutes);
       }
     })();
 
