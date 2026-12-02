@@ -9,6 +9,7 @@ const updateVehicleSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   institution: z.string().trim().max(60).nullable().optional(),
   isArchived: z.boolean().optional(),
+  sortOrder: z.number().int().min(0).max(9999).optional(),
 });
 
 export async function PATCH(
@@ -60,6 +61,7 @@ export async function PATCH(
           ? { institution: data.institution?.trim() || null }
           : {}),
         ...(data.isArchived !== undefined ? { isArchived: data.isArchived } : {}),
+        ...(data.sortOrder !== undefined ? { sortOrder: data.sortOrder } : {}),
       },
     });
 

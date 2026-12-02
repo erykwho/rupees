@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
   Archive,
@@ -11,8 +11,6 @@ import {
   Calculator,
   Calendar,
   Check,
-  ChevronDown,
-  ChevronRight,
   Pencil,
   PiggyBank,
   Plus,
@@ -44,6 +42,11 @@ import { CopyableValue } from "@/components/copyable-value";
 import { usePrivacy } from "@/components/privacy-provider";
 import { SortableReorderList } from "@/components/sortable-reorder";
 import { maskBRL, maskSignedBRL } from "@/lib/privacy";
+import {
+  SAVINGS_SHOW_CLOSED_STORAGE_KEY,
+  readShowClosedSavings,
+  writeShowClosedSavings,
+} from "@/lib/savings-preferences";
 import { cn } from "@/lib/utils";
 
 interface SavingsViewProps {
@@ -52,6 +55,30 @@ interface SavingsViewProps {
 
 type SavingsTab = "GOALS" | "MOVEMENTS" | "CUSTODY";
 type MovementModalMode = "DEPOSIT" | "WITHDRAWAL" | "TRANSFER" | "YIELD_ADJUSTMENT";
+
+const showClosedListeners = new Set<() => void>();
+
+function emitShowClosedChange() {
+  showClosedListeners.forEach((listener) => listener());
+}
+
+function subscribeShowClosed(listener: () => void) {
+  showClosedListeners.add(listener);
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key === SAVINGS_SHOW_CLOSED_STORAGE_KEY) {
+      emitShowClosedChange();
+    }
+  };
+  window.addEventListener("storage", handleStorage);
+  return () => {
+    showClosedListeners.delete(listener);
+    window.removeEventListener("storage", handleStorage);
+  };
+}
+
+function getServerShowClosed(): boolean {
+  return false;
+}
 
 function parseBrDecimal(raw: string): number {
   const cleaned = raw.trim().replace(/\s+/g, "").replace(",", ".");
@@ -98,7 +125,15 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
 
   const [summary, setSummary] = useState<SavingsSummary>(initialSummary);
   const [activeTab, setActiveTab] = useState<SavingsTab>("GOALS");
-  const [showClosedGoals, setShowClosedGoals] = useState(false);
+  const showClosed = useSyncExternalStore(
+    subscribeShowClosed,
+    readShowClosedSavings,
+    getServerShowClosed
+  );
+  const setShowClosed = useCallback((next: boolean) => {
+    writeShowClosedSavings(next);
+    emitShowClosedChange();
+  }, []);
 
   // Movement filters
   const [filterGoalId, setFilterGoalId] = useState<string>("ALL");
@@ -161,24 +196,65 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     null
   );
 
-  // Monotonic sequence counter to protect optimistic drag-reorder updates from out-of-order responses
-  const reorderSeqRef = useRef(0);
+  // Monotonic sequence counters to protect optimistic drag-reorder updates from out-of-order responses
+  const goalReorderSeqRef = useRef(0);
+  const vehicleReorderSeqRef = useRef(0);
   const anyModalOpen =
     goalModalOpen || movementModalOpen || vehicleModalOpen || calcModalOpen;
 
   const activeVehicles = useMemo(
-    () => summary.vehicles.filter((v) => !v.isArchived),
-    [summary.vehicles]
+    () => summary.activeVehicles ?? summary.vehicles.filter((v) => !v.isArchived),
+    [summary.activeVehicles, summary.vehicles]
   );
+
+  const archivedVehicles = useMemo(
+    () => summary.archivedVehicles ?? summary.vehicles.filter((v) => v.isArchived),
+    [summary.archivedVehicles, summary.vehicles]
+  );
+
+  const totalClosedCount = summary.closedGoals.length + archivedVehicles.length;
+
+  const closedGoalIdSet = useMemo(
+    () => new Set(summary.closedGoals.map((g) => g.id)),
+    [summary.closedGoals]
+  );
+
+  const archivedVehicleIdSet = useMemo(
+    () => new Set(archivedVehicles.map((v) => v.id)),
+    [archivedVehicles]
+  );
+
+  const effectiveFilterGoalId =
+    !showClosed && closedGoalIdSet.has(filterGoalId) ? "ALL" : filterGoalId;
+  const effectiveFilterVehicleId =
+    !showClosed && archivedVehicleIdSet.has(filterVehicleId)
+      ? "ALL"
+      : filterVehicleId;
+
+  const filterGoalOptions = showClosed ? summary.goals : summary.activeGoals;
+  const filterVehicleOptions = showClosed ? summary.vehicles : activeVehicles;
+
+  const modalGoalOptions =
+    showClosed || summary.activeGoals.length === 0
+      ? summary.goals
+      : summary.activeGoals;
+  const modalVehicleOptions =
+    showClosed || activeVehicles.length === 0
+      ? summary.vehicles
+      : activeVehicles;
 
   const filteredMovements = useMemo(() => {
     return summary.movements.filter((m) => {
-      if (filterGoalId !== "ALL" && m.goalId !== filterGoalId) return false;
-      if (filterVehicleId !== "ALL" && m.vehicleId !== filterVehicleId)
+      if (effectiveFilterGoalId !== "ALL" && m.goalId !== effectiveFilterGoalId)
+        return false;
+      if (
+        effectiveFilterVehicleId !== "ALL" &&
+        m.vehicleId !== effectiveFilterVehicleId
+      )
         return false;
       return true;
     });
-  }, [summary.movements, filterGoalId, filterVehicleId]);
+  }, [summary.movements, effectiveFilterGoalId, effectiveFilterVehicleId]);
 
   const liveCalcPreview = useMemo(() => {
     const expense = parseBrDecimal(calcMonthlyExpense);
@@ -189,10 +265,13 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
   }, [calcMonthlyExpense, calcScenarios]);
 
   const nonZeroVehiclesForMatrix = useMemo(() => {
-    return summary.vehicles.filter(
-      (v) => Math.abs(v.totalBRL) >= 0.005 || v.goalBreakdown.length > 0
-    );
-  }, [summary.vehicles]);
+    return summary.vehicles.filter((v) => {
+      if (!showClosed && v.isArchived && Math.abs(v.totalBRL) < 0.005) {
+        return false;
+      }
+      return Math.abs(v.totalBRL) >= 0.005 || v.goalBreakdown.length > 0;
+    });
+  }, [summary.vehicles, showClosed]);
 
   const nonZeroMatrixRows = useMemo(() => {
     return summary.matrixRows.filter(
@@ -201,7 +280,8 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
   }, [summary.matrixRows]);
 
   async function refreshSummary() {
-    reorderSeqRef.current += 1;
+    goalReorderSeqRef.current += 1;
+    vehicleReorderSeqRef.current += 1;
     const res = await fetch("/api/savings", { cache: "no-store" });
     if (res.ok) {
       const data = await res.json();
@@ -232,7 +312,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
       matrixRows: nextMatrixRows,
     });
 
-    const seq = ++reorderSeqRef.current;
+    const seq = ++goalReorderSeqRef.current;
     try {
       const res = await fetch("/api/savings/goals/reorder", {
         method: "PUT",
@@ -245,11 +325,11 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error ?? "Não foi possível salvar a nova ordem.");
       }
-      if (seq === reorderSeqRef.current) {
+      if (seq === goalReorderSeqRef.current) {
         router.refresh();
       }
     } catch (err) {
-      if (seq === reorderSeqRef.current) {
+      if (seq === goalReorderSeqRef.current) {
         setSummary(previousSummary);
         setFeedback({
           type: "error",
@@ -257,6 +337,52 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
             err instanceof Error
               ? err.message
               : "Não foi possível salvar a nova ordem das caixinhas.",
+        });
+      }
+    }
+  }
+
+  async function handleReorderActiveVehicles(activeId: string, overId: string) {
+    const reorderedActive = reorderListById(activeVehicles, activeId, overId);
+    if (reorderedActive === activeVehicles) return;
+
+    const previousSummary = summary;
+    const nextActiveVehicles = assignSequentialSortOrder(reorderedActive, 0);
+    const nextVehicles = [...nextActiveVehicles, ...archivedVehicles];
+
+    setFeedback(null);
+    setSummary({
+      ...summary,
+      vehicles: nextVehicles,
+      activeVehicles: nextActiveVehicles,
+      archivedVehicles,
+    });
+
+    const seq = ++vehicleReorderSeqRef.current;
+    try {
+      const res = await fetch("/api/savings/vehicles/reorder", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderedIds: nextActiveVehicles.map((vehicle) => vehicle.id),
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? "Não foi possível salvar a nova ordem.");
+      }
+      if (seq === vehicleReorderSeqRef.current) {
+        router.refresh();
+      }
+    } catch (err) {
+      if (seq === vehicleReorderSeqRef.current) {
+        setSummary(previousSummary);
+        setFeedback({
+          type: "error",
+          message:
+            err instanceof Error
+              ? err.message
+              : "Não foi possível salvar a nova ordem dos produtos.",
         });
       }
     }
@@ -393,8 +519,16 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     const defaultGoal = options?.goal ?? summary.activeGoals[0] ?? summary.goals[0];
     const secondGoal =
       summary.activeGoals.find((g) => g.id !== defaultGoal?.id) ?? defaultGoal;
+    const preferredLastVehicleId =
+      defaultGoal?.lastVehicleId &&
+      (showClosed || !archivedVehicleIdSet.has(defaultGoal.lastVehicleId))
+        ? defaultGoal.lastVehicleId
+        : null;
     const defaultVehicleId =
-      defaultGoal?.lastVehicleId ?? activeVehicles[0]?.id ?? summary.vehicles[0]?.id ?? "";
+      preferredLastVehicleId ??
+      activeVehicles[0]?.id ??
+      summary.vehicles[0]?.id ??
+      "";
 
     setMovementMode(options?.mode ?? "DEPOSIT");
     setMovGoalId(defaultGoal?.id ?? "");
@@ -583,6 +717,30 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     }
   }
 
+  async function handleToggleArchiveVehicle(vehicle: SavingsVehicleSummary) {
+    setFeedback(null);
+    const res = await fetch(`/api/savings/vehicles/${vehicle.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isArchived: !vehicle.isArchived }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setFeedback({
+        type: "error",
+        message: data.error ?? "Erro ao atualizar status do produto.",
+      });
+      return;
+    }
+    setFeedback({
+      type: "success",
+      message: vehicle.isArchived
+        ? `Produto "${vehicle.name}" reativado.`
+        : `Produto "${vehicle.name}" arquivado.`,
+    });
+    await refreshSummary();
+  }
+
   function openReserveCalculator() {
     setCalcMonthlyExpense(
       summary.reserveCalculator.monthlyExpenseBRL > 0
@@ -664,11 +822,41 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {totalClosedCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowClosed(!showClosed)}
+              aria-pressed={showClosed}
+              title={
+                showClosed
+                  ? "Ocultar caixinhas e produtos encerrados"
+                  : `Mostrar caixinhas e produtos encerrados (${totalClosedCount})`
+              }
+              aria-label={
+                showClosed
+                  ? "Ocultar caixinhas e produtos encerrados"
+                  : `Mostrar caixinhas e produtos encerrados (${totalClosedCount})`
+              }
+              className={cn(
+                "inline-flex h-8 w-8 items-center justify-center gap-1 rounded-xl border text-xs font-semibold shadow-2xs transition-colors sm:w-auto sm:px-2.5",
+                showClosed
+                  ? "border-brand-300 bg-brand-50 text-brand-700 hover:bg-brand-100 dark:border-brand-800 dark:bg-brand-950/60 dark:text-brand-300 dark:hover:bg-brand-950"
+                  : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              )}
+            >
+              <Archive className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline">
+                {showClosed ? `Encerrados (${totalClosedCount})` : "Encerrados"}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={openReserveCalculator}
             title="Calculadora da Reserva de Emergência"
-            className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            aria-label="Calculadora da Reserva de Emergência"
+            className="inline-flex h-8 w-8 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 sm:w-auto sm:px-2.5 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <Calculator className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
             <span className="hidden sm:inline">Reserva</span>
@@ -677,7 +865,9 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
           <button
             type="button"
             onClick={openCreateGoalModal}
-            className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            title="Nova caixinha"
+            aria-label="Nova caixinha"
+            className="inline-flex h-8 w-8 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 sm:w-auto sm:px-2.5 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <Plus className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Caixinha</span>
@@ -687,7 +877,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
             type="button"
             onClick={() => openMovementModal()}
             disabled={summary.goals.length === 0}
-            className="inline-flex h-8 items-center gap-1 rounded-xl bg-brand-600 px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700 disabled:opacity-50"
+            className="inline-flex h-8 items-center gap-1 rounded-xl bg-brand-600 px-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700 disabled:opacity-50 sm:px-3"
           >
             <ArrowLeftRight className="h-3.5 w-3.5" />
             <span>Movimentar</span>
@@ -836,11 +1026,14 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                               {goal.name}
                             </h2>
                           </div>
-                          {goal.lastVehicleName && (
-                            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-                              Último: {goal.lastVehicleName}
-                            </p>
-                          )}
+                          {goal.lastVehicleName &&
+                            (showClosed ||
+                              !goal.lastVehicleId ||
+                              !archivedVehicleIdSet.has(goal.lastVehicleId)) && (
+                              <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                                Último: {goal.lastVehicleName}
+                              </p>
+                            )}
                         </div>
 
                         <p className="shrink-0 font-mono text-base font-bold text-slate-900 tabular-nums dark:text-slate-100">
@@ -988,63 +1181,68 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
             </div>
           )}
 
-          {/* Closed / Archived Goals Collapsible */}
-          {summary.closedGoals.length > 0 && (
+          {/* Closed / Archived Goals (completely hidden unless showClosed is enabled) */}
+          {showClosed && summary.closedGoals.length > 0 && (
             <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-              <button
-                type="button"
-                onClick={() => setShowClosedGoals((prev) => !prev)}
-                className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800/50"
-              >
+              <div className="flex items-center justify-between gap-2 px-4 py-3 text-xs font-semibold text-slate-600 dark:text-slate-300">
                 <span className="flex items-center gap-2">
                   <Archive className="h-3.5 w-3.5 text-slate-400" />
                   Caixinhas encerradas ({summary.closedGoals.length})
                 </span>
-                {showClosedGoals ? (
-                  <ChevronDown className="h-4 w-4 text-slate-400" />
-                ) : (
-                  <ChevronRight className="h-4 w-4 text-slate-400" />
-                )}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setShowClosed(false)}
+                  className="text-[11px] font-semibold text-slate-400 transition-colors hover:text-slate-700 dark:hover:text-slate-200"
+                >
+                  Ocultar
+                </button>
+              </div>
 
-              {showClosedGoals && (
-                <div className="divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800 dark:border-slate-800">
-                  {summary.closedGoals.map((goal) => (
-                    <div
-                      key={goal.id}
-                      className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold text-slate-700 dark:text-slate-300">
-                          {goal.name}
-                        </p>
-                        <p className="text-[11px] text-slate-400">
-                          {goal.movementCount} movimentaç
-                          {goal.movementCount === 1 ? "ão" : "ões"}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <CopyableValue
-                          value={goal.currentBalanceBRL}
-                          display={maskBRL(goal.currentBalanceBRL, isPrivate)}
-                          isPrivate={isPrivate}
-                          label={goal.name}
-                          className="font-mono font-semibold text-slate-600 tabular-nums dark:text-slate-300"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleToggleCloseGoal(goal)}
-                          title="Reabrir caixinha"
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                        >
-                          <RotateCcw className="h-3 w-3" />
-                          Reabrir
-                        </button>
-                      </div>
+              <div className="divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800 dark:border-slate-800">
+                {summary.closedGoals.map((goal) => (
+                  <div
+                    key={goal.id}
+                    className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-slate-700 dark:text-slate-300">
+                        {goal.name}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {goal.movementCount} movimentaç
+                        {goal.movementCount === 1 ? "ão" : "ões"}
+                      </p>
                     </div>
-                  ))}
-                </div>
-              )}
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <CopyableValue
+                        value={goal.currentBalanceBRL}
+                        display={maskBRL(goal.currentBalanceBRL, isPrivate)}
+                        isPrivate={isPrivate}
+                        label={goal.name}
+                        className="font-mono font-semibold text-slate-600 tabular-nums dark:text-slate-300"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleToggleCloseGoal(goal)}
+                        title="Reabrir caixinha"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Reabrir
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEditGoalModal(goal)}
+                        title="Editar caixinha"
+                        aria-label={`Editar ${goal.name}`}
+                        className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </section>
           )}
         </div>
@@ -1056,28 +1254,30 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
           <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
             <select
               aria-label="Filtrar por caixinha"
-              value={filterGoalId}
+              value={effectiveFilterGoalId}
               onChange={(e) => setFilterGoalId(e.target.value)}
               className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <option value="ALL">Todas caixinhas</option>
-              {summary.goals.map((g) => (
+              {filterGoalOptions.map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.name}
+                  {g.isClosed ? " (encerrada)" : ""}
                 </option>
               ))}
             </select>
 
             <select
               aria-label="Filtrar por produto"
-              value={filterVehicleId}
+              value={effectiveFilterVehicleId}
               onChange={(e) => setFilterVehicleId(e.target.value)}
               className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <option value="ALL">Todos produtos</option>
-              {summary.vehicles.map((v) => (
+              {filterVehicleOptions.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.name}
+                  {v.isArchived ? " (arquivado)" : ""}
                 </option>
               ))}
             </select>
@@ -1164,101 +1364,203 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
             </button>
           </div>
 
-          {summary.vehicles.length === 0 ? (
+          {activeVehicles.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
-              Nenhum produto de custódia cadastrado (ex.: Tesouro Selic 2031, CDB Inter).
+              {archivedVehicles.length > 0 && !showClosed
+                ? "Nenhum produto de custódia ativo no momento."
+                : "Nenhum produto de custódia cadastrado (ex.: Tesouro Selic 2031, CDB Inter)."}
             </div>
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {summary.vehicles.map((vehicle) => (
-                <article
-                  key={vehicle.id}
-                  className={cn(
-                    "rounded-2xl border bg-white p-4 shadow-2xs dark:bg-slate-900",
-                    vehicle.isArchived
-                      ? "border-slate-200/60 opacity-70 dark:border-slate-800/70"
-                      : "border-slate-200/80 dark:border-slate-800"
-                  )}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <Building2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                        <h3 className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
-                          {vehicle.name}
-                        </h3>
-                        {vehicle.isArchived && (
-                          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                            Arquivado
-                          </span>
-                        )}
+            <div className="space-y-2.5">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {activeVehicles.length >= 2
+                  ? "Toque em um valor para copiar · segure e arraste um card para reordenar."
+                  : "Toque em qualquer valor para copiar."}
+              </p>
+              <SortableReorderList
+                contextId="savings-active-vehicles"
+                items={activeVehicles}
+                layout="grid"
+                disabled={anyModalOpen}
+                containerClassName="grid gap-3 sm:grid-cols-2"
+                itemClassName="h-full"
+                overlayClassName="rounded-2xl"
+                onReorder={handleReorderActiveVehicles}
+                renderItem={(vehicle) => (
+                  <article className="flex h-full flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs transition-colors dark:border-slate-800 dark:bg-slate-900">
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <Building2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                            <h3 className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
+                              {vehicle.name}
+                            </h3>
+                          </div>
+                          {vehicle.institution && (
+                            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                              {vehicle.institution}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <CopyableValue
+                            value={vehicle.totalBRL}
+                            display={maskBRL(vehicle.totalBRL, isPrivate)}
+                            isPrivate={isPrivate}
+                            label={vehicle.name}
+                            className={cn(
+                              "font-mono text-sm font-bold tabular-nums",
+                              vehicle.totalBRL < 0
+                                ? "text-rose-600 dark:text-rose-400"
+                                : "text-slate-900 dark:text-slate-100"
+                            )}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => openVehicleModal(vehicle)}
+                            title="Editar produto"
+                            aria-label={`Editar ${vehicle.name}`}
+                            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
-                      {vehicle.institution && (
-                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                          {vehicle.institution}
+
+                      {vehicle.goalBreakdown.length > 0 ? (
+                        <div className="mt-3 space-y-1.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                          {vehicle.goalBreakdown.map((item) => (
+                            <div
+                              key={item.goalId}
+                              className="flex items-center justify-between gap-2 text-xs"
+                            >
+                              <span className="truncate text-slate-600 dark:text-slate-300">
+                                {item.goalName}
+                                {item.isClosed ? " (encerrada)" : ""}
+                              </span>
+                              <CopyableValue
+                                value={item.balanceBRL}
+                                display={maskBRL(item.balanceBRL, isPrivate)}
+                                isPrivate={isPrivate}
+                                label={`${item.goalName} em ${vehicle.name}`}
+                                className={cn(
+                                  "shrink-0 font-mono font-semibold tabular-nums",
+                                  item.balanceBRL < 0
+                                    ? "text-rose-600 dark:text-rose-400"
+                                    : "text-slate-800 dark:text-slate-200"
+                                )}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-2.5 text-[11px] text-slate-400 dark:text-slate-500">
+                          Saldo zerado neste produto.
                         </p>
                       )}
                     </div>
-
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <CopyableValue
-                        value={vehicle.totalBRL}
-                        display={maskBRL(vehicle.totalBRL, isPrivate)}
-                        isPrivate={isPrivate}
-                        label={vehicle.name}
-                        className={cn(
-                          "font-mono text-sm font-bold tabular-nums",
-                          vehicle.totalBRL < 0
-                            ? "text-rose-600 dark:text-rose-400"
-                            : "text-slate-900 dark:text-slate-100"
-                        )}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => openVehicleModal(vehicle)}
-                        title="Editar produto"
-                        aria-label={`Editar ${vehicle.name}`}
-                        className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {vehicle.goalBreakdown.length > 0 ? (
-                    <div className="mt-3 space-y-1.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
-                      {vehicle.goalBreakdown.map((item) => (
-                        <div
-                          key={item.goalId}
-                          className="flex items-center justify-between gap-2 text-xs"
-                        >
-                          <span className="truncate text-slate-600 dark:text-slate-300">
-                            {item.goalName}
-                            {item.isClosed ? " (encerrada)" : ""}
-                          </span>
-                          <CopyableValue
-                            value={item.balanceBRL}
-                            display={maskBRL(item.balanceBRL, isPrivate)}
-                            isPrivate={isPrivate}
-                            label={`${item.goalName} em ${vehicle.name}`}
-                            className={cn(
-                              "shrink-0 font-mono font-semibold tabular-nums",
-                              item.balanceBRL < 0
-                                ? "text-rose-600 dark:text-rose-400"
-                                : "text-slate-800 dark:text-slate-200"
-                            )}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="mt-2.5 text-[11px] text-slate-400 dark:text-slate-500">
-                      Saldo zerado neste produto.
-                    </p>
-                  )}
-                </article>
-              ))}
+                  </article>
+                )}
+              />
             </div>
+          )}
+
+          {/* Archived / Closed Products (completely hidden unless showClosed is enabled) */}
+          {showClosed && archivedVehicles.length > 0 && (
+            <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between gap-2 px-4 py-3 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <span className="flex items-center gap-2">
+                  <Archive className="h-3.5 w-3.5 text-slate-400" />
+                  Produtos encerrados ({archivedVehicles.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowClosed(false)}
+                  className="text-[11px] font-semibold text-slate-400 transition-colors hover:text-slate-700 dark:hover:text-slate-200"
+                >
+                  Ocultar
+                </button>
+              </div>
+
+              <div className="divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800 dark:border-slate-800">
+                {archivedVehicles.map((vehicle) => (
+                  <div
+                    key={vehicle.id}
+                    className="space-y-2 px-4 py-2.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-slate-700 dark:text-slate-300">
+                          {vehicle.name}
+                        </p>
+                        {vehicle.institution && (
+                          <p className="truncate text-[11px] text-slate-400">
+                            {vehicle.institution}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <CopyableValue
+                          value={vehicle.totalBRL}
+                          display={maskBRL(vehicle.totalBRL, isPrivate)}
+                          isPrivate={isPrivate}
+                          label={vehicle.name}
+                          className={cn(
+                            "font-mono font-semibold tabular-nums",
+                            vehicle.totalBRL < 0
+                              ? "text-rose-600 dark:text-rose-400"
+                              : "text-slate-600 dark:text-slate-300"
+                          )}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleToggleArchiveVehicle(vehicle)}
+                          title="Reativar produto"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          Reativar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openVehicleModal(vehicle)}
+                          title="Editar produto"
+                          aria-label={`Editar ${vehicle.name}`}
+                          className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {vehicle.goalBreakdown.length > 0 && (
+                      <div className="space-y-1 border-t border-slate-100 pt-1.5 dark:border-slate-800">
+                        {vehicle.goalBreakdown.map((item) => (
+                          <div
+                            key={item.goalId}
+                            className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400"
+                          >
+                            <span className="truncate">
+                              {item.goalName}
+                              {item.isClosed ? " (encerrada)" : ""}
+                            </span>
+                            <CopyableValue
+                              value={item.balanceBRL}
+                              display={maskBRL(item.balanceBRL, isPrivate)}
+                              isPrivate={isPrivate}
+                              label={`${item.goalName} em ${vehicle.name}`}
+                              className="shrink-0 font-mono font-semibold tabular-nums"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
           )}
 
           {/* Desktop Pivot Matrix Table (Caixinha × Produto) */}
@@ -1543,7 +1845,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="">Selecione...</option>
-                  {summary.goals.map((g) => (
+                  {modalGoalOptions.map((g) => (
                     <option key={g.id} value={g.id}>
                       {g.name}
                       {g.isClosed ? " (encerrada)" : ""}
@@ -1596,7 +1898,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="">Selecione...</option>
-                  {summary.vehicles.map((v) => (
+                  {modalVehicleOptions.map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.name}
                       {v.isArchived ? " (arquivado)" : ""}
@@ -1618,9 +1920,10 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                       className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     >
                       <option value="">Selecione...</option>
-                      {summary.goals.map((g) => (
+                      {modalGoalOptions.map((g) => (
                         <option key={g.id} value={g.id}>
                           {g.name}
+                          {g.isClosed ? " (encerrada)" : ""}
                         </option>
                       ))}
                     </select>
@@ -1637,9 +1940,10 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                       className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     >
                       <option value="">Selecione...</option>
-                      {summary.vehicles.map((v) => (
+                      {modalVehicleOptions.map((v) => (
                         <option key={v.id} value={v.id}>
                           {v.name}
+                          {v.isArchived ? " (arquivado)" : ""}
                         </option>
                       ))}
                     </select>

@@ -25,7 +25,7 @@ export async function loadUserSavingsSummary(
     }),
     prisma.savingsVehicle.findMany({
       where: { userId },
-      orderBy: [{ isArchived: "asc" }, { name: "asc" }],
+      orderBy: [{ isArchived: "asc" }, { sortOrder: "asc" }, { name: "asc" }],
     }),
     prisma.savingsMovement.findMany({
       where: { userId },
@@ -51,6 +51,7 @@ export async function loadUserSavingsSummary(
       name: v.name,
       institution: v.institution,
       isArchived: v.isArchived,
+      sortOrder: v.sortOrder,
     })),
     movements: movements.map((m) => ({
       id: m.id,
@@ -75,7 +76,7 @@ export async function loadCachedUserSavingsSummary(
   userId: string
 ): Promise<SavingsSummary> {
   return runCachedForUser({
-    keyPrefix: "user-savings-v1",
+    keyPrefix: "user-savings-v2",
     userId,
     tags: [userSavingsTag(userId)],
     revalidateSeconds: DEFAULT_USER_CACHE_TTL_SECONDS,
