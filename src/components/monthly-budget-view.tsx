@@ -49,6 +49,7 @@ import { roundMoney } from "@/lib/domain/savings";
 import { formatPct } from "@/lib/domain/types";
 import type { MonthlyBudgetPageData } from "@/lib/monthly-budget-loader";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
+import { CopyableValue } from "@/components/copyable-value";
 import { usePrivacy } from "@/components/privacy-provider";
 import { SortableReorderList } from "@/components/sortable-reorder";
 import { maskBRL } from "@/lib/privacy";
@@ -222,7 +223,12 @@ function MonthlySectionHeader({
           )}
         >
           {summary.totalCount > 0 ? "Total " : ""}
-          {maskBRL(summary.totalBRL, isPrivate)}
+          <CopyableValue
+            value={summary.totalBRL}
+            display={maskBRL(summary.totalBRL, isPrivate)}
+            isPrivate={isPrivate}
+            label={`Total de ${title}`}
+          />
         </span>
       </div>
 
@@ -258,14 +264,16 @@ function MonthlySectionHeader({
               </>
             )}
           </span>
-          <span
+          <CopyableValue
+            value={summary.openBRL}
+            display={maskBRL(summary.openBRL, isPrivate)}
+            isPrivate={isPrivate}
+            label={`Em aberto em ${title}`}
             className={cn(
               "shrink-0 font-mono text-xs font-bold tabular-nums",
               openAmountClass
             )}
-          >
-            {maskBRL(summary.openBRL, isPrivate)}
-          </span>
+          />
         </div>
       )}
 
@@ -1129,16 +1137,18 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
-        <span
+        <CopyableValue
+          value={exp.amount}
+          display={maskBRL(exp.amount, isPrivate)}
+          isPrivate={isPrivate}
+          label={exp.name}
           className={cn(
             "font-mono text-xs font-bold tabular-nums sm:text-sm",
             exp.isPaid
               ? "text-slate-400 dark:text-slate-500"
               : "text-slate-900 dark:text-slate-100"
           )}
-        >
-          {maskBRL(exp.amount, isPrivate)}
-        </span>
+        />
         <button
           type="button"
           onClick={() => openExpenseModal(exp)}
@@ -1199,16 +1209,18 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
-        <span
+        <CopyableValue
+          value={inc.amount}
+          display={maskBRL(inc.amount, isPrivate)}
+          isPrivate={isPrivate}
+          label={inc.name}
           className={cn(
             "font-mono text-xs font-bold tabular-nums sm:text-sm",
             inc.isReceived
               ? "text-slate-400 dark:text-slate-500"
               : "text-emerald-700 dark:text-emerald-400"
           )}
-        >
-          {maskBRL(inc.amount, isPrivate)}
-        </span>
+        />
         <button
           type="button"
           onClick={() => openIncomeModal(inc)}
@@ -1309,16 +1321,18 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <span
+          <CopyableValue
+            value={item.amount}
+            display={maskBRL(item.amount, isPrivate)}
+            isPrivate={isPrivate}
+            label={item.name}
             className={cn(
               "font-mono text-xs font-bold tabular-nums sm:text-sm",
               item.isExecuted
                 ? "text-slate-400 dark:text-slate-500"
                 : "text-slate-900 dark:text-slate-100"
             )}
-          >
-            {maskBRL(item.amount, isPrivate)}
-          </span>
+          />
           <button
             type="button"
             onClick={() => openAllocModal(item)}
@@ -1408,16 +1422,19 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
-        <span
+        <CopyableValue
+          value={item.amount}
+          display={maskBRL(item.amount, isPrivate)}
+          prefix="+"
+          isPrivate={isPrivate}
+          label={item.name}
           className={cn(
             "font-mono text-xs font-bold tabular-nums sm:text-sm",
             item.isExecuted
               ? "text-slate-400 dark:text-slate-500"
               : "text-amber-700 dark:text-amber-400"
           )}
-        >
-          +{maskBRL(item.amount, isPrivate)}
-        </span>
+        />
         <button
           type="button"
           onClick={() => openAllocModal(item)}
@@ -1612,14 +1629,24 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   </button>
                 </form>
               ) : (
-                <button
-                  type="button"
-                  onClick={startEditBalance}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1 font-mono text-sm font-bold text-slate-900 tabular-nums transition-colors hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
-                >
-                  <span>{maskBRL(budget.checkingBalance, isPrivate)}</span>
-                  <Pencil className="h-3 w-3 text-slate-400" />
-                </button>
+                <div className="inline-flex items-center gap-1 rounded-lg bg-slate-50 py-0.5 pr-1 pl-2.5 dark:bg-slate-800">
+                  <CopyableValue
+                    value={budget.checkingBalance}
+                    display={maskBRL(budget.checkingBalance, isPrivate)}
+                    isPrivate={isPrivate}
+                    label="Conta corrente"
+                    className="py-0.5 font-mono text-sm font-bold text-slate-900 tabular-nums dark:text-slate-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={startEditBalance}
+                    title="Editar saldo em conta corrente"
+                    aria-label="Editar saldo em conta corrente"
+                    className="rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               )}
             </div>
 
@@ -1630,22 +1657,62 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   id: "real-cash",
                   label: "Dinheiro real",
                   value: maskBRL(budget.totals.realAvailableCashBRL, isPrivate),
+                  copyValue: budget.totals.realAvailableCashBRL,
                   icon: (
                     <Wallet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                   ),
                   subtext:
-                    budget.totals.pendingSavingsWithdrawalsBRL > 0
-                      ? `Incl. ${maskBRL(budget.totals.pendingSavingsWithdrawalsBRL, isPrivate)} saque`
-                      : `A receber: ${maskBRL(budget.totals.pendingIncomeBRL, isPrivate)}`,
+                    budget.totals.pendingSavingsWithdrawalsBRL > 0 ? (
+                      <>
+                        Incl.{" "}
+                        <CopyableValue
+                          value={budget.totals.pendingSavingsWithdrawalsBRL}
+                          display={maskBRL(
+                            budget.totals.pendingSavingsWithdrawalsBRL,
+                            isPrivate
+                          )}
+                          isPrivate={isPrivate}
+                          label="Saques pendentes"
+                        />{" "}
+                        saque
+                      </>
+                    ) : (
+                      <>
+                        A receber:{" "}
+                        <CopyableValue
+                          value={budget.totals.pendingIncomeBRL}
+                          display={maskBRL(
+                            budget.totals.pendingIncomeBRL,
+                            isPrivate
+                          )}
+                          isPrivate={isPrivate}
+                          label="Receitas a receber"
+                        />
+                      </>
+                    ),
                 },
                 {
                   id: "pending-expenses",
                   label: "Falta pagar",
                   value: maskBRL(budget.totals.pendingExpensesBRL, isPrivate),
+                  copyValue: budget.totals.pendingExpensesBRL,
                   icon: (
                     <Receipt className="h-3.5 w-3.5 text-rose-500 dark:text-rose-400" />
                   ),
-                  subtext: `Total mês: ${maskBRL(budget.totals.totalExpensesBRL, isPrivate)}`,
+                  subtext: (
+                    <>
+                      Total mês:{" "}
+                      <CopyableValue
+                        value={budget.totals.totalExpensesBRL}
+                        display={maskBRL(
+                          budget.totals.totalExpensesBRL,
+                          isPrivate
+                        )}
+                        isPrivate={isPrivate}
+                        label="Total de despesas do mês"
+                      />
+                    </>
+                  ),
                 },
                 {
                   id: "surplus-before",
@@ -1654,6 +1721,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     budget.totals.surplusBeforeInvestmentsBRL,
                     isPrivate
                   ),
+                  copyValue: budget.totals.surplusBeforeInvestmentsBRL,
                   icon: (
                     <TrendingUp className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
                   ),
@@ -1666,10 +1734,24 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   id: "final-surplus",
                   label: "Sobra final",
                   value: maskBRL(budget.totals.finalSurplusBRL, isPrivate),
+                  copyValue: budget.totals.finalSurplusBRL,
                   icon: (
                     <Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                   ),
-                  subtext: `A investir: ${maskBRL(budget.totals.pendingInvestmentsBRL, isPrivate)}`,
+                  subtext: (
+                    <>
+                      A investir:{" "}
+                      <CopyableValue
+                        value={budget.totals.pendingInvestmentsBRL}
+                        display={maskBRL(
+                          budget.totals.pendingInvestmentsBRL,
+                          isPrivate
+                        )}
+                        isPrivate={isPrivate}
+                        label="Aportes pendentes"
+                      />
+                    </>
+                  ),
                   highlighted: true,
                   valueClassName:
                     budget.totals.finalSurplusBRL < 0
@@ -1684,20 +1766,38 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
               <span>
                 Receita:{" "}
                 <strong className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                  {maskBRL(budget.totals.totalIncomeBRL, isPrivate)}
+                  <CopyableValue
+                    value={budget.totals.totalIncomeBRL}
+                    display={maskBRL(budget.totals.totalIncomeBRL, isPrivate)}
+                    isPrivate={isPrivate}
+                    label="Receita total"
+                  />
                 </strong>
               </span>
               <span>
                 Líquida (s/ impostos):{" "}
                 <strong className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                  {maskBRL(budget.totals.netIncomeBRL, isPrivate)}
+                  <CopyableValue
+                    value={budget.totals.netIncomeBRL}
+                    display={maskBRL(budget.totals.netIncomeBRL, isPrivate)}
+                    isPrivate={isPrivate}
+                    label="Receita líquida"
+                  />
                 </strong>
               </span>
               {budget.totals.paidExpensesBRL > 0 && (
                 <span>
                   Já pago:{" "}
                   <strong className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                    {maskBRL(budget.totals.paidExpensesBRL, isPrivate)}
+                    <CopyableValue
+                      value={budget.totals.paidExpensesBRL}
+                      display={maskBRL(
+                        budget.totals.paidExpensesBRL,
+                        isPrivate
+                      )}
+                      isPrivate={isPrivate}
+                      label="Despesas já pagas"
+                    />
                   </strong>
                 </span>
               )}
@@ -1753,8 +1853,8 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {budget.regularExpenses.length >= 2 ||
                   budget.unexpectedExpenses.length >= 2
-                    ? "Marque como pago ao quitar. Segure um item para reordenar."
-                    : "Marque como pago conforme quitar para atualizar o caixa restante."}
+                    ? "Toque no valor p/ copiar · segure o item p/ ordenar."
+                    : "Toque em um valor p/ copiar · marque como pago ao quitar."}
                 </p>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
@@ -1838,8 +1938,8 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {budget.incomes.length >= 2
-                    ? "Marque como recebido ao cair na conta. Segure um item para reordenar."
-                    : "Marque como recebido quando cair na conta corrente (para não somar duas vezes)."}
+                    ? "Toque no valor p/ copiar · segure o item p/ ordenar."
+                    : "Toque em um valor p/ copiar · marque como recebido ao cair na conta."}
                 </p>
                 <button
                   type="button"
@@ -1889,8 +1989,8 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {budget.depositAllocations.length >= 2 ||
                   budget.withdrawalAllocations.length >= 2
-                    ? "Lance em 1 clique nas Caixinhas. Segure um item para reordenar."
-                    : "Lance aportes/saques nas Caixinhas em 1 clique ou abra o Plano de Aporte."}
+                    ? "Toque no valor p/ copiar · segure o item p/ ordenar."
+                    : "Toque em um valor p/ copiar · lance nas Caixinhas em 1 clique."}
                 </p>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
@@ -1936,7 +2036,15 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                           </span>
                         </div>
                         <p className="mt-0.5 font-mono text-xs font-bold text-slate-900 tabular-nums dark:text-slate-100">
-                          {maskBRL(depositBreakdown.savings.totalBRL, isPrivate)}
+                          <CopyableValue
+                            value={depositBreakdown.savings.totalBRL}
+                            display={maskBRL(
+                              depositBreakdown.savings.totalBRL,
+                              isPrivate
+                            )}
+                            isPrivate={isPrivate}
+                            label="Aportes em Caixinhas"
+                          />
                         </p>
                         <p
                           className={cn(
@@ -1947,11 +2055,24 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                               : "text-slate-500 dark:text-slate-400"
                           )}
                         >
-                          {depositBreakdown.savings.totalCount === 0
-                            ? "Sem aportes"
-                            : depositBreakdown.savings.openCount > 0
-                              ? `Aberto ${maskBRL(depositBreakdown.savings.openBRL, isPrivate)}`
-                              : "Tudo concluído"}
+                          {depositBreakdown.savings.totalCount === 0 ? (
+                            "Sem aportes"
+                          ) : depositBreakdown.savings.openCount > 0 ? (
+                            <>
+                              Aberto{" "}
+                              <CopyableValue
+                                value={depositBreakdown.savings.openBRL}
+                                display={maskBRL(
+                                  depositBreakdown.savings.openBRL,
+                                  isPrivate
+                                )}
+                                isPrivate={isPrivate}
+                                label="Aportes em aberto nas Caixinhas"
+                              />
+                            </>
+                          ) : (
+                            "Tudo concluído"
+                          )}
                         </p>
                       </div>
 
@@ -1966,7 +2087,15 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                           </span>
                         </div>
                         <p className="mt-0.5 font-mono text-xs font-bold text-slate-900 tabular-nums dark:text-slate-100">
-                          {maskBRL(depositBreakdown.longTerm.totalBRL, isPrivate)}
+                          <CopyableValue
+                            value={depositBreakdown.longTerm.totalBRL}
+                            display={maskBRL(
+                              depositBreakdown.longTerm.totalBRL,
+                              isPrivate
+                            )}
+                            isPrivate={isPrivate}
+                            label="Aportes em Longo prazo"
+                          />
                         </p>
                         <p
                           className={cn(
@@ -1977,11 +2106,24 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                               : "text-slate-500 dark:text-slate-400"
                           )}
                         >
-                          {depositBreakdown.longTerm.totalCount === 0
-                            ? "Sem aportes"
-                            : depositBreakdown.longTerm.openCount > 0
-                              ? `Aberto ${maskBRL(depositBreakdown.longTerm.openBRL, isPrivate)}`
-                              : "Tudo concluído"}
+                          {depositBreakdown.longTerm.totalCount === 0 ? (
+                            "Sem aportes"
+                          ) : depositBreakdown.longTerm.openCount > 0 ? (
+                            <>
+                              Aberto{" "}
+                              <CopyableValue
+                                value={depositBreakdown.longTerm.openBRL}
+                                display={maskBRL(
+                                  depositBreakdown.longTerm.openBRL,
+                                  isPrivate
+                                )}
+                                isPrivate={isPrivate}
+                                label="Aportes em aberto no Longo prazo"
+                              />
+                            </>
+                          ) : (
+                            "Tudo concluído"
+                          )}
                         </p>
                       </div>
                     </div>

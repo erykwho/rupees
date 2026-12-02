@@ -15,6 +15,7 @@ import {
 import type { MonthlyBudgetHomeSummary } from "@/lib/monthly-budget-loader";
 import { maskBRL } from "@/lib/privacy";
 import { cn } from "@/lib/utils";
+import { CopyableValue } from "@/components/copyable-value";
 import { WidgetCard } from "@/components/dashboard-widgets/widget-card";
 
 interface MonthlySummaryWidgetProps {
@@ -28,18 +29,20 @@ function resolveMonthlyMetric(
   key: MonthlySummaryMetricKey,
   budget: MonthlyBudgetSummary,
   isPrivate: boolean
-): { label: string; value: string; toneClass: string } {
+): { label: string; value: string; rawValue: number; toneClass: string } {
   switch (key) {
     case "realAvailableCash":
       return {
         label: "Dinheiro real",
         value: maskBRL(budget.totals.realAvailableCashBRL, isPrivate),
+        rawValue: budget.totals.realAvailableCashBRL,
         toneClass: "text-slate-900 dark:text-slate-100",
       };
     case "pendingExpenses":
       return {
         label: "Falta pagar",
         value: maskBRL(budget.totals.pendingExpensesBRL, isPrivate),
+        rawValue: budget.totals.pendingExpensesBRL,
         toneClass:
           budget.totals.pendingExpensesBRL > 0
             ? "text-rose-600 dark:text-rose-400"
@@ -49,6 +52,7 @@ function resolveMonthlyMetric(
       return {
         label: "Sobra final",
         value: maskBRL(budget.totals.finalSurplusBRL, isPrivate),
+        rawValue: budget.totals.finalSurplusBRL,
         toneClass:
           budget.totals.finalSurplusBRL < 0
             ? "text-rose-600 dark:text-rose-400"
@@ -58,18 +62,21 @@ function resolveMonthlyMetric(
       return {
         label: "Saldo em conta",
         value: maskBRL(budget.checkingBalance, isPrivate),
+        rawValue: budget.checkingBalance,
         toneClass: "text-slate-900 dark:text-slate-100",
       };
     case "netIncome":
       return {
         label: "Receita líquida",
         value: maskBRL(budget.totals.netIncomeBRL, isPrivate),
+        rawValue: budget.totals.netIncomeBRL,
         toneClass: "text-slate-900 dark:text-slate-100",
       };
     case "pendingInvestments":
       return {
         label: "Aportes pendentes",
         value: maskBRL(budget.totals.pendingInvestmentsBRL, isPrivate),
+        rawValue: budget.totals.pendingInvestmentsBRL,
         toneClass:
           budget.totals.pendingInvestmentsBRL > 0
             ? "text-amber-700 dark:text-amber-400"
@@ -79,6 +86,7 @@ function resolveMonthlyMetric(
       return {
         label: "Sobra pré-aportes",
         value: maskBRL(budget.totals.surplusBeforeInvestmentsBRL, isPrivate),
+        rawValue: budget.totals.surplusBeforeInvestmentsBRL,
         toneClass:
           budget.totals.surplusBeforeInvestmentsBRL < 0
             ? "text-rose-600 dark:text-rose-400"
@@ -141,7 +149,12 @@ export function MonthlySummaryWidget({
                     metric.toneClass
                   )}
                 >
-                  {metric.value}
+                  <CopyableValue
+                    value={metric.rawValue}
+                    display={metric.value}
+                    isPrivate={isPrivate}
+                    label={metric.label}
+                  />
                 </p>
               </div>
             );
@@ -215,9 +228,13 @@ export function MonthlyPendingWidget({
                   {snapshot.counts.expenses === 1 ? "despesa" : "despesas"}
                 </span>
                 <span className="opacity-60">·</span>
-                <span className="font-mono font-semibold">
-                  {maskBRL(snapshot.totals.expensesBRL, isPrivate)}
-                </span>
+                <CopyableValue
+                  value={snapshot.totals.expensesBRL}
+                  display={maskBRL(snapshot.totals.expensesBRL, isPrivate)}
+                  isPrivate={isPrivate}
+                  label="Despesas pendentes"
+                  className="font-mono font-semibold"
+                />
               </span>
             )}
             {options.includeIncomes && snapshot.counts.incomes > 0 && (
@@ -227,9 +244,13 @@ export function MonthlyPendingWidget({
                   {snapshot.counts.incomes === 1 ? "receita" : "receitas"}
                 </span>
                 <span className="opacity-60">·</span>
-                <span className="font-mono font-semibold">
-                  {maskBRL(snapshot.totals.incomesBRL, isPrivate)}
-                </span>
+                <CopyableValue
+                  value={snapshot.totals.incomesBRL}
+                  display={maskBRL(snapshot.totals.incomesBRL, isPrivate)}
+                  isPrivate={isPrivate}
+                  label="Receitas pendentes"
+                  className="font-mono font-semibold"
+                />
               </span>
             )}
             {options.includeAllocations && snapshot.counts.allocations > 0 && (
@@ -243,9 +264,16 @@ export function MonthlyPendingWidget({
                 {snapshot.totals.allocationsBRL > 0 && (
                   <>
                     <span className="opacity-60">·</span>
-                    <span className="font-mono font-semibold">
-                      {maskBRL(snapshot.totals.allocationsBRL, isPrivate)}
-                    </span>
+                    <CopyableValue
+                      value={snapshot.totals.allocationsBRL}
+                      display={maskBRL(
+                        snapshot.totals.allocationsBRL,
+                        isPrivate
+                      )}
+                      isPrivate={isPrivate}
+                      label="Alocações pendentes"
+                      className="font-mono font-semibold"
+                    />
                   </>
                 )}
               </span>
@@ -279,7 +307,11 @@ export function MonthlyPendingWidget({
                   </span>
                 </div>
 
-                <span
+                <CopyableValue
+                  value={item.amountBRL}
+                  display={maskBRL(item.amountBRL, isPrivate)}
+                  isPrivate={isPrivate}
+                  label={item.name}
                   className={cn(
                     "shrink-0 font-mono text-xs font-bold tabular-nums",
                     item.kind === "EXPENSE" &&
@@ -289,9 +321,7 @@ export function MonthlyPendingWidget({
                     item.kind === "ALLOCATION" &&
                       "text-slate-800 dark:text-slate-200"
                   )}
-                >
-                  {maskBRL(item.amountBRL, isPrivate)}
-                </span>
+                />
               </div>
             ))}
           </div>

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { CopyFeedbackProvider } from "@/components/copy-feedback-provider";
 import { PrivacyProvider } from "@/components/privacy-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 import { buildThemeInitScript } from "@/lib/themes";
@@ -67,7 +68,9 @@ export default function RootLayout({
       </head>
       <body className="min-h-dvh bg-[var(--background)] text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
         <ThemeProvider>
-          <PrivacyProvider>{children}</PrivacyProvider>
+          <PrivacyProvider>
+            <CopyFeedbackProvider>{children}</CopyFeedbackProvider>
+          </PrivacyProvider>
         </ThemeProvider>
       </body>
     </html>

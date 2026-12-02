@@ -10,6 +10,7 @@ import {
 import type { SavingsSummary } from "@/lib/domain/savings";
 import { formatPct } from "@/lib/domain/types";
 import { maskBRL } from "@/lib/privacy";
+import { CopyableValue } from "@/components/copyable-value";
 import { WidgetCard } from "@/components/dashboard-widgets/widget-card";
 
 interface SavingsSummaryWidgetProps {
@@ -45,7 +46,15 @@ export function SavingsSummaryWidget({
                 {savingsSummary.activeGoals.length === 1 ? "ativa" : "ativas"})
               </p>
               <p className="mt-0.5 truncate font-mono text-base font-bold text-slate-900 tabular-nums dark:text-slate-100">
-                {maskBRL(savingsSummary.totalActiveBalanceBRL, isPrivate)}
+                <CopyableValue
+                  value={savingsSummary.totalActiveBalanceBRL}
+                  display={maskBRL(
+                    savingsSummary.totalActiveBalanceBRL,
+                    isPrivate
+                  )}
+                  isPrivate={isPrivate}
+                  label="Total guardado"
+                />
               </p>
             </div>
 
@@ -56,7 +65,15 @@ export function SavingsSummaryWidget({
                     Meta / mês
                   </p>
                   <p className="mt-0.5 font-mono text-xs font-bold text-teal-700 tabular-nums dark:text-teal-400">
-                    {maskBRL(savingsSummary.totalRequiredMonthlyBRL, isPrivate)}
+                    <CopyableValue
+                      value={savingsSummary.totalRequiredMonthlyBRL}
+                      display={maskBRL(
+                        savingsSummary.totalRequiredMonthlyBRL,
+                        isPrivate
+                      )}
+                      isPrivate={isPrivate}
+                      label="Meta mensal das caixinhas"
+                    />
                   </p>
                 </div>
               )}
@@ -73,10 +90,27 @@ export function SavingsSummaryWidget({
                   {reserveGoal.targetAmount !== null ? (
                     <>
                       {formatPct(reserveGoal.progressPct ?? 0, 0)} (
-                      {maskBRL(reserveGoal.currentBalanceBRL, isPrivate)})
+                      <CopyableValue
+                        value={reserveGoal.currentBalanceBRL}
+                        display={maskBRL(
+                          reserveGoal.currentBalanceBRL,
+                          isPrivate
+                        )}
+                        isPrivate={isPrivate}
+                        label={reserveGoal.name}
+                      />
+                      )
                     </>
                   ) : (
-                    maskBRL(reserveGoal.currentBalanceBRL, isPrivate)
+                    <CopyableValue
+                      value={reserveGoal.currentBalanceBRL}
+                      display={maskBRL(
+                        reserveGoal.currentBalanceBRL,
+                        isPrivate
+                      )}
+                      isPrivate={isPrivate}
+                      label={reserveGoal.name}
+                    />
                   )}
                 </span>
               </div>
@@ -166,9 +200,13 @@ export function SavingsGoalsWidget({
                     </span>
 
                     <div className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums">
-                      <span className="font-bold text-slate-900 dark:text-slate-100">
-                        {maskBRL(goal.currentBalanceBRL, isPrivate)}
-                      </span>
+                      <CopyableValue
+                        value={goal.currentBalanceBRL}
+                        display={maskBRL(goal.currentBalanceBRL, isPrivate)}
+                        isPrivate={isPrivate}
+                        label={goal.name}
+                        className="font-bold text-slate-900 dark:text-slate-100"
+                      />
                       {hasTarget ? (
                         <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
                           {formatPct(goal.progressPct ?? 0, 0)}
