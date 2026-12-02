@@ -3,7 +3,7 @@ export const dynamic = "force-static";
 const SW_VERSION = (
   process.env.VERCEL_GIT_COMMIT_SHA ||
   process.env.VERCEL_DEPLOYMENT_ID ||
-  "dev-v1"
+  "dev-v2"
 )
   .replace(/[^a-zA-Z0-9_-]/g, "")
   .slice(0, 12);
@@ -45,6 +45,17 @@ const NEVER_CACHE_PATHS = [
   "/api/security",
   "/api/health",
   "/sw.js",
+];
+
+const STRIP_CACHE_HEADERS = [
+  "vary",
+  "set-cookie",
+  "content-encoding",
+  "content-length",
+  "transfer-encoding",
+  "cache-control",
+  "pragma",
+  "expires",
 ];
 
 let sessionContext = {
@@ -179,7 +190,15 @@ function isCacheableApiPath(pathname) {
 function buildCanonicalPageUrl(urlObj) {
   const clean = new URL(urlObj.href);
   clean.searchParams.delete("_rsc");
+  clean.hash = "";
   return clean.href;
+}
+
+function buildCleanHeaders(originalHeaders, extraHeaders) {
+  const headers = new Headers(originalHeaders);
+  STRIP_CACHE_HEADERS.forEach((h) => headers.delete(h));
+  Object.entries(extraHeaders || {}).forEach(([k, v]) => headers.set(k, v));
+  return headers;
 }
 
 function withCacheHeaders(response, extraHeaders) {
@@ -192,37 +211,125 @@ function withCacheHeaders(response, extraHeaders) {
   });
 }
 
-function fetchWithTimeout(request, timeoutMs) {
-  return new Promise((resolve, reject) => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      controller.abort();
-      reject(new Error("SW_TIMEOUT"));
-    }, timeoutMs);
+function extractNextStaticUrls(text) {
+  if (!text || typeof text !== "string") return [];
+  const matches = text.match(/\\/_next\\/static\\/[^"'\\s<>\\\\)]+/g) || [];
+  const unique = new Set();
+  for (let i = 0; i < matches.length; i += 1) {
+    const cleaned = matches[i].replace(/[;,]+$/, "");
+    if (cleaned.length > 14 && cleaned.length < 300) {
+      unique.add(cleaned);
+    }
+  }
+  return Array.from(unique);
+}
 
-    fetch(request, { signal: controller.signal })
-      .then((res) => {
-        clearTimeout(timer);
-        resolve(res);
-      })
-      .catch((err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
-  });
+async function cacheStaticUrlList(urls) {
+  if (!Array.isArray(urls) || urls.length === 0) return;
+  const cache = await caches.open(STATIC_CACHE);
+  const cssAssetsToScan = [];
+
+  await Promise.all(
+    urls.map(async (rawUrl) => {
+      try {
+        const resolved = new URL(rawUrl, self.location.origin);
+        if (resolved.origin !== self.location.origin) return;
+        if (!isStaticAssetPath(resolved.pathname)) return;
+
+        const existing = await cache.match(resolved.href, { ignoreVary: true });
+        if (existing) return;
+
+        const res = await fetch(resolved.href, { credentials: "same-origin" });
+        if (!res || !res.ok) return;
+
+        await cache.put(resolved.href, res.clone());
+        if (resolved.pathname.endsWith(".css")) {
+          const cssText = await res.text().catch(() => "");
+          if (cssText) cssAssetsToScan.push(cssText);
+        }
+      } catch {
+        // Ignore individual static asset prefetch failures
+      }
+    })
+  );
+
+  if (cssAssetsToScan.length > 0) {
+    const fontUrls = new Set();
+    for (const cssText of cssAssetsToScan) {
+      for (const u of extractNextStaticUrls(cssText)) {
+        fontUrls.add(u);
+      }
+    }
+    if (fontUrls.size > 0) {
+      await Promise.all(
+        Array.from(fontUrls).map(async (rawUrl) => {
+          try {
+            const resolved = new URL(rawUrl, self.location.origin);
+            if (resolved.origin !== self.location.origin) return;
+            const existing = await cache.match(resolved.href, { ignoreVary: true });
+            if (existing) return;
+            const res = await fetch(resolved.href, { credentials: "same-origin" });
+            if (res && res.ok) {
+              await cache.put(resolved.href, res);
+            }
+          } catch {
+            // Ignore font prefetch failure
+          }
+        })
+      );
+    }
+  }
+}
+
+async function cacheHtmlDocument(cache, canonicalUrl, response) {
+  try {
+    const htmlText = await response.clone().text();
+    const headers = buildCleanHeaders(response.headers, {
+      "Content-Type": "text/html; charset=utf-8",
+      "X-Rupees-Cached-At": new Date().toISOString(),
+    });
+    await cache.put(
+      canonicalUrl,
+      new Response(htmlText, { status: 200, headers })
+    );
+    const subresources = extractNextStaticUrls(htmlText);
+    if (subresources.length > 0) {
+      await cacheStaticUrlList(subresources);
+    }
+  } catch {
+    // Ignore cache write failure
+  }
 }
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(STATIC_CACHE)
-      .then((cache) =>
-        Promise.all(
-          PRECACHE_URLS.map((url) =>
-            cache.add(new Request(url, { cache: "reload" })).catch(() => {})
-          )
-        )
-      )
+      .then(async (cache) => {
+        await Promise.all(
+          PRECACHE_URLS.map(async (url) => {
+            try {
+              const res = await fetch(new Request(url, { cache: "reload" }));
+              if (!res || !res.ok) return;
+              if (url === "/offline") {
+                const htmlText = await res.clone().text();
+                const headers = buildCleanHeaders(res.headers, {
+                  "Content-Type": "text/html; charset=utf-8",
+                });
+                await cache.put(
+                  new URL("/offline", self.location.origin).href,
+                  new Response(htmlText, { status: 200, headers })
+                );
+                await cacheStaticUrlList(extractNextStaticUrls(htmlText));
+              } else {
+                await cache.put(new URL(url, self.location.origin).href, res);
+              }
+            } catch {
+              // Ignore precache item failure
+            }
+          })
+        );
+      })
       .then(() => self.skipWaiting())
   );
 });
@@ -261,7 +368,9 @@ self.addEventListener("message", (event) => {
     const prevUserId = sessionContext.activeUserId;
     sessionContext = {
       activeUserId:
-        typeof data.userId === "string" ? data.userId : sessionContext.activeUserId,
+        typeof data.userId === "string"
+          ? data.userId
+          : sessionContext.activeUserId,
       appLockEnabled: Boolean(data.appLockEnabled),
       appLockExpiresAtMs:
         typeof data.appLockExpiresAtMs === "number"
@@ -269,9 +378,15 @@ self.addEventListener("message", (event) => {
           : null,
       slowMode: Boolean(data.slowMode),
     };
-    if (prevUserId && sessionContext.activeUserId && prevUserId !== sessionContext.activeUserId) {
+    if (
+      prevUserId &&
+      sessionContext.activeUserId &&
+      prevUserId !== sessionContext.activeUserId
+    ) {
       event.waitUntil(purgeUserCaches(prevUserId));
     }
+  } else if (data.type === "CACHE_STATIC_URLS" && Array.isArray(data.urls)) {
+    event.waitUntil(cacheStaticUrlList(data.urls));
   } else if (data.type === "PURGE_USER_CACHES") {
     sessionContext = {
       activeUserId: null,
@@ -301,12 +416,16 @@ self.addEventListener("sync", (event) => {
 
 async function handleStaticRequest(request) {
   const cache = await caches.open(STATIC_CACHE);
-  const cached = await cache.match(request);
+  const cached = await cache.match(request.url, { ignoreVary: true });
   if (cached) return cached;
 
   const response = await fetch(request);
-  if (response && response.ok && response.type === "basic") {
-    cache.put(request, response.clone()).catch(() => {});
+  if (
+    response &&
+    response.ok &&
+    (response.type === "basic" || response.type === "cors")
+  ) {
+    cache.put(request.url, response.clone()).catch(() => {});
   }
   return response;
 }
@@ -316,7 +435,8 @@ async function handleOfflineFallback(isLocked) {
     return Response.redirect("/offline?locked=1", 302);
   }
   const cache = await caches.open(STATIC_CACHE);
-  const cachedOffline = await cache.match("/offline");
+  const offlineUrl = new URL("/offline", self.location.origin).href;
+  const cachedOffline = await cache.match(offlineUrl, { ignoreVary: true });
   if (cachedOffline) {
     return cachedOffline;
   }
@@ -329,55 +449,88 @@ async function handleOfflineFallback(isLocked) {
   );
 }
 
+/**
+ * Handles Next.js App Router RSC flight requests (RSC: 1 / ?_rsc=...).
+ * Never caches raw RSC payloads (to avoid Next-Router-State-Tree mismatches).
+ * Instead, when offline or timed out, returns a non-RSC 503 HTML response so
+ * Next.js's own fetchServerResponse triggers clean MPA navigation into
+ * handleNavigationRequest — serving the SW-cached HTML without crashing into error.tsx.
+ */
+async function handleRscRequest(event, urlObj) {
+  const request = event.request;
+  const ctx = await resolveSessionContext();
+  const canonicalUrl = buildCanonicalPageUrl(urlObj);
+  const pageCache = ctx.activeUserId
+    ? await caches.open(getPageCacheName(ctx.activeUserId))
+    : null;
+  const hasCachedPage = pageCache
+    ? Boolean(await pageCache.match(canonicalUrl, { ignoreVary: true }))
+    : false;
+  const timeoutMs = hasCachedPage ? (ctx.slowMode ? 3500 : 8000) : 15000;
+
+  try {
+    return await Promise.race([
+      fetch(request),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("SW_RSC_TIMEOUT")), timeoutMs)
+      ),
+    ]);
+  } catch {
+    return new Response("", {
+      status: 503,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "X-Rupees-Mpa-Fallback": "1",
+      },
+    });
+  }
+}
+
 async function handleNavigationRequest(event, urlObj) {
   const request = event.request;
   const ctx = await resolveSessionContext();
   const userId = ctx.activeUserId;
   const canonicalUrl = buildCanonicalPageUrl(urlObj);
   const pageCache = userId ? await caches.open(getPageCacheName(userId)) : null;
-  const cachedResponse = pageCache ? await pageCache.match(canonicalUrl) : null;
+  const cachedResponse = pageCache
+    ? await pageCache.match(canonicalUrl, { ignoreVary: true })
+    : null;
 
   const timeoutMs = cachedResponse ? (ctx.slowMode ? 3500 : 8000) : 15000;
 
-  const networkPromise = fetch(request)
-    .then(async (response) => {
-      const finalUrl = response.url ? new URL(response.url) : urlObj;
-      if (finalUrl.pathname === "/login") {
-        await purgeUserCaches(null);
-        return response;
-      }
-      if (finalUrl.pathname === "/unlock") {
-        sessionContext.appLockExpiresAtMs = 0;
-        return response;
-      }
-      if (
-        response.ok &&
-        !response.redirected &&
-        userId &&
-        pageCache &&
-        (response.headers.get("content-type") || "").includes("text/html")
-      ) {
-        const stamped = withCacheHeaders(response.clone(), {
-          "X-Rupees-Cached-At": new Date().toISOString(),
-        });
-        await pageCache.put(canonicalUrl, stamped);
-      }
+  const networkPromise = fetch(request).then(async (response) => {
+    const finalUrl = response.url ? new URL(response.url) : urlObj;
+    if (finalUrl.pathname === "/login") {
+      await purgeUserCaches(null);
       return response;
-    });
+    }
+    if (finalUrl.pathname === "/unlock") {
+      sessionContext.appLockExpiresAtMs = 0;
+      return response;
+    }
+    if (
+      response.ok &&
+      !response.redirected &&
+      userId &&
+      pageCache &&
+      (response.headers.get("content-type") || "").includes("text/html")
+    ) {
+      event.waitUntil(cacheHtmlDocument(pageCache, canonicalUrl, response.clone()));
+    }
+    return response;
+  });
 
   try {
     if (cachedResponse) {
-      const winner = await Promise.race([
+      return await Promise.race([
         networkPromise,
         new Promise((_, reject) =>
           setTimeout(() => reject(new Error("SW_TIMEOUT")), timeoutMs)
         ),
       ]);
-      return winner;
     }
     return await networkPromise;
   } catch {
-    // Keep network update alive in background if it only timed out
     event.waitUntil(networkPromise.catch(() => {}));
 
     const freshCtx = await resolveSessionContext();
@@ -400,8 +553,10 @@ async function handleApiGetRequest(event, urlObj) {
   const ctx = await resolveSessionContext();
   const userId = ctx.activeUserId;
   const apiCache = userId ? await caches.open(getApiCacheName(userId)) : null;
-  const cacheKey = urlObj.pathname + urlObj.search;
-  const cachedResponse = apiCache ? await apiCache.match(cacheKey) : null;
+  const cacheKey = new URL(urlObj.pathname + urlObj.search, self.location.origin).href;
+  const cachedResponse = apiCache
+    ? await apiCache.match(cacheKey, { ignoreVary: true })
+    : null;
   const timeoutMs = cachedResponse ? (ctx.slowMode ? 3500 : 8000) : 15000;
 
   const networkPromise = fetch(request).then(async (response) => {
@@ -414,10 +569,18 @@ async function handleApiGetRequest(event, urlObj) {
       return response;
     }
     if (response.ok && userId && apiCache) {
-      const stamped = withCacheHeaders(response.clone(), {
-        "X-Rupees-Cached-At": new Date().toISOString(),
-      });
-      await apiCache.put(cacheKey, stamped);
+      const bodyText = await response.clone().text().catch(() => null);
+      if (bodyText !== null) {
+        const headers = buildCleanHeaders(response.headers, {
+          "Content-Type":
+            response.headers.get("content-type") || "application/json",
+          "X-Rupees-Cached-At": new Date().toISOString(),
+        });
+        await apiCache.put(
+          cacheKey,
+          new Response(bodyText, { status: response.status, headers })
+        );
+      }
     }
     return response;
   });
@@ -481,7 +644,11 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request).catch(async () => {
         const cache = await caches.open(STATIC_CACHE);
-        return (await cache.match("/offline")) || handleOfflineFallback(false);
+        const offlineUrl = new URL("/offline", self.location.origin).href;
+        return (
+          (await cache.match(offlineUrl, { ignoreVary: true })) ||
+          handleOfflineFallback(false)
+        );
       })
     );
     return;
@@ -494,8 +661,9 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Never cache Next.js RSC flight requests to avoid Next-Router-State-Tree mismatches
+  // Intercept Next.js RSC flight requests so offline/timeout gracefully triggers MPA fallback
   if (request.headers.get("RSC") === "1" || urlObj.searchParams.has("_rsc")) {
+    event.respondWith(handleRscRequest(event, urlObj));
     return;
   }
 

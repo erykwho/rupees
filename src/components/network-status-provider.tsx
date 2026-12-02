@@ -321,9 +321,68 @@ export function NetworkStatusProvider({
     }
   }, [isOffline]);
 
+  const appLockExpiresAtRef = useRef<number | null>(appLockExpiresAtMs);
+  useEffect(() => {
+    appLockExpiresAtRef.current = appLockExpiresAtMs;
+  }, [appLockExpiresAtMs]);
+
   // Initial sync of browser state, SW registration, IndexedDB session meta, and outbox
   useEffect(() => {
     let cancelled = false;
+
+    const collectLoadedStaticUrls = (): string[] => {
+      if (typeof performance === "undefined" || typeof window === "undefined") {
+        return [];
+      }
+      try {
+        return performance
+          .getEntriesByType("resource")
+          .map((entry) => entry.name)
+          .filter((name) => {
+            try {
+              const u = new URL(name);
+              return (
+                u.origin === window.location.origin &&
+                u.pathname.startsWith("/_next/static/")
+              );
+            } catch {
+              return false;
+            }
+          });
+      } catch {
+        return [];
+      }
+    };
+
+    const onSwControlling = async () => {
+      if (cancelled) return;
+      await syncSessionToStorageAndSw(appLockExpiresAtRef.current, false);
+      const staticUrls = collectLoadedStaticUrls();
+      if (staticUrls.length > 0) {
+        await postMessageToServiceWorker({
+          type: "CACHE_STATIC_URLS",
+          urls: staticUrls,
+        });
+      }
+      if (!cancelled) {
+        setSwReady(true);
+      }
+      // Immediately cache the currently open page so going offline right away works
+      if (
+        !cancelled &&
+        typeof window !== "undefined" &&
+        navigator.onLine !== false
+      ) {
+        const currentRoute = `${window.location.pathname}${window.location.search}`;
+        if (currentRoute && currentRoute !== "/offline") {
+          void prewarmOfflineRoutes({ routes: [currentRoute] }).then(() => {
+            if (!cancelled) {
+              void refreshCacheStats();
+            }
+          });
+        }
+      }
+    };
 
     queueMicrotask(() => {
       if (cancelled) return;
@@ -332,18 +391,26 @@ export function NetworkStatusProvider({
       setTelemetry(
         createInitialNetworkTelemetry(onlineNow, readBrowserConnectionHint())
       );
-      void syncSessionToStorageAndSw(appLockExpiresAtMs, false);
+      void syncSessionToStorageAndSw(appLockExpiresAtRef.current, false);
       void refreshOutbox();
       void refreshCacheStats();
     });
 
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      const handleControllerChange = () => {
+        void onSwControlling();
+      };
+      navigator.serviceWorker.addEventListener(
+        "controllerchange",
+        handleControllerChange
+      );
+
       navigator.serviceWorker
         .register("/sw.js", { scope: "/", updateViaCache: "none" })
+        .then(() => navigator.serviceWorker.ready)
         .then(() => {
-          if (!cancelled) {
-            setSwReady(true);
-            void syncSessionToStorageAndSw(appLockExpiresAtMs, false);
+          if (!cancelled && navigator.serviceWorker.controller) {
+            void onSwControlling();
           }
         })
         .catch(() => {
@@ -360,6 +427,10 @@ export function NetworkStatusProvider({
       return () => {
         cancelled = true;
         navigator.serviceWorker.removeEventListener(
+          "controllerchange",
+          handleControllerChange
+        );
+        navigator.serviceWorker.removeEventListener(
           "message",
           handleSwMessage
         );
@@ -370,12 +441,64 @@ export function NetworkStatusProvider({
       cancelled = true;
     };
   }, [
-    appLockExpiresAtMs,
     refreshCacheStats,
     refreshOutbox,
     syncSessionToStorageAndSw,
     triggerSync,
   ]);
+
+  // Global capture-phase click interceptor: while offline, route ALL internal links
+  // (including Next.js <Link> inside widgets/cards) through document navigation so the
+  // Service Worker serves cached HTML cleanly instead of triggering a failing RSC fetch.
+  useEffect(() => {
+    function handleCaptureClick(event: MouseEvent) {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+
+      const offlineNow =
+        isOffline ||
+        (typeof navigator !== "undefined" && navigator.onLine === false);
+      if (!offlineNow) return;
+
+      const target = event.target as Element | null;
+      const anchor = target?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!anchor) return;
+      if (anchor.target && anchor.target !== "_self") return;
+      if (anchor.hasAttribute("download")) return;
+
+      const rawHref = anchor.getAttribute("href");
+      if (!rawHref || rawHref.startsWith("#")) return;
+
+      try {
+        const resolved = new URL(anchor.href, window.location.href);
+        if (resolved.origin !== window.location.origin) return;
+        const currentFull = `${window.location.pathname}${window.location.search}`;
+        const nextFull = `${resolved.pathname}${resolved.search}`;
+        if (currentFull === nextFull) return;
+
+        event.preventDefault();
+        event.stopPropagation();
+        window.location.assign(resolved.href);
+      } catch {
+        // Ignore malformed hrefs
+      }
+    }
+
+    document.addEventListener("click", handleCaptureClick, { capture: true });
+    return () => {
+      document.removeEventListener("click", handleCaptureClick, {
+        capture: true,
+      });
+    };
+  }, [isOffline]);
 
   // Keep SW informed when slow-mode toggles
   useEffect(() => {

@@ -26,6 +26,7 @@ test.describe("Rupees Offline & Service Worker E2E Suite", () => {
     const body = await res.text();
     expect(body).toContain("Rupees PWA Service Worker");
     expect(body).toContain("rupees-offline-v1");
+    expect(body).toContain("ignoreVary: true");
   });
 
   test("/offline and /offline?locked=1 render cleanly with saved theme and no runtime errors", async ({
@@ -61,7 +62,7 @@ test.describe("Rupees Offline & Service Worker E2E Suite", () => {
     expect(errors).toEqual([]);
   });
 
-  test("Service Worker installs and serves /offline fallback when navigating offline", async ({
+  test("Service Worker precaches /_next/static assets, triggers MPA fallback on offline RSC requests, and serves /offline cleanly", async ({
     page,
     context,
   }) => {
@@ -81,9 +82,36 @@ test.describe("Rupees Offline & Service Worker E2E Suite", () => {
     await page.reload();
     await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
 
-    // Switch browser context offline and navigate to an uncached route
+    // Verify /offline precache ALSO extracted and cached /_next/static/** JS/CSS chunks
+    const cachedStaticCount = await page.evaluate(async () => {
+      const names = await caches.keys();
+      const staticName = names.find((n) => n.startsWith("rupees-static-"));
+      if (!staticName) return 0;
+      const cache = await caches.open(staticName);
+      const keys = await cache.keys();
+      return keys.filter((req) => new URL(req.url).pathname.startsWith("/_next/static/")).length;
+    });
+    expect(cachedStaticCount).toBeGreaterThan(0);
+
+    // Switch browser context offline and verify:
+    // 1) Offline RSC request receives non-RSC 503 HTML header (so Next.js performs MPA fallback instead of crashing into error.tsx)
+    // 2) Navigating offline to an uncached route serves /offline cleanly (NOT error.tsx)
     await context.setOffline(true);
     try {
+      const rscProbe = await page.evaluate(async () => {
+        const res = await fetch("/carteira?_rsc=test123", {
+          headers: { RSC: "1" },
+        });
+        return {
+          status: res.status,
+          contentType: res.headers.get("content-type"),
+          fallbackHeader: res.headers.get("x-rupees-mpa-fallback"),
+        };
+      });
+      expect(rscProbe.status).toBe(503);
+      expect(rscProbe.contentType).toContain("text/html");
+      expect(rscProbe.fallbackHeader).toBe("1");
+
       await page.goto("/carteira");
       await expect(
         page.getByRole("heading", {
