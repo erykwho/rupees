@@ -2,6 +2,7 @@
 
 import { Loader2, Redo2, Undo2 } from "lucide-react";
 import { buildUndoRedoEntrySummary } from "@/lib/domain/audit";
+import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useUndoRedo } from "@/components/undo-redo-provider";
 import { cn } from "@/lib/utils";
@@ -18,6 +19,7 @@ export function UndoRedoControls({
   className,
 }: UndoRedoControlsProps) {
   const { isPrivate } = usePrivacy();
+  const { isOffline } = useNetworkStatus();
   const {
     undoCount,
     redoCount,
@@ -30,20 +32,24 @@ export function UndoRedoControls({
     redo,
   } = useUndoRedo();
 
-  const undoDisabled = !canUndo;
-  const redoDisabled = !canRedo;
+  const undoDisabled = !canUndo || isOffline;
+  const redoDisabled = !canRedo || isOffline;
 
-  const undoTitle = nextUndo
-    ? nextUndo.canRevert
-      ? `Desfazer: ${buildUndoRedoEntrySummary("undo", nextUndo, isPrivate)} (Ctrl+Z)`
-      : `Não é possível desfazer: ${nextUndo.cannotRevertReason ?? "ação bloqueada"}`
-    : "Nada para desfazer nesta sessão (Ctrl+Z)";
+  const undoTitle = isOffline
+    ? "Desfazer indisponível sem internet"
+    : nextUndo
+      ? nextUndo.canRevert
+        ? `Desfazer: ${buildUndoRedoEntrySummary("undo", nextUndo, isPrivate)} (Ctrl+Z)`
+        : `Não é possível desfazer: ${nextUndo.cannotRevertReason ?? "ação bloqueada"}`
+      : "Nada para desfazer nesta sessão (Ctrl+Z)";
 
-  const redoTitle = nextRedo
-    ? nextRedo.canRevert
-      ? `Refazer: ${buildUndoRedoEntrySummary("redo", nextRedo, isPrivate)} (Ctrl+Shift+Z)`
-      : `Não é possível refazer: ${nextRedo.cannotRevertReason ?? "ação bloqueada"}`
-    : "Nada para refazer nesta sessão (Ctrl+Shift+Z)";
+  const redoTitle = isOffline
+    ? "Refazer indisponível sem internet"
+    : nextRedo
+      ? nextRedo.canRevert
+        ? `Refazer: ${buildUndoRedoEntrySummary("redo", nextRedo, isPrivate)} (Ctrl+Shift+Z)`
+        : `Não é possível refazer: ${nextRedo.cannotRevertReason ?? "ação bloqueada"}`
+      : "Nada para refazer nesta sessão (Ctrl+Shift+Z)";
 
   if (variant === "sidebar") {
     return (

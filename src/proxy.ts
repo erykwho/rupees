@@ -22,6 +22,8 @@ export const proxy = auth(async (req) => {
   const isHealthApi = pathname === "/api/health";
   const isPublicAsset =
     pathname === "/manifest.webmanifest" ||
+    pathname === "/sw.js" ||
+    pathname === "/offline" ||
     pathname.startsWith("/icons/") ||
     pathname === "/favicon.ico";
 
@@ -110,6 +112,6 @@ export const proxy = auth(async (req) => {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|icons/).*)",
+    "/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|sw\\.js|icons/).*)",
   ],
 };

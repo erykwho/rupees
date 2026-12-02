@@ -279,9 +279,11 @@ export function PensionView({
   });
 
   async function reloadData(forceRefresh = false) {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     setRefreshing(true);
     try {
-      const res = await fetch(
+      const { resilientFetch } = await import("@/lib/offline/resilient-fetch");
+      const res = await resilientFetch(
         forceRefresh ? "/api/pension?refresh=1" : "/api/pension"
       );
       if (res.ok) {
@@ -294,6 +296,8 @@ export function PensionView({
         emitAuditHistoryChanged();
       }
       router.refresh();
+    } catch {
+      // Surface via global NetworkStatusBar
     } finally {
       setRefreshing(false);
     }

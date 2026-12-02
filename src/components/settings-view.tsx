@@ -39,6 +39,7 @@ import {
   type SavingsGoalsLimitOption,
 } from "@/lib/domain/dashboard-config";
 import { PillarBadge } from "@/components/dashboard-widgets/widget-card";
+import { OfflineSettingsSection } from "@/components/offline-settings-section";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import { THEMES } from "@/lib/themes";
@@ -1141,6 +1142,9 @@ export function SettingsView({
               onChange={(next) => setIsPrivate(next)}
             />
           </div>
+
+          {/* Offline Mode & Local Cache Management */}
+          <OfflineSettingsSection />
 
           {/* Security Shortcut */}
           <Link

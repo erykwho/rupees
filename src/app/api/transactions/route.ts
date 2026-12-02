@@ -8,6 +8,7 @@ import {
   recordAuditEvent,
   toTransactionSnapshot,
 } from "@/lib/audit-service";
+import { withIdempotency } from "@/lib/idempotency";
 import { invalidateUserFinancialCaches } from "@/lib/server-cache";
 
 const createTransactionSchema = z.object({
@@ -82,7 +83,12 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireUser();
-    const body = await request.json();
+    return await withIdempotency({
+      userId: user.id,
+      request,
+      endpoint: "POST /api/transactions",
+      handler: async () => {
+        const body = await request.json();
     const parsed = createTransactionSchema.safeParse(body);
 
     if (!parsed.success) {
@@ -199,6 +205,8 @@ export async function POST(request: Request) {
       },
       { status: 201 }
     );
+      },
+    });
   } catch (err) {
     const authRes = authErrorResponse(err);
     if (authRes) return authRes;

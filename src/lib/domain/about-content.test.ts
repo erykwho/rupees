@@ -195,11 +195,14 @@ describe("about-content drift guardrails & real-engine examples", () => {
     const resources = getAboutResourcesCatalog();
     const overview = resources.find((r) => r.id === "overview-widgets");
     const appearance = resources.find((r) => r.id === "appearance-privacy");
+    const offline = resources.find((r) => r.id === "offline-resilience");
 
     expect(overview?.badge).toBe(
       `${Object.keys(DASHBOARD_WIDGET_METADATA).length} widgets`
     );
     expect(appearance?.badge).toBe(`${THEMES.length} temas`);
+    expect(offline?.badge).toBe("PWA Offline");
+    expect(offline?.routes.some((r) => r.href === "/configuracoes")).toBe(true);
     for (const theme of THEMES) {
       expect(appearance?.bullets.join(" ")).toContain(theme.name);
     }

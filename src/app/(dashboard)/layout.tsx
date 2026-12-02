@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
-import { hasValidUnlockCookie } from "@/lib/app-lock";
+import { getUnlockCookieExpirationMs } from "@/lib/app-lock";
 import { getAuthenticatedSessionAndUser, signOut } from "@/lib/auth";
 import { AppShell } from "@/components/app-shell";
+import { NetworkStatusProvider } from "@/components/network-status-provider";
 import { UndoRedoProvider } from "@/components/undo-redo-provider";
 
 export default async function DashboardLayout({
@@ -15,10 +16,12 @@ export default async function DashboardLayout({
   }
 
   const { session, dbUser } = resolved;
+  const appLockEnabled = Boolean(dbUser.appLockEnabled);
+  let appLockExpiresAtMs: number | null = null;
 
-  if (dbUser.appLockEnabled) {
-    const unlocked = await hasValidUnlockCookie(dbUser.id);
-    if (!unlocked) {
+  if (appLockEnabled) {
+    appLockExpiresAtMs = await getUnlockCookieExpirationMs(dbUser.id);
+    if (appLockExpiresAtMs === null) {
       redirect("/unlock");
     }
   }
@@ -29,18 +32,24 @@ export default async function DashboardLayout({
   }
 
   return (
-    <UndoRedoProvider userKey={dbUser.id}>
-      <AppShell
-        user={{
-          name: session.user.name,
-          email: session.user.email,
-          image: session.user.image,
-        }}
-        appLockEnabled={Boolean(dbUser.appLockEnabled)}
-        signOutAction={handleSignOut}
-      >
-        {children}
-      </AppShell>
-    </UndoRedoProvider>
+    <NetworkStatusProvider
+      userId={dbUser.id}
+      appLockEnabled={appLockEnabled}
+      initialAppLockExpiresAtMs={appLockExpiresAtMs}
+    >
+      <UndoRedoProvider userKey={dbUser.id}>
+        <AppShell
+          user={{
+            name: session.user.name,
+            email: session.user.email,
+            image: session.user.image,
+          }}
+          appLockEnabled={appLockEnabled}
+          signOutAction={handleSignOut}
+        >
+          {children}
+        </AppShell>
+      </UndoRedoProvider>
+    </NetworkStatusProvider>
   );
 }

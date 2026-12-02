@@ -38,6 +38,7 @@ import {
   type MonthlySectionSummary,
   computeCheckingBalanceDelta,
   computeDepositAllocationBreakdown,
+  computeMonthlyBudgetSummary,
   computeMonthlySectionSummary,
   formatMonthLongPtBR,
   formatMonthShortPtBR,
@@ -52,8 +53,20 @@ import { formatPct } from "@/lib/domain/types";
 import type { MonthlyBudgetPageData } from "@/lib/monthly-budget-loader";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
 import { CopyableValue } from "@/components/copyable-value";
+import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { SortableReorderList } from "@/components/sortable-reorder";
+import { getSnapshot } from "@/lib/offline/db";
+import {
+  generateOfflineId,
+  subscribeOutboxSynced,
+} from "@/lib/offline/outbox";
+import {
+  getFriendlyNetworkErrorMessage,
+  isNetworkUnavailableError,
+  resilientFetch,
+} from "@/lib/offline/resilient-fetch";
+import { usePersistOfflineSnapshot } from "@/lib/offline/snapshot-hooks";
 import { maskBRL } from "@/lib/privacy";
 import {
   emitAuditHistoryChanged,
@@ -324,8 +337,14 @@ function MonthlySectionHeader({
 export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
   const router = useRouter();
   const { isPrivate } = usePrivacy();
+  const { userId, isOffline, enqueueOfflineMutation } = useNetworkStatus();
 
   const [data, setData] = useState<MonthlyBudgetPageData>(initialData);
+  usePersistOfflineSnapshot(
+    userId,
+    `monthly-budget:${data.selectedYear}-${data.selectedMonth}`,
+    data
+  );
   const [activeTab, setActiveTab] = useState<MonthlyTab>("EXPENSES");
   const [loadingMonth, setLoadingMonth] = useState(false);
   const [creatingMonth, setCreatingMonth] = useState(false);
@@ -445,12 +464,47 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     (a) => a.isExecuted
   );
 
+  function applyOptimisticBudgetUpdate(
+    updater: (current: NonNullable<MonthlyBudgetPageData["budget"]>) => {
+      checkingBalance?: number;
+      incomes?: MonthlyIncomeItem[];
+      expenses?: MonthlyExpenseWithShare[];
+      allocations?: MonthlyAllocationItem[];
+    }
+  ) {
+    setData((prev) => {
+      if (!prev.budget) return prev;
+      const patch = updater(prev.budget);
+      const nextSummary = computeMonthlyBudgetSummary({
+        id: prev.budget.id,
+        year: prev.budget.year,
+        month: prev.budget.month,
+        checkingBalance: patch.checkingBalance ?? prev.budget.checkingBalance,
+        reportDate: new Date().toISOString(),
+        notes: prev.budget.notes,
+        incomes: patch.incomes ?? prev.budget.incomes,
+        expenses: (patch.expenses ?? prev.budget.expenses).map((e) => ({
+          id: e.id,
+          name: e.name,
+          category: e.category,
+          amount: e.amount,
+          isUnexpected: e.isUnexpected,
+          isPaid: e.isPaid,
+          isRecurring: e.isRecurring,
+          sortOrder: e.sortOrder,
+        })),
+        allocations: patch.allocations ?? prev.budget.allocations,
+      });
+      return { ...prev, budget: nextSummary };
+    });
+  }
+
   async function loadMonth(year: number, month: number) {
     reorderSeqRef.current += 1;
     setLoadingMonth(true);
     setEditingBalance(false);
     try {
-      const res = await fetch(
+      const res = await resilientFetch(
         `/api/monthly-budget?year=${year}&month=${month}`,
         { cache: "no-store" }
       );
@@ -460,6 +514,30 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
         if (!cloneSourceId && next.availableMonths[0]?.id) {
           setCloneSourceId(next.availableMonths[0].id);
         }
+      }
+    } catch (err) {
+      if (isNetworkUnavailableError(err)) {
+        const cached = await getSnapshot<MonthlyBudgetPageData>(
+          userId,
+          `monthly-budget:${year}-${month}`
+        );
+        if (cached?.data) {
+          setData(cached.data);
+          setFeedback({
+            type: "success",
+            message: `Exibindo ${formatMonthShortPtBR(year, month)} salvo offline.`,
+          });
+        } else {
+          setFeedback({
+            type: "error",
+            message: `Sem internet — ${formatMonthShortPtBR(year, month)} ainda não foi salvo neste dispositivo.`,
+          });
+        }
+      } else {
+        setFeedback({
+          type: "error",
+          message: getFriendlyNetworkErrorMessage(err),
+        });
       }
     } finally {
       setLoadingMonth(false);
@@ -483,24 +561,53 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
   }, [data.selectedYear, data.selectedMonth]);
 
   useEffect(() => {
-    return subscribeAuditHistoryApplied((detail) => {
+    const unsubAudit = subscribeAuditHistoryApplied((detail) => {
       if (
         detail.entityType === "SAVINGS_MOVEMENT" ||
         detail.entityType === "SAVINGS_GOAL"
       ) {
         const { year, month } = selectedPeriodRef.current;
         void (async () => {
-          const res = await fetch(
-            `/api/monthly-budget?year=${year}&month=${month}`,
-            { cache: "no-store" }
-          );
-          if (res.ok) {
-            const next = (await res.json()) as MonthlyBudgetPageData;
-            setData(next);
+          try {
+            const res = await resilientFetch(
+              `/api/monthly-budget?year=${year}&month=${month}`,
+              { cache: "no-store" }
+            );
+            if (res.ok) {
+              const next = (await res.json()) as MonthlyBudgetPageData;
+              setData(next);
+            }
+          } catch {
+            // Ignore transient refresh errors
           }
         })();
       }
     });
+
+    const unsubOutbox = subscribeOutboxSynced((detail) => {
+      if (detail.pillars.includes("TODAY") || detail.pillars.includes("TOMORROW")) {
+        const { year, month } = selectedPeriodRef.current;
+        void (async () => {
+          try {
+            const res = await resilientFetch(
+              `/api/monthly-budget?year=${year}&month=${month}`,
+              { cache: "no-store" }
+            );
+            if (res.ok) {
+              const next = (await res.json()) as MonthlyBudgetPageData;
+              setData(next);
+            }
+          } catch {
+            // Ignore transient refresh errors
+          }
+        })();
+      }
+    });
+
+    return () => {
+      unsubAudit();
+      unsubOutbox();
+    };
   }, []);
 
   function handleStepMonth(delta: number) {
@@ -513,13 +620,20 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
   }
 
   async function handleCreateMonth(withClone: boolean) {
+    if (isOffline) {
+      setFeedback({
+        type: "error",
+        message: "Criar ou clonar um novo mês requer conexão com a internet.",
+      });
+      return;
+    }
     setCreatingMonth(true);
     setFeedback(null);
     try {
       const sourceId = withClone
         ? cloneSourceId || data.availableMonths[0]?.id || null
         : null;
-      const res = await fetch("/api/monthly-budget", {
+      const res = await resilientFetch("/api/monthly-budget", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -544,6 +658,11 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
           : `${selectedLabelShort} criado em branco.`,
       });
       router.refresh();
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message: getFriendlyNetworkErrorMessage(err),
+      });
     } finally {
       setCreatingMonth(false);
     }
@@ -563,12 +682,42 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       setFeedback({ type: "error", message: "Saldo inválido." });
       return;
     }
+    const endpoint = `/api/monthly-budget/${budget.id}`;
+    const payload = { checkingBalance: numeric };
+
+    const queueBalanceOffline = async () => {
+      await enqueueOfflineMutation({
+        pillar: "TODAY",
+        kind: "MONTHLY_UPDATE_BALANCE",
+        endpoint,
+        method: "PATCH",
+        payload,
+        displayMeta: {
+          actionLabel: "Atualizar dinheiro atual",
+          entityLabel: selectedLabelShort,
+          amountBRL: numeric,
+        },
+        scopeKey: `${data.selectedYear}-${data.selectedMonth}`,
+      });
+      applyOptimisticBudgetUpdate(() => ({ checkingBalance: numeric }));
+      setEditingBalance(false);
+      setFeedback({
+        type: "success",
+        message: "Saldo salvo na fila offline — será sincronizado ao reconectar.",
+      });
+    };
+
+    if (isOffline) {
+      await queueBalanceOffline();
+      return;
+    }
+
     setSavingBalance(true);
     try {
-      const res = await fetch(`/api/monthly-budget/${budget.id}`, {
+      const res = await resilientFetch(endpoint, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ checkingBalance: numeric }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -580,6 +729,15 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       }
       setEditingBalance(false);
       await reloadCurrentMonth();
+    } catch (err) {
+      if (isNetworkUnavailableError(err)) {
+        await queueBalanceOffline();
+      } else {
+        setFeedback({
+          type: "error",
+          message: getFriendlyNetworkErrorMessage(err),
+        });
+      }
     } finally {
       setSavingBalance(false);
     }
@@ -602,20 +760,81 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       setFeedback({ type: "error", message: "Valor de receita inválido." });
       return;
     }
+
+    if (editingIncome?.id.startsWith("off_")) {
+      setFeedback({
+        type: "error",
+        message:
+          "Este item ainda está aguardando sincronização. Reconecte-se para editá-lo.",
+      });
+      return;
+    }
+
+    const url = editingIncome
+      ? `/api/monthly-budget/incomes/${editingIncome.id}`
+      : `/api/monthly-budget/${budget.id}/incomes`;
+    const method: "POST" | "PATCH" = editingIncome ? "PATCH" : "POST";
+    const trimmedName = incName.trim();
+    const payload = {
+      name: trimmedName,
+      amount,
+      isRecurring: incRecurring,
+    };
+
+    const queueIncomeOffline = async () => {
+      const localTempId = editingIncome ? undefined : generateOfflineId("off");
+      await enqueueOfflineMutation({
+        pillar: "TODAY",
+        kind: editingIncome ? "MONTHLY_TOGGLE_INCOME" : "MONTHLY_CREATE_INCOME",
+        endpoint: url,
+        method,
+        payload,
+        localTempId,
+        displayMeta: {
+          actionLabel: editingIncome ? "Editar receita" : "Nova receita",
+          entityLabel: trimmedName,
+          amountBRL: amount,
+          contextLabel: selectedLabelShort,
+        },
+        scopeKey: `${data.selectedYear}-${data.selectedMonth}`,
+      });
+      applyOptimisticBudgetUpdate((cur) => ({
+        incomes: editingIncome
+          ? cur.incomes.map((i) =>
+              i.id === editingIncome.id
+                ? { ...i, name: trimmedName, amount, isRecurring: incRecurring }
+                : i
+            )
+          : [
+              ...cur.incomes,
+              {
+                id: localTempId!,
+                name: trimmedName,
+                amount,
+                isReceived: false,
+                isRecurring: incRecurring,
+                sortOrder: cur.incomes.length,
+              },
+            ],
+      }));
+      setIncomeModalOpen(false);
+      setFeedback({
+        type: "success",
+        message: "Receita salva na fila offline — será sincronizada ao reconectar.",
+      });
+    };
+
+    if (isOffline) {
+      await queueIncomeOffline();
+      return;
+    }
+
     setSavingIncome(true);
     try {
-      const url = editingIncome
-        ? `/api/monthly-budget/incomes/${editingIncome.id}`
-        : `/api/monthly-budget/${budget.id}/incomes`;
-      const method = editingIncome ? "PATCH" : "POST";
-      const res = await fetch(url, {
+      const res = await resilientFetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: incName.trim(),
-          amount,
-          isRecurring: incRecurring,
-        }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -627,6 +846,15 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       }
       setIncomeModalOpen(false);
       await reloadCurrentMonth();
+    } catch (err) {
+      if (isNetworkUnavailableError(err)) {
+        await queueIncomeOffline();
+      } else {
+        setFeedback({
+          type: "error",
+          message: getFriendlyNetworkErrorMessage(err),
+        });
+      }
     } finally {
       setSavingIncome(false);
     }
@@ -636,24 +864,118 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     target: PendingBalanceConfirm,
     adjustCheckingBalance: boolean
   ) {
+    if (target.itemId.startsWith("off_")) {
+      setPendingBalanceConfirm(null);
+      setFeedback({
+        type: "error",
+        message:
+          "Este item foi criado offline e precisa sincronizar antes de dar baixa.",
+      });
+      return;
+    }
+
+    const endpoint =
+      target.entityType === "INCOME"
+        ? `/api/monthly-budget/incomes/${target.itemId}`
+        : target.entityType === "EXPENSE"
+          ? `/api/monthly-budget/expenses/${target.itemId}`
+          : `/api/monthly-budget/allocations/${target.itemId}`;
+
+    const payload =
+      target.entityType === "INCOME"
+        ? { isReceived: target.nextCompleted, adjustCheckingBalance }
+        : target.entityType === "EXPENSE"
+          ? { isPaid: target.nextCompleted, adjustCheckingBalance }
+          : { isExecuted: target.nextCompleted, adjustCheckingBalance };
+
+    const queueToggleOffline = async () => {
+      const delta = adjustCheckingBalance
+        ? computeCheckingBalanceDelta({
+            kind: target.kind,
+            amount: target.amount,
+            wasCompleted: target.wasCompleted,
+            nextCompleted: target.nextCompleted,
+          })
+        : 0;
+
+      const actionLabel =
+        target.entityType === "INCOME"
+          ? target.nextCompleted
+            ? "Marcar receita recebida"
+            : "Reabrir receita"
+          : target.entityType === "EXPENSE"
+            ? target.nextCompleted
+              ? "Marcar despesa paga"
+              : "Reabrir despesa"
+            : target.nextCompleted
+              ? "Marcar destinação executada"
+              : "Reabrir destinação";
+
+      await enqueueOfflineMutation({
+        pillar: "TODAY",
+        kind:
+          target.entityType === "INCOME"
+            ? "MONTHLY_TOGGLE_INCOME"
+            : target.entityType === "EXPENSE"
+              ? "MONTHLY_TOGGLE_EXPENSE"
+              : "MONTHLY_TOGGLE_ALLOCATION",
+        endpoint,
+        method: "PATCH",
+        payload,
+        displayMeta: {
+          actionLabel,
+          entityLabel: target.name,
+          amountBRL: target.amount,
+          contextLabel: selectedLabelShort,
+        },
+        scopeKey: `${data.selectedYear}-${data.selectedMonth}`,
+      });
+
+      applyOptimisticBudgetUpdate((cur) => ({
+        checkingBalance:
+          delta !== 0 ? roundMoney(cur.checkingBalance + delta) : cur.checkingBalance,
+        incomes:
+          target.entityType === "INCOME"
+            ? cur.incomes.map((i) =>
+                i.id === target.itemId
+                  ? { ...i, isReceived: target.nextCompleted }
+                  : i
+              )
+            : cur.incomes,
+        expenses:
+          target.entityType === "EXPENSE"
+            ? cur.expenses.map((e) =>
+                e.id === target.itemId
+                  ? { ...e, isPaid: target.nextCompleted }
+                  : e
+              )
+            : cur.expenses,
+        allocations:
+          target.entityType === "ALLOCATION"
+            ? cur.allocations.map((a) =>
+                a.id === target.itemId
+                  ? { ...a, isExecuted: target.nextCompleted }
+                  : a
+              )
+            : cur.allocations,
+      }));
+
+      setPendingBalanceConfirm(null);
+      setFeedback({
+        type: "success",
+        message: `${target.name} atualizado na fila offline — será sincronizado ao reconectar.`,
+      });
+    };
+
+    if (isOffline) {
+      await queueToggleOffline();
+      return;
+    }
+
     setConfirmingBalanceAction(true);
     setFeedback(null);
     try {
-      const endpoint =
-        target.entityType === "INCOME"
-          ? `/api/monthly-budget/incomes/${target.itemId}`
-          : target.entityType === "EXPENSE"
-            ? `/api/monthly-budget/expenses/${target.itemId}`
-            : `/api/monthly-budget/allocations/${target.itemId}`;
-
-      const payload =
-        target.entityType === "INCOME"
-          ? { isReceived: target.nextCompleted, adjustCheckingBalance }
-          : target.entityType === "EXPENSE"
-            ? { isPaid: target.nextCompleted, adjustCheckingBalance }
-            : { isExecuted: target.nextCompleted, adjustCheckingBalance };
-
-      const res = await fetch(endpoint, {
+      const res = await resilientFetch(endpoint, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -682,6 +1004,15 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
         });
       }
       await reloadCurrentMonth();
+    } catch (err) {
+      if (isNetworkUnavailableError(err)) {
+        await queueToggleOffline();
+      } else {
+        setFeedback({
+          type: "error",
+          message: getFriendlyNetworkErrorMessage(err),
+        });
+      }
     } finally {
       setConfirmingBalanceAction(false);
     }
@@ -705,12 +1036,26 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
   }
 
   async function handleDeleteIncome(item: MonthlyIncomeItem) {
+    if (isOffline || item.id.startsWith("off_")) {
+      setFeedback({
+        type: "error",
+        message: "Excluir itens requer conexão com a internet (ou descarte pela fila offline).",
+      });
+      return;
+    }
     if (!window.confirm(`Excluir a receita "${item.name}"?`)) return;
-    const res = await fetch(`/api/monthly-budget/incomes/${item.id}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      await reloadCurrentMonth();
+    try {
+      const res = await resilientFetch(`/api/monthly-budget/incomes/${item.id}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        await reloadCurrentMonth();
+      }
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message: getFriendlyNetworkErrorMessage(err),
+      });
     }
   }
 
@@ -733,22 +1078,99 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       setFeedback({ type: "error", message: "Valor de despesa inválido." });
       return;
     }
+
+    if (editingExpense?.id.startsWith("off_")) {
+      setFeedback({
+        type: "error",
+        message:
+          "Este item ainda está aguardando sincronização. Reconecte-se para editá-lo.",
+      });
+      return;
+    }
+
+    const url = editingExpense
+      ? `/api/monthly-budget/expenses/${editingExpense.id}`
+      : `/api/monthly-budget/${budget.id}/expenses`;
+    const method: "POST" | "PATCH" = editingExpense ? "PATCH" : "POST";
+    const trimmedName = expName.trim();
+    const payload = {
+      name: trimmedName,
+      category: expCategory,
+      amount,
+      isUnexpected: expUnexpected,
+      isRecurring: expUnexpected ? false : expRecurring,
+    };
+
+    const queueExpenseOffline = async () => {
+      const localTempId = editingExpense ? undefined : generateOfflineId("off");
+      await enqueueOfflineMutation({
+        pillar: "TODAY",
+        kind: editingExpense
+          ? "MONTHLY_TOGGLE_EXPENSE"
+          : "MONTHLY_CREATE_EXPENSE",
+        endpoint: url,
+        method,
+        payload,
+        localTempId,
+        displayMeta: {
+          actionLabel: editingExpense
+            ? "Editar despesa"
+            : expUnexpected
+              ? "Novo imprevisto"
+              : "Nova despesa",
+          entityLabel: trimmedName,
+          amountBRL: amount,
+          contextLabel: selectedLabelShort,
+        },
+        scopeKey: `${data.selectedYear}-${data.selectedMonth}`,
+      });
+      applyOptimisticBudgetUpdate((cur) => ({
+        expenses: editingExpense
+          ? cur.expenses.map((e) =>
+              e.id === editingExpense.id
+                ? {
+                    ...e,
+                    name: trimmedName,
+                    category: expCategory,
+                    amount,
+                    isUnexpected: expUnexpected,
+                    isRecurring: expUnexpected ? false : expRecurring,
+                  }
+                : e
+            )
+          : [
+              ...cur.expenses,
+              {
+                id: localTempId!,
+                name: trimmedName,
+                category: expCategory,
+                amount,
+                isUnexpected: expUnexpected,
+                isPaid: false,
+                isRecurring: expUnexpected ? false : expRecurring,
+                sortOrder: cur.expenses.length,
+                sharePct: 0,
+              },
+            ],
+      }));
+      setExpenseModalOpen(false);
+      setFeedback({
+        type: "success",
+        message: "Despesa salva na fila offline — será sincronizada ao reconectar.",
+      });
+    };
+
+    if (isOffline) {
+      await queueExpenseOffline();
+      return;
+    }
+
     setSavingExpense(true);
     try {
-      const url = editingExpense
-        ? `/api/monthly-budget/expenses/${editingExpense.id}`
-        : `/api/monthly-budget/${budget.id}/expenses`;
-      const method = editingExpense ? "PATCH" : "POST";
-      const res = await fetch(url, {
+      const res = await resilientFetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: expName.trim(),
-          category: expCategory,
-          amount,
-          isUnexpected: expUnexpected,
-          isRecurring: expUnexpected ? false : expRecurring,
-        }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -760,6 +1182,15 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       }
       setExpenseModalOpen(false);
       await reloadCurrentMonth();
+    } catch (err) {
+      if (isNetworkUnavailableError(err)) {
+        await queueExpenseOffline();
+      } else {
+        setFeedback({
+          type: "error",
+          message: getFriendlyNetworkErrorMessage(err),
+        });
+      }
     } finally {
       setSavingExpense(false);
     }
@@ -783,12 +1214,26 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
   }
 
   async function handleDeleteExpense(item: MonthlyExpenseWithShare) {
+    if (isOffline || item.id.startsWith("off_")) {
+      setFeedback({
+        type: "error",
+        message: "Excluir itens requer conexão com a internet (ou descarte pela fila offline).",
+      });
+      return;
+    }
     if (!window.confirm(`Excluir a despesa "${item.name}"?`)) return;
-    const res = await fetch(`/api/monthly-budget/expenses/${item.id}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      await reloadCurrentMonth();
+    try {
+      const res = await resilientFetch(`/api/monthly-budget/expenses/${item.id}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        await reloadCurrentMonth();
+      }
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message: getFriendlyNetworkErrorMessage(err),
+      });
     }
   }
 
@@ -822,23 +1267,108 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       setFeedback({ type: "error", message: "Valor inválido." });
       return;
     }
+
+    if (editingAlloc?.id.startsWith("off_")) {
+      setFeedback({
+        type: "error",
+        message:
+          "Este item ainda está aguardando sincronização. Reconecte-se para editá-lo.",
+      });
+      return;
+    }
+
+    const url = editingAlloc
+      ? `/api/monthly-budget/allocations/${editingAlloc.id}`
+      : `/api/monthly-budget/${budget.id}/allocations`;
+    const method: "POST" | "PATCH" = editingAlloc ? "PATCH" : "POST";
+    const resolvedGoalId =
+      allocKind === "LONG_TERM_DEPOSIT" ? null : allocGoalId || null;
+    const resolvedGoalName =
+      resolvedGoalId
+        ? data.activeSavingsGoals.find((g) => g.id === resolvedGoalId)?.name ??
+          null
+        : null;
+    const resolvedName =
+      allocName.trim() ||
+      resolvedGoalName ||
+      MONTHLY_ALLOCATION_KIND_LABELS[allocKind];
+
+    const payload = {
+      kind: allocKind,
+      name: allocName.trim() || undefined,
+      savingsGoalId: resolvedGoalId,
+      amount,
+      isRecurring: allocRecurring,
+    };
+
+    const queueAllocOffline = async () => {
+      const localTempId = editingAlloc ? undefined : generateOfflineId("off");
+      await enqueueOfflineMutation({
+        pillar: "TODAY",
+        kind: editingAlloc
+          ? "MONTHLY_TOGGLE_ALLOCATION"
+          : "MONTHLY_CREATE_ALLOCATION",
+        endpoint: url,
+        method,
+        payload,
+        localTempId,
+        displayMeta: {
+          actionLabel: editingAlloc ? "Editar destinação" : "Nova destinação",
+          entityLabel: resolvedName,
+          amountBRL: amount,
+          contextLabel: selectedLabelShort,
+        },
+        scopeKey: `${data.selectedYear}-${data.selectedMonth}`,
+      });
+      applyOptimisticBudgetUpdate((cur) => ({
+        allocations: editingAlloc
+          ? cur.allocations.map((a) =>
+              a.id === editingAlloc.id
+                ? {
+                    ...a,
+                    kind: allocKind,
+                    name: resolvedName,
+                    savingsGoalId: resolvedGoalId,
+                    savingsGoalName: resolvedGoalName,
+                    amount,
+                    isRecurring: allocRecurring,
+                  }
+                : a
+            )
+          : [
+              ...cur.allocations,
+              {
+                id: localTempId!,
+                kind: allocKind,
+                name: resolvedName,
+                savingsGoalId: resolvedGoalId,
+                savingsGoalName: resolvedGoalName,
+                amount,
+                isExecuted: false,
+                linkedMovementId: null,
+                isRecurring: allocRecurring,
+                sortOrder: cur.allocations.length,
+              },
+            ],
+      }));
+      setAllocModalOpen(false);
+      setFeedback({
+        type: "success",
+        message: "Destinação salva na fila offline — será sincronizada ao reconectar.",
+      });
+    };
+
+    if (isOffline) {
+      await queueAllocOffline();
+      return;
+    }
+
     setSavingAlloc(true);
     try {
-      const url = editingAlloc
-        ? `/api/monthly-budget/allocations/${editingAlloc.id}`
-        : `/api/monthly-budget/${budget.id}/allocations`;
-      const method = editingAlloc ? "PATCH" : "POST";
-      const res = await fetch(url, {
+      const res = await resilientFetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          kind: allocKind,
-          name: allocName.trim() || undefined,
-          savingsGoalId:
-            allocKind === "LONG_TERM_DEPOSIT" ? null : allocGoalId || null,
-          amount,
-          isRecurring: allocRecurring,
-        }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -850,6 +1380,15 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       }
       setAllocModalOpen(false);
       await reloadCurrentMonth();
+    } catch (err) {
+      if (isNetworkUnavailableError(err)) {
+        await queueAllocOffline();
+      } else {
+        setFeedback({
+          type: "error",
+          message: getFriendlyNetworkErrorMessage(err),
+        });
+      }
     } finally {
       setSavingAlloc(false);
     }
@@ -873,16 +1412,41 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
   }
 
   async function handleDeleteAllocation(item: MonthlyAllocationItem) {
+    if (isOffline || item.id.startsWith("off_")) {
+      setFeedback({
+        type: "error",
+        message: "Excluir itens requer conexão com a internet (ou descarte pela fila offline).",
+      });
+      return;
+    }
     if (!window.confirm(`Excluir "${item.name}" do plano do mês?`)) return;
-    const res = await fetch(`/api/monthly-budget/allocations/${item.id}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      await reloadCurrentMonth();
+    try {
+      const res = await resilientFetch(
+        `/api/monthly-budget/allocations/${item.id}`,
+        {
+          method: "DELETE",
+        }
+      );
+      if (res.ok) {
+        await reloadCurrentMonth();
+      }
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message: getFriendlyNetworkErrorMessage(err),
+      });
     }
   }
 
   function openAssistedExecuteModal(item: MonthlyAllocationItem) {
+    if (isOffline || item.id.startsWith("off_")) {
+      setFeedback({
+        type: "error",
+        message:
+          "A execução integrada com Caixinhas requer conexão com a internet.",
+      });
+      return;
+    }
     const goal =
       data.activeSavingsGoals.find((g) => g.id === item.savingsGoalId) ??
       data.activeSavingsGoals[0];
@@ -1526,6 +2090,23 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       </div>
     </div>
   );
+
+  const balanceConfirmPreview =
+    pendingBalanceConfirm && budget
+      ? (() => {
+          const delta = computeCheckingBalanceDelta({
+            kind: pendingBalanceConfirm.kind,
+            amount: pendingBalanceConfirm.amount,
+            wasCompleted: pendingBalanceConfirm.wasCompleted,
+            nextCompleted: pendingBalanceConfirm.nextCompleted,
+          });
+          return {
+            delta,
+            nextBalance: roundMoney(budget.checkingBalance + delta),
+            isAddition: delta > 0,
+          };
+        })()
+      : null;
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -3070,161 +3651,143 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       )}
 
       {/* MODAL: CONFIRM CHECKING BALANCE ADJUSTMENT */}
-      {pendingBalanceConfirm &&
-        budget &&
-        (() => {
-          const delta = computeCheckingBalanceDelta({
-            kind: pendingBalanceConfirm.kind,
-            amount: pendingBalanceConfirm.amount,
-            wasCompleted: pendingBalanceConfirm.wasCompleted,
-            nextCompleted: pendingBalanceConfirm.nextCompleted,
-          });
-          const nextBalance = roundMoney(budget.checkingBalance + delta);
-          const isAddition = delta > 0;
-          return (
-            <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-              <div
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="balance-confirm-title"
-                className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900"
+      {pendingBalanceConfirm && budget && balanceConfirmPreview && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="balance-confirm-title"
+            className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <Banknote className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <h2
+                  id="balance-confirm-title"
+                  className="truncate text-base font-bold text-slate-900 dark:text-slate-100"
+                >
+                  {pendingBalanceConfirm.nextCompleted
+                    ? "Ajustar dinheiro atual?"
+                    : "Reverter ajuste no saldo?"}
+                </h2>
+              </div>
+              <button
+                type="button"
+                disabled={confirmingBalanceAction}
+                onClick={() => setPendingBalanceConfirm(null)}
+                aria-label="Fechar"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Banknote className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                    <h2
-                      id="balance-confirm-title"
-                      className="truncate text-base font-bold text-slate-900 dark:text-slate-100"
-                    >
-                      {pendingBalanceConfirm.nextCompleted
-                        ? "Ajustar dinheiro atual?"
-                        : "Reverter ajuste no saldo?"}
-                    </h2>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={confirmingBalanceAction}
-                    onClick={() => setPendingBalanceConfirm(null)}
-                    aria-label="Fechar"
-                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
 
-                <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950/40">
-                  <div className="min-w-0">
-                    <span className="inline-block rounded-md bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                      {getBalanceConfirmKindLabel(pendingBalanceConfirm.kind)}
-                    </span>
-                    <p className="mt-1 truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {pendingBalanceConfirm.name}
-                    </p>
-                  </div>
+            <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950/40">
+              <div className="min-w-0">
+                <span className="inline-block rounded-md bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  {getBalanceConfirmKindLabel(pendingBalanceConfirm.kind)}
+                </span>
+                <p className="mt-1 truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  {pendingBalanceConfirm.name}
+                </p>
+              </div>
+              <span
+                className={cn(
+                  "shrink-0 font-mono text-sm font-bold tabular-nums",
+                  balanceConfirmPreview.isAddition
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-rose-600 dark:text-rose-400"
+                )}
+              >
+                {formatSignedMaskedBRL(balanceConfirmPreview.delta, isPrivate)}
+              </span>
+            </div>
+
+            <div className="mt-3 space-y-2 rounded-xl border border-slate-200/80 bg-white px-3.5 py-3 text-xs dark:border-slate-800 dark:bg-slate-900/60">
+              <div className="flex items-center justify-between gap-2 text-slate-500 dark:text-slate-400">
+                <span>Dinheiro atual (conta corrente)</span>
+                <span className="font-mono font-semibold text-slate-800 tabular-nums dark:text-slate-200">
+                  {maskBRL(budget.checkingBalance, isPrivate)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-slate-500 dark:text-slate-400">
+                <span>
+                  {getBalanceDeltaDirectionLabel(
+                    balanceConfirmPreview.delta,
+                    pendingBalanceConfirm.nextCompleted
+                  )}
+                </span>
+                <span
+                  className={cn(
+                    "font-mono font-semibold tabular-nums",
+                    balanceConfirmPreview.isAddition
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-rose-600 dark:text-rose-400"
+                  )}
+                >
+                  {formatSignedMaskedBRL(balanceConfirmPreview.delta, isPrivate)}
+                </span>
+              </div>
+              <div className="border-t border-slate-100 pt-2 dark:border-slate-800">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-800 dark:text-slate-100">
+                    Novo saldo estimado
+                  </span>
                   <span
                     className={cn(
-                      "shrink-0 font-mono text-sm font-bold tabular-nums",
-                      isAddition
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-rose-600 dark:text-rose-400"
+                      "font-mono text-sm font-bold tabular-nums",
+                      balanceConfirmPreview.nextBalance < 0
+                        ? "text-rose-600 dark:text-rose-400"
+                        : "text-emerald-700 dark:text-emerald-400"
                     )}
                   >
-                    {formatSignedMaskedBRL(delta, isPrivate)}
+                    {maskBRL(balanceConfirmPreview.nextBalance, isPrivate)}
                   </span>
-                </div>
-
-                <div className="mt-3 space-y-2 rounded-xl border border-slate-200/80 bg-white px-3.5 py-3 text-xs dark:border-slate-800 dark:bg-slate-900/60">
-                  <div className="flex items-center justify-between gap-2 text-slate-500 dark:text-slate-400">
-                    <span>Dinheiro atual (conta corrente)</span>
-                    <span className="font-mono font-semibold text-slate-800 tabular-nums dark:text-slate-200">
-                      {maskBRL(budget.checkingBalance, isPrivate)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 text-slate-500 dark:text-slate-400">
-                    <span>
-                      {getBalanceDeltaDirectionLabel(
-                        delta,
-                        pendingBalanceConfirm.nextCompleted
-                      )}
-                    </span>
-                    <span
-                      className={cn(
-                        "font-mono font-semibold tabular-nums",
-                        isAddition
-                          ? "text-emerald-600 dark:text-emerald-400"
-                          : "text-rose-600 dark:text-rose-400"
-                      )}
-                    >
-                      {formatSignedMaskedBRL(delta, isPrivate)}
-                    </span>
-                  </div>
-                  <div className="border-t border-slate-100 pt-2 dark:border-slate-800">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-800 dark:text-slate-100">
-                        Novo saldo estimado
-                      </span>
-                      <span
-                        className={cn(
-                          "font-mono text-sm font-bold tabular-nums",
-                          nextBalance < 0
-                            ? "text-rose-600 dark:text-rose-400"
-                            : "text-emerald-700 dark:text-emerald-400"
-                        )}
-                      >
-                        {maskBRL(nextBalance, isPrivate)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
-                  {pendingBalanceConfirm.nextCompleted
-                    ? "Confirma o ajuste automático do dinheiro atual (conta corrente) ao concluir este lançamento?"
-                    : "Deseja também reverter este valor no dinheiro atual (conta corrente) ao desmarcar?"}
-                </p>
-
-                <div className="mt-4 space-y-2">
-                  <button
-                    type="button"
-                    disabled={confirmingBalanceAction}
-                    onClick={() =>
-                      void submitBalanceConfirmAction(
-                        pendingBalanceConfirm,
-                        true
-                      )
-                    }
-                    className="h-10 w-full rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
-                  >
-                    {confirmingBalanceAction
-                      ? "Atualizando..."
-                      : "Confirmar e ajustar dinheiro atual"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={confirmingBalanceAction}
-                    onClick={() =>
-                      void submitBalanceConfirmAction(
-                        pendingBalanceConfirm,
-                        false
-                      )
-                    }
-                    className="h-9 w-full rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    {getSkipAdjustButtonLabel(pendingBalanceConfirm)}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={confirmingBalanceAction}
-                    onClick={() => setPendingBalanceConfirm(null)}
-                    className="h-8 w-full rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-700 disabled:opacity-50 dark:text-slate-400 dark:hover:text-slate-200"
-                  >
-                    Cancelar
-                  </button>
                 </div>
               </div>
             </div>
-          );
-        })()}
+
+            <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+              {pendingBalanceConfirm.nextCompleted
+                ? "Confirma o ajuste automático do dinheiro atual (conta corrente) ao concluir este lançamento?"
+                : "Deseja também reverter este valor no dinheiro atual (conta corrente) ao desmarcar?"}
+            </p>
+
+            <div className="mt-4 space-y-2">
+              <button
+                type="button"
+                disabled={confirmingBalanceAction}
+                onClick={() =>
+                  void submitBalanceConfirmAction(pendingBalanceConfirm, true)
+                }
+                className="h-10 w-full rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+              >
+                {confirmingBalanceAction
+                  ? "Atualizando..."
+                  : "Confirmar e ajustar dinheiro atual"}
+              </button>
+              <button
+                type="button"
+                disabled={confirmingBalanceAction}
+                onClick={() =>
+                  void submitBalanceConfirmAction(pendingBalanceConfirm, false)
+                }
+                className="h-9 w-full rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                {getSkipAdjustButtonLabel(pendingBalanceConfirm)}
+              </button>
+              <button
+                type="button"
+                disabled={confirmingBalanceAction}
+                onClick={() => setPendingBalanceConfirm(null)}
+                className="h-8 w-full rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-700 disabled:opacity-50 dark:text-slate-400 dark:hover:text-slate-200"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { authErrorResponse, requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { roundMoney } from "@/lib/domain/savings";
+import { withIdempotency } from "@/lib/idempotency";
 import { invalidateUserMonthlyBudgetCaches } from "@/lib/server-cache";
 
 const updateMonthlyBudgetSchema = z.object({
@@ -21,7 +22,12 @@ export async function PATCH(
   try {
     const user = await requireUser();
     const { id } = await context.params;
-    const body = await request.json();
+    return await withIdempotency({
+      userId: user.id,
+      request,
+      endpoint: `PATCH /api/monthly-budget/${id}`,
+      handler: async () => {
+        const body = await request.json();
     const parsed = updateMonthlyBudgetSchema.safeParse(body);
 
     if (!parsed.success) {
@@ -65,6 +71,8 @@ export async function PATCH(
         checkingBalance: Number(updated.checkingBalance),
         reportDate: updated.reportDate.toISOString(),
         notes: updated.notes,
+      },
+    });
       },
     });
   } catch (err) {

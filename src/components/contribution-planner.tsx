@@ -43,8 +43,14 @@ import {
   formatPct,
   getAssetClassColor,
 } from "@/lib/domain/types";
+import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
+import {
+  isNetworkUnavailableError,
+  resilientFetch,
+} from "@/lib/offline/resilient-fetch";
+import { usePersistOfflineSnapshot } from "@/lib/offline/snapshot-hooks";
 import { maskBRL, maskQty, maskUSD } from "@/lib/privacy";
 import {
   emitAuditHistoryChanged,
@@ -141,6 +147,7 @@ export function ContributionPlanner({
   const router = useRouter();
   const { isPrivate } = usePrivacy();
   const { theme } = useTheme();
+  const { userId, isOffline, enqueueOfflineMutation } = useNetworkStatus();
 
   const [overrideSummary, setOverrideSummary] = useState<{
     base: PortfolioSummary;
@@ -150,6 +157,8 @@ export function ContributionPlanner({
     overrideSummary && overrideSummary.base === initialSummary
       ? overrideSummary.value
       : initialSummary;
+
+  usePersistOfflineSnapshot(userId, "portfolio", summary);
 
   const normalizedInitialTaxContext = useMemo(
     () => normalizePortfolioTaxContext(initialTaxContext),
@@ -454,26 +463,59 @@ export function ContributionPlanner({
     const snapshotBuy = sessionBuyPlan ?? liveBuyPlan;
     const snapshotTax = sessionTaxPlan ?? liveTaxPlan;
 
-    try {
-      const totalInCurrency =
-        s.currency === "USD" ? s.investUSD : s.investBRL;
-      const unitInCurrency = s.unitPriceNative;
+    const totalInCurrency =
+      s.currency === "USD" ? s.investUSD : s.investBRL;
+    const unitInCurrency = s.unitPriceNative;
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const payload = {
+      assetId: s.assetId,
+      date: dateStr,
+      type: "BUY",
+      quantity: s.suggestedQty,
+      unitPrice: unitInCurrency,
+      totalAmount: totalInCurrency,
+      notes:
+        mode === "TAX_AWARE"
+          ? "Recompra via Rebalanceamento Tax-Aware"
+          : "Aporte via Plano de Aporte",
+    };
 
-      const res = await fetch("/api/transactions", {
+    const queueBuyOffline = async () => {
+      await enqueueOfflineMutation({
+        pillar: "LONG_TERM",
+        kind: "TRANSACTION_CREATE",
+        endpoint: "/api/transactions",
+        method: "POST",
+        payload,
+        displayMeta: {
+          actionLabel: "Compra (Plano de Aporte)",
+          entityLabel: s.ticker,
+          ...(s.currency === "USD"
+            ? { amountUSD: s.investUSD }
+            : { amountBRL: s.investBRL }),
+          contextLabel: dateStr,
+        },
+      });
+      if (mode === "TAX_AWARE") {
+        setSessionTaxPlan(snapshotTax);
+      } else {
+        setSessionBuyPlan(snapshotBuy);
+      }
+      setRecordedBuyIds((prev) =>
+        prev.includes(s.assetId) ? prev : [...prev, s.assetId]
+      );
+    };
+
+    try {
+      if (isOffline) {
+        await queueBuyOffline();
+        return;
+      }
+
+      const res = await resilientFetch("/api/transactions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          assetId: s.assetId,
-          date: new Date().toISOString().slice(0, 10),
-          type: "BUY",
-          quantity: s.suggestedQty,
-          unitPrice: unitInCurrency,
-          totalAmount: totalInCurrency,
-          notes:
-            mode === "TAX_AWARE"
-              ? "Recompra via Rebalanceamento Tax-Aware"
-              : "Aporte via Plano de Aporte",
-        }),
+        body: JSON.stringify(payload),
       });
 
       if (res.ok) {
@@ -487,6 +529,10 @@ export function ContributionPlanner({
         );
         await refreshPortfolioState();
       }
+    } catch (err) {
+      if (isNetworkUnavailableError(err)) {
+        await queueBuyOffline();
+      }
     } finally {
       setRecordingKey(null);
     }
@@ -497,24 +543,53 @@ export function ContributionPlanner({
     setRecordingKey(`SELL:${s.assetId}`);
 
     const snapshotTax = sessionTaxPlan ?? liveTaxPlan;
+    const totalInCurrency =
+      s.currency === "USD" ? s.grossSellUSD : s.grossSellBRL;
+    const unitInCurrency = s.unitPriceNative;
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const payload = {
+      assetId: s.assetId,
+      date: dateStr,
+      type: "SELL",
+      quantity: s.sellQty,
+      unitPrice: unitInCurrency,
+      totalAmount: totalInCurrency,
+      notes: "Venda via Rebalanceamento Tax-Aware",
+    };
+
+    const queueSellOffline = async () => {
+      await enqueueOfflineMutation({
+        pillar: "LONG_TERM",
+        kind: "TRANSACTION_CREATE",
+        endpoint: "/api/transactions",
+        method: "POST",
+        payload,
+        displayMeta: {
+          actionLabel: "Venda (Rebalanceamento IR)",
+          entityLabel: s.ticker,
+          ...(s.currency === "USD"
+            ? { amountUSD: s.grossSellUSD }
+            : { amountBRL: s.grossSellBRL }),
+          contextLabel: dateStr,
+        },
+      });
+      setSessionTaxPlan(snapshotTax);
+      setRecordedSellIds((prev) =>
+        prev.includes(s.assetId) ? prev : [...prev, s.assetId]
+      );
+      setConfirmingSellId(null);
+    };
 
     try {
-      const totalInCurrency =
-        s.currency === "USD" ? s.grossSellUSD : s.grossSellBRL;
-      const unitInCurrency = s.unitPriceNative;
+      if (isOffline) {
+        await queueSellOffline();
+        return;
+      }
 
-      const res = await fetch("/api/transactions", {
+      const res = await resilientFetch("/api/transactions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          assetId: s.assetId,
-          date: new Date().toISOString().slice(0, 10),
-          type: "SELL",
-          quantity: s.sellQty,
-          unitPrice: unitInCurrency,
-          totalAmount: totalInCurrency,
-          notes: "Venda via Rebalanceamento Tax-Aware",
-        }),
+        body: JSON.stringify(payload),
       });
 
       if (res.ok) {
@@ -524,6 +599,10 @@ export function ContributionPlanner({
         );
         setConfirmingSellId(null);
         await refreshPortfolioState();
+      }
+    } catch (err) {
+      if (isNetworkUnavailableError(err)) {
+        await queueSellOffline();
       }
     } finally {
       setRecordingKey(null);

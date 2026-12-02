@@ -24,6 +24,9 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
+import { NetworkStatusBar } from "@/components/network-status-bar";
+import { useNetworkStatus } from "@/components/network-status-provider";
+import { OfflineOutboxDrawer } from "@/components/offline-outbox-drawer";
 import { PrivacyToggle } from "@/components/privacy-toggle";
 import { PullToRefresh } from "@/components/pull-to-refresh";
 import { RupeesLogo } from "@/components/rupees-logo";
@@ -152,6 +155,8 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const pathname = usePathname();
+  const { isOffline, purgeForSignOut, updateAppLockExpiration } =
+    useNetworkStatus();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const desktopCollapsed = useSyncExternalStore(
     subscribeSidebar,
@@ -167,6 +172,9 @@ export function AppShell({
 
     async function checkLockOnResume() {
       if (document.visibilityState !== "visible" || checking) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        return;
+      }
       checking = true;
       try {
         const res = await fetch("/api/security/status", { cache: "no-store" });
@@ -174,14 +182,23 @@ export function AppShell({
         const data = (await res.json()) as {
           enabled?: boolean;
           unlocked?: boolean;
+          unlockExpiresAt?: string | null;
         };
         if (data.enabled && !data.unlocked) {
+          updateAppLockExpiration(0);
           const target = `${window.location.pathname}${window.location.search}`;
           const nextParam =
             target && target !== "/"
               ? `?next=${encodeURIComponent(target)}`
               : "";
           window.location.replace(`/unlock${nextParam}`);
+          return;
+        }
+        if (data.unlockExpiresAt) {
+          const parsed = Date.parse(data.unlockExpiresAt);
+          if (Number.isFinite(parsed)) {
+            updateAppLockExpiration(parsed);
+          }
         }
       } catch {
         // Ignore transient network errors when resuming from background
@@ -194,7 +211,7 @@ export function AppShell({
     return () => {
       document.removeEventListener("visibilitychange", checkLockOnResume);
     };
-  }, [appLockEnabled]);
+  }, [appLockEnabled, updateAppLockExpiration]);
 
   function toggleDesktopSidebar() {
     const next = !desktopCollapsed;
@@ -291,8 +308,14 @@ export function AppShell({
               <Link
                 key={item.href}
                 href={item.href}
-                prefetch={options?.prefetch}
-                onClick={options?.onNavigate}
+                prefetch={isOffline ? false : options?.prefetch}
+                onClick={(event) => {
+                  options?.onNavigate?.();
+                  if (isOffline && item.href !== pathname) {
+                    event.preventDefault();
+                    window.location.assign(item.href);
+                  }
+                }}
                 title={collapsed ? item.fullLabel : undefined}
                 aria-label={collapsed ? item.fullLabel : undefined}
                 className={cn(
@@ -343,12 +366,18 @@ export function AppShell({
   );
 
   const signOutButton = (
-    <form action={signOutAction}>
+    <form
+      action={async () => {
+        await purgeForSignOut();
+        await signOutAction();
+      }}
+    >
       <button
         type="submit"
-        title="Sair"
+        title={isOffline ? "Sair (requer internet)" : "Sair"}
         aria-label="Sair"
-        className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+        disabled={isOffline}
+        className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200"
       >
         <LogOut className="h-4 w-4" />
       </button>
@@ -562,10 +591,13 @@ export function AppShell({
       >
         <PullToRefresh disabled={mobileMenuOpen}>
           <div className="mx-auto w-full max-w-6xl flex-1 px-4 pt-4 pb-28 sm:px-6 lg:px-8 lg:pt-6 lg:pb-16">
+            <NetworkStatusBar />
             {children}
           </div>
         </PullToRefresh>
       </main>
+
+      <OfflineOutboxDrawer />
 
       {/* Mobile Bottom Tab Bar */}
       <nav
@@ -583,6 +615,13 @@ export function AppShell({
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={isOffline ? false : undefined}
+                onClick={(event) => {
+                  if (isOffline && item.href !== pathname) {
+                    event.preventDefault();
+                    window.location.assign(item.href);
+                  }
+                }}
                 className={cn(
                   "relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium transition-colors",
                   active
