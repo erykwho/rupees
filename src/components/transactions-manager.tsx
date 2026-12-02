@@ -26,6 +26,7 @@ import {
 } from "@/lib/domain/types";
 import { usePrivacy } from "@/components/privacy-provider";
 import { maskCurrency, maskQty } from "@/lib/privacy";
+import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
 import { cn } from "@/lib/utils";
 
 const INITIAL_VISIBLE_COUNT = 50;
@@ -85,8 +86,14 @@ export function TransactionsManager({
 }: TransactionsManagerProps) {
   const router = useRouter();
   const { isPrivate } = usePrivacy();
-  const [transactions, setTransactions] =
-    useState<TransactionRow[]>(initialTransactions);
+  const [overrideTransactions, setOverrideTransactions] = useState<{
+    base: TransactionRow[];
+    value: TransactionRow[];
+  } | null>(null);
+  const transactions =
+    overrideTransactions && overrideTransactions.base === initialTransactions
+      ? overrideTransactions.value
+      : initialTransactions;
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<TransactionTypeKey | "ALL">(
     "ALL"
@@ -165,8 +172,12 @@ export function TransactionsManager({
     const res = await fetch("/api/transactions");
     if (res.ok) {
       const data = await res.json();
-      setTransactions(data.transactions);
+      setOverrideTransactions({
+        base: initialTransactions,
+        value: data.transactions,
+      });
     }
+    emitAuditHistoryChanged();
     router.refresh();
   }
 
@@ -284,7 +295,12 @@ export function TransactionsManager({
 
     const res = await fetch(`/api/transactions/${tx.id}`, { method: "DELETE" });
     if (res.ok) {
-      setTransactions((prev) => prev.filter((item) => item.id !== tx.id));
+      setOverrideTransactions({
+        base: initialTransactions,
+        value: transactions.filter((item) => item.id !== tx.id),
+      });
+      emitAuditHistoryChanged();
+      router.refresh();
     }
   }
 

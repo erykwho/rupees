@@ -28,6 +28,7 @@ import { PrivacyToggle } from "@/components/privacy-toggle";
 import { PullToRefresh } from "@/components/pull-to-refresh";
 import { RupeesLogo } from "@/components/rupees-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { UndoRedoControls } from "@/components/undo-redo-controls";
 import {
   APP_NAV_GROUPS,
   APP_NAV_ITEMS,
@@ -424,6 +425,12 @@ export function AppShell({
           )}
         </div>
 
+        {!desktopCollapsed && (
+          <div className="border-b border-slate-200/70 px-3 pb-2.5 dark:border-slate-800/80">
+            <UndoRedoControls variant="sidebar" />
+          </div>
+        )}
+
         <nav
           className="flex-1 overflow-y-auto px-3 py-3"
           aria-label="Navegação principal"
@@ -439,6 +446,7 @@ export function AppShell({
         >
           {desktopCollapsed ? (
             <div className="flex flex-col items-center gap-2">
+              <UndoRedoControls variant="compact" stacked />
               <PrivacyToggle />
               <ThemeToggle placement="top-start" />
               {userAvatar}
@@ -539,6 +547,7 @@ export function AppShell({
         </div>
 
         <div className="flex items-center gap-1">
+          <UndoRedoControls variant="compact" />
           <PrivacyToggle />
           <ThemeToggle />
         </div>

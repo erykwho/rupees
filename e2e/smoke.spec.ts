@@ -201,6 +201,7 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
       "/api/pension/plans",
       "/api/pension/movements",
       "/api/events",
+      "/api/events/undo-stack",
       "/api/savings",
       "/api/monthly-budget",
       "/api/preferences/dashboard",

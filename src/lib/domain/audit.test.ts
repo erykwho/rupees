@@ -5,8 +5,11 @@ import {
   type TransactionSnapshot,
   buildEventSummary,
   buildRevertDescription,
+  buildUndoRedoEntrySummary,
   computeAuditDiffs,
+  computeGlobalUndoRedoStacks,
   evaluateRevertEligibility,
+  resolveEntityRevertibleTips,
 } from "./audit";
 
 const baseAsset: AssetSnapshot = {
@@ -580,5 +583,193 @@ describe("evaluateRevertEligibility", () => {
     expect(blockedMovRestore.canRevert).toBe(false);
   });
 });
+
+describe("resolveEntityRevertibleTips", () => {
+  it("tracks sequential multi-step undo and redo tips on the same entity", () => {
+    expect(
+      resolveEntityRevertibleTips([
+        { id: "e1", action: "CREATE", revertsEventId: null },
+        { id: "e2", action: "UPDATE", revertsEventId: null },
+        { id: "e3", action: "UPDATE", revertsEventId: null },
+      ])
+    ).toEqual({ undoTipId: "e3", redoTipId: null });
+
+    // Undo #1 (e3 -> r1): e2 becomes undo tip and r1 becomes redo tip
+    expect(
+      resolveEntityRevertibleTips([
+        { id: "e1", action: "CREATE", revertsEventId: null },
+        { id: "e2", action: "UPDATE", revertsEventId: null },
+        { id: "e3", action: "UPDATE", revertsEventId: null },
+        { id: "r1", action: "REVERT", revertsEventId: "e3" },
+      ])
+    ).toEqual({ undoTipId: "e2", redoTipId: "r1" });
+
+    // Undo #2 (e2 -> r2): e1 becomes undo tip and r2 becomes the only valid redo tip
+    expect(
+      resolveEntityRevertibleTips([
+        { id: "e1", action: "CREATE", revertsEventId: null },
+        { id: "e2", action: "UPDATE", revertsEventId: null },
+        { id: "e3", action: "UPDATE", revertsEventId: null },
+        { id: "r1", action: "REVERT", revertsEventId: "e3" },
+        { id: "r2", action: "REVERT", revertsEventId: "e2" },
+      ])
+    ).toEqual({ undoTipId: "e1", redoTipId: "r2" });
+
+    // Redo #1 (r2 -> rr2): rr2 becomes undo tip and r1 returns to redo tip
+    expect(
+      resolveEntityRevertibleTips([
+        { id: "e1", action: "CREATE", revertsEventId: null },
+        { id: "e2", action: "UPDATE", revertsEventId: null },
+        { id: "e3", action: "UPDATE", revertsEventId: null },
+        { id: "r1", action: "REVERT", revertsEventId: "e3" },
+        { id: "r2", action: "REVERT", revertsEventId: "e2" },
+        { id: "rr2", action: "REVERT", revertsEventId: "r2" },
+      ])
+    ).toEqual({ undoTipId: "rr2", redoTipId: "r1" });
+
+    // New mutation e4 clears redo tip
+    expect(
+      resolveEntityRevertibleTips([
+        { id: "e1", action: "CREATE", revertsEventId: null },
+        { id: "e2", action: "UPDATE", revertsEventId: null },
+        { id: "r1", action: "REVERT", revertsEventId: "e2" },
+        { id: "e4", action: "UPDATE", revertsEventId: null },
+      ])
+    ).toEqual({ undoTipId: "e4", redoTipId: null });
+  });
+});
+
+describe("computeGlobalUndoRedoStacks", () => {
+  it("builds multi-entity undo/redo stacks and clears redo on new mutation", () => {
+    const events = [
+      {
+        id: "e1",
+        entityType: "ASSET" as const,
+        action: "CREATE" as const,
+        beforeState: null,
+        revertsEventId: null,
+      },
+      {
+        id: "e2",
+        entityType: "TRANSACTION" as const,
+        action: "CREATE" as const,
+        beforeState: null,
+        revertsEventId: null,
+      },
+      {
+        id: "r2",
+        entityType: "TRANSACTION" as const,
+        action: "REVERT" as const,
+        beforeState: baseTx,
+        revertsEventId: "e2",
+      },
+      {
+        id: "r1",
+        entityType: "ASSET" as const,
+        action: "REVERT" as const,
+        beforeState: baseAsset,
+        revertsEventId: "e1",
+      },
+    ];
+
+    const afterUndos = computeGlobalUndoRedoStacks(events);
+    expect(afterUndos.undoStack.map((e) => e.id)).toEqual([]);
+    expect(afterUndos.redoStack.map((e) => e.id)).toEqual(["r2", "r1"]);
+
+    const afterRedoOne = computeGlobalUndoRedoStacks([
+      ...events,
+      {
+        id: "rr1",
+        entityType: "ASSET" as const,
+        action: "REVERT" as const,
+        beforeState: null,
+        revertsEventId: "r1",
+      },
+    ]);
+    expect(afterRedoOne.undoStack.map((e) => e.id)).toEqual(["rr1"]);
+    expect(afterRedoOne.redoStack.map((e) => e.id)).toEqual(["r2"]);
+
+    const afterNewEdit = computeGlobalUndoRedoStacks([
+      ...events,
+      {
+        id: "rr1",
+        entityType: "ASSET" as const,
+        action: "REVERT" as const,
+        beforeState: null,
+        revertsEventId: "r1",
+      },
+      {
+        id: "e3",
+        entityType: "ASSET" as const,
+        action: "UPDATE" as const,
+        beforeState: baseAsset,
+        revertsEventId: null,
+      },
+    ]);
+    expect(afterNewEdit.undoStack.map((e) => e.id)).toEqual(["rr1", "e3"]);
+    expect(afterNewEdit.redoStack).toEqual([]);
+  });
+
+  it("skips initial GOAL bootstrap and handles out-of-order manual /eventos reverts", () => {
+    const result = computeGlobalUndoRedoStacks([
+      {
+        id: "g0",
+        entityType: "GOAL" as const,
+        action: "CREATE" as const,
+        beforeState: null,
+        revertsEventId: null,
+      },
+      {
+        id: "e1",
+        entityType: "ASSET" as const,
+        action: "CREATE" as const,
+        beforeState: null,
+        revertsEventId: null,
+      },
+      {
+        id: "e2",
+        entityType: "SAVINGS_GOAL" as const,
+        action: "CREATE" as const,
+        beforeState: null,
+        revertsEventId: null,
+      },
+      // Manual revert of e1 while e2 is on top
+      {
+        id: "r1",
+        entityType: "ASSET" as const,
+        action: "REVERT" as const,
+        beforeState: baseAsset,
+        revertsEventId: "e1",
+      },
+    ]);
+
+    expect(result.undoStack.map((e) => e.id)).toEqual(["e2", "r1"]);
+    expect(result.redoStack).toEqual([]);
+  });
+});
+
+describe("buildUndoRedoEntrySummary", () => {
+  it("normalizes redo REVERT snapshots to forward action copy and respects privacy mode", () => {
+    const redoEntry = {
+      entityType: "TRANSACTION" as const,
+      entityLabel: "PETR4 (Compra)",
+      action: "REVERT" as const,
+      // Undo of CREATE stores created tx in beforeState and null in afterState
+      beforeState: baseTx,
+      afterState: null,
+    };
+
+    const visibleRedo = buildUndoRedoEntrySummary("redo", redoEntry, false);
+    expect(visibleRedo).toContain("Compra");
+    expect(visibleRedo).toContain("PETR4");
+    expect(visibleRedo).toContain("355,00");
+
+    const privateRedo = buildUndoRedoEntrySummary("redo", redoEntry, true);
+    expect(privateRedo).toContain("PETR4");
+    expect(privateRedo).toContain("••••");
+    expect(privateRedo).not.toContain("355,00");
+  });
+});
+
 
 
