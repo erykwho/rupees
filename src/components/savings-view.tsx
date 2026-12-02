@@ -40,6 +40,7 @@ import {
 } from "@/lib/domain/reorder";
 import { formatPct } from "@/lib/domain/types";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
+import { CopyableValue } from "@/components/copyable-value";
 import { usePrivacy } from "@/components/privacy-provider";
 import { SortableReorderList } from "@/components/sortable-reorder";
 import { maskBRL, maskSignedBRL } from "@/lib/privacy";
@@ -724,6 +725,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
             id: "total-saved",
             label: "Total nas caixinhas",
             value: maskBRL(summary.totalActiveBalanceBRL, isPrivate),
+            copyValue: summary.totalActiveBalanceBRL,
             icon: (
               <PiggyBank className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
             ),
@@ -733,6 +735,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
             id: "total-missing",
             label: "Falta p/ metas",
             value: maskBRL(summary.totalMissingBRL, isPrivate),
+            copyValue: summary.totalMissingBRL,
             icon: (
               <Target className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
             ),
@@ -741,6 +744,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
             id: "required-monthly",
             label: "Necessário / mês",
             value: maskBRL(summary.totalRequiredMonthlyBRL, isPrivate),
+            copyValue: summary.totalRequiredMonthlyBRL,
             icon: (
               <Calendar className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
             ),
@@ -798,11 +802,11 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
             </div>
           ) : (
             <div className="space-y-2.5">
-              {summary.activeGoals.length >= 2 && (
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Segure e arraste um card para reordenar suas caixinhas.
-                </p>
-              )}
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {summary.activeGoals.length >= 2
+                  ? "Toque em um valor para copiar · segure e arraste um card para reordenar."
+                  : "Toque em qualquer valor para copiar."}
+              </p>
               <SortableReorderList
                 contextId="savings-active-goals"
                 items={summary.activeGoals}
@@ -840,7 +844,12 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                         </div>
 
                         <p className="shrink-0 font-mono text-base font-bold text-slate-900 tabular-nums dark:text-slate-100">
-                          {maskBRL(goal.currentBalanceBRL, isPrivate)}
+                          <CopyableValue
+                            value={goal.currentBalanceBRL}
+                            display={maskBRL(goal.currentBalanceBRL, isPrivate)}
+                            isPrivate={isPrivate}
+                            label={goal.name}
+                          />
                         </p>
                       </div>
 
@@ -861,7 +870,15 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                             <span>
                               {formatPct(goal.progressPct ?? 0, 0)} de{" "}
                               <strong className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                                {maskBRL(goal.targetAmount, isPrivate)}
+                                <CopyableValue
+                                  value={goal.targetAmount}
+                                  display={maskBRL(
+                                    goal.targetAmount,
+                                    isPrivate
+                                  )}
+                                  isPrivate={isPrivate}
+                                  label={`Meta de ${goal.name}`}
+                                />
                               </strong>
                             </span>
                             {goal.missingAmountBRL !== null &&
@@ -869,7 +886,15 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                                 <span>
                                   Falta{" "}
                                   <strong className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                                    {maskBRL(goal.missingAmountBRL, isPrivate)}
+                                    <CopyableValue
+                                      value={goal.missingAmountBRL}
+                                      display={maskBRL(
+                                        goal.missingAmountBRL,
+                                        isPrivate
+                                      )}
+                                      isPrivate={isPrivate}
+                                      label={`Falta em ${goal.name}`}
+                                    />
                                   </strong>
                                 </span>
                               )}
@@ -894,7 +919,16 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                           {goal.requiredMonthlyBRL !== null &&
                             goal.requiredMonthlyBRL > 0 && (
                               <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 font-mono font-semibold text-emerald-700 tabular-nums dark:bg-emerald-950/60 dark:text-emerald-300">
-                                {maskBRL(goal.requiredMonthlyBRL, isPrivate)}/mês
+                                <CopyableValue
+                                  value={goal.requiredMonthlyBRL}
+                                  display={maskBRL(
+                                    goal.requiredMonthlyBRL,
+                                    isPrivate
+                                  )}
+                                  isPrivate={isPrivate}
+                                  label={`Mensal de ${goal.name}`}
+                                  suffix="/mês"
+                                />
                               </span>
                             )}
                         </div>
@@ -990,9 +1024,13 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
-                        <span className="font-mono font-semibold text-slate-600 tabular-nums dark:text-slate-300">
-                          {maskBRL(goal.currentBalanceBRL, isPrivate)}
-                        </span>
+                        <CopyableValue
+                          value={goal.currentBalanceBRL}
+                          display={maskBRL(goal.currentBalanceBRL, isPrivate)}
+                          isPrivate={isPrivate}
+                          label={goal.name}
+                          className="font-mono font-semibold text-slate-600 tabular-nums dark:text-slate-300"
+                        />
                         <button
                           type="button"
                           onClick={() => handleToggleCloseGoal(goal)}
@@ -1078,16 +1116,18 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2">
-                      <span
+                      <CopyableValue
+                        value={mov.signedAmount}
+                        display={maskSignedBRL(mov.signedAmount, isPrivate)}
+                        isPrivate={isPrivate}
+                        label={mov.goalName}
                         className={cn(
                           "font-mono text-xs font-bold tabular-nums sm:text-sm",
                           mov.signedAmount >= 0
                             ? "text-emerald-700 dark:text-emerald-400"
                             : "text-rose-600 dark:text-rose-400"
                         )}
-                      >
-                        {maskSignedBRL(mov.signedAmount, isPrivate)}
-                      </span>
+                      />
                       <button
                         type="button"
                         onClick={() => handleDeleteMovement(mov)}
@@ -1161,16 +1201,18 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <span
+                      <CopyableValue
+                        value={vehicle.totalBRL}
+                        display={maskBRL(vehicle.totalBRL, isPrivate)}
+                        isPrivate={isPrivate}
+                        label={vehicle.name}
                         className={cn(
                           "font-mono text-sm font-bold tabular-nums",
                           vehicle.totalBRL < 0
                             ? "text-rose-600 dark:text-rose-400"
                             : "text-slate-900 dark:text-slate-100"
                         )}
-                      >
-                        {maskBRL(vehicle.totalBRL, isPrivate)}
-                      </span>
+                      />
                       <button
                         type="button"
                         onClick={() => openVehicleModal(vehicle)}
@@ -1194,16 +1236,18 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                             {item.goalName}
                             {item.isClosed ? " (encerrada)" : ""}
                           </span>
-                          <span
+                          <CopyableValue
+                            value={item.balanceBRL}
+                            display={maskBRL(item.balanceBRL, isPrivate)}
+                            isPrivate={isPrivate}
+                            label={`${item.goalName} em ${vehicle.name}`}
                             className={cn(
                               "shrink-0 font-mono font-semibold tabular-nums",
                               item.balanceBRL < 0
                                 ? "text-rose-600 dark:text-rose-400"
                                 : "text-slate-800 dark:text-slate-200"
                             )}
-                          >
-                            {maskBRL(item.balanceBRL, isPrivate)}
-                          </span>
+                          />
                         </div>
                       ))}
                     </div>
@@ -1258,12 +1302,26 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                                     : "text-slate-700 dark:text-slate-300"
                               )}
                             >
-                              {cell === undefined ? "—" : maskBRL(cell, isPrivate)}
+                              {cell === undefined ? (
+                                "—"
+                              ) : (
+                                <CopyableValue
+                                  value={cell}
+                                  display={maskBRL(cell, isPrivate)}
+                                  isPrivate={isPrivate}
+                                  label={`${row.goalName} em ${v.name}`}
+                                />
+                              )}
                             </td>
                           );
                         })}
                         <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900 tabular-nums dark:text-slate-100">
-                          {maskBRL(row.totalBRL, isPrivate)}
+                          <CopyableValue
+                            value={row.totalBRL}
+                            display={maskBRL(row.totalBRL, isPrivate)}
+                            isPrivate={isPrivate}
+                            label={`Total de ${row.goalName}`}
+                          />
                         </td>
                       </tr>
                     ))}
@@ -1283,11 +1341,24 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                               : "text-slate-900 dark:text-slate-100"
                           )}
                         >
-                          {maskBRL(v.totalBRL, isPrivate)}
+                          <CopyableValue
+                            value={v.totalBRL}
+                            display={maskBRL(v.totalBRL, isPrivate)}
+                            isPrivate={isPrivate}
+                            label={`Total em ${v.name}`}
+                          />
                         </td>
                       ))}
                       <td className="px-4 py-2.5 text-right font-mono text-emerald-700 tabular-nums dark:text-emerald-400">
-                        {maskBRL(summary.totalAllBalanceBRL, isPrivate)}
+                        <CopyableValue
+                          value={summary.totalAllBalanceBRL}
+                          display={maskBRL(
+                            summary.totalAllBalanceBRL,
+                            isPrivate
+                          )}
+                          isPrivate={isPrivate}
+                          label="Total geral das caixinhas"
+                        />
                       </td>
                     </tr>
                   </tfoot>
@@ -1875,9 +1946,16 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                           />
                         )}
 
-                        <span className="ml-auto font-mono text-xs font-bold text-slate-800 tabular-nums dark:text-slate-200">
-                          {maskBRL(evaluated?.computedAmountBRL ?? 0, isPrivate)}
-                        </span>
+                        <CopyableValue
+                          value={evaluated?.computedAmountBRL ?? 0}
+                          display={maskBRL(
+                            evaluated?.computedAmountBRL ?? 0,
+                            isPrivate
+                          )}
+                          isPrivate={isPrivate}
+                          label={scenario.label || "Cenário da reserva"}
+                          className="ml-auto font-mono text-xs font-bold text-slate-800 tabular-nums dark:text-slate-200"
+                        />
                       </div>
                     </div>
                   );
@@ -1891,9 +1969,16 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                     Valor máximo da reserva
                   </span>
                 </div>
-                <span className="font-mono text-base font-bold text-teal-800 tabular-nums dark:text-teal-300">
-                  {maskBRL(liveCalcPreview.recommendedTargetBRL, isPrivate)}
-                </span>
+                <CopyableValue
+                  value={liveCalcPreview.recommendedTargetBRL}
+                  display={maskBRL(
+                    liveCalcPreview.recommendedTargetBRL,
+                    isPrivate
+                  )}
+                  isPrivate={isPrivate}
+                  label="Valor máximo da reserva"
+                  className="font-mono text-base font-bold text-teal-800 tabular-nums dark:text-teal-300"
+                />
               </div>
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">

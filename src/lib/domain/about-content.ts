@@ -704,14 +704,15 @@ export function getAboutResourcesCatalog(): AboutResourceDoc[] {
     },
     {
       id: "appearance-privacy",
-      title: "Aparência e Modo Privacidade",
+      title: "Aparência, Cópia Rápida e Modo Privacidade",
       badge: `${themeCount} temas`,
       description:
-        "Adapte o visual ao seu conforto no celular ou desktop e oculte seus valores reais em ambientes públicos com um toque.",
+        "Adapte o visual ao seu conforto no celular ou desktop, copie valores numéricos com um toque e oculte seus saldos reais em ambientes públicos.",
       bullets: [
         `${themeCount} temas salvos localmente no dispositivo: ${themeNames}.`,
         "Cores semânticas consistentes em gráficos, classes de ativos e barra do navegador PWA.",
-        "Modo Privacidade mascara valores monetários em todas as telas (os exemplos didáticos desta página usam apenas valores fictícios).",
+        "Toque em valores no Controle do Mês, Caixinhas e seus widgets da Home para copiar o número limpo (ex.: 1234,56) sem interferir na ordenação por arraste.",
+        "Modo Privacidade mascara valores monetários em todas as telas e bloqueia a cópia rápida enquanto ativo (os exemplos didáticos desta página usam apenas valores fictícios).",
       ],
       routes: [
         {

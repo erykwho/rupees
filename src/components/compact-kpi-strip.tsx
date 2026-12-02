@@ -1,14 +1,20 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { CopyableValue } from "@/components/copyable-value";
+import type { CurrencyCode } from "@/lib/domain/types";
 import { cn } from "@/lib/utils";
 
 export interface CompactKpiItem {
   id: string;
   label: string;
   value: string;
+  /** Optional raw numeric value enabling tap-to-copy on the KPI figure. */
+  copyValue?: number | null;
+  copyCurrency?: CurrencyCode;
+  copyLabel?: string;
   icon: ReactNode;
-  subtext?: string | null;
+  subtext?: ReactNode;
   valueClassName?: string;
   highlighted?: boolean;
   mobileFullRow?: boolean;
@@ -91,7 +97,16 @@ export function CompactKpiStrip({
                   item.valueClassName ?? "text-slate-900 dark:text-slate-100"
                 )}
               >
-                {item.value}
+                {item.copyValue !== undefined && item.copyValue !== null ? (
+                  <CopyableValue
+                    value={item.copyValue}
+                    display={item.value}
+                    currency={item.copyCurrency}
+                    label={item.copyLabel ?? item.label}
+                  />
+                ) : (
+                  item.value
+                )}
               </p>
 
               {item.subtext && (
