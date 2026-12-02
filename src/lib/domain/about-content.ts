@@ -147,12 +147,17 @@ export const ABOUT_PILLARS: AboutPillarDoc[] = [
         detail:
           "Avalia múltiplos cenários (meses de custo mensal ou valor fixo), calcula o maior cenário (MÁX) e aplica à Reserva oficial em 1 clique.",
       },
+      {
+        title: "Evolução histórica total e por caixinha",
+        detail:
+          "Reconstrói a trajetória diária ou mensal do saldo consolidado, da composição empilhada e de cada caixinha individualmente — com filtros por objetivo e período, aportes líquidos vs. rendimentos e linha de meta.",
+      },
     ],
     routes: [
       {
         href: "/caixinhas",
         label: "Caixinhas",
-        summary: "Objetivos, reserva de emergência, custódia e movimentações",
+        summary: "Objetivos, evolução gráfica, reserva de emergência, custódia e extrato",
       },
     ],
   },

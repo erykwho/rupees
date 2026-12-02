@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   Archive,
@@ -21,6 +22,7 @@ import {
   Sparkles,
   Target,
   Trash2,
+  TrendingUp,
   Wallet,
   X,
 } from "lucide-react";
@@ -46,11 +48,34 @@ import { SortableReorderList } from "@/components/sortable-reorder";
 import { maskBRL, maskSignedBRL } from "@/lib/privacy";
 import { cn } from "@/lib/utils";
 
+const EvolutionTabFallback = () => (
+  <div className="space-y-4">
+    <div className="h-12 animate-pulse rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900" />
+    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+      {Array.from({ length: 4 }).map((_, i) => (
+        <div
+          key={i}
+          className="h-20 animate-pulse rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900"
+        />
+      ))}
+    </div>
+    <div className="h-72 animate-pulse rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900" />
+  </div>
+);
+
+const SavingsEvolutionTab = dynamic(
+  () =>
+    import("@/components/savings-evolution-tab").then(
+      (mod) => mod.SavingsEvolutionTab
+    ),
+  { loading: EvolutionTabFallback }
+);
+
 interface SavingsViewProps {
   initialSummary: SavingsSummary;
 }
 
-type SavingsTab = "GOALS" | "MOVEMENTS" | "CUSTODY";
+type SavingsTab = "GOALS" | "EVOLUTION" | "MOVEMENTS" | "CUSTODY";
 type MovementModalMode = "DEPOSIT" | "WITHDRAWAL" | "TRANSFER" | "YIELD_ADJUSTMENT";
 
 function parseBrDecimal(raw: string): number {
@@ -99,6 +124,9 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
   const [summary, setSummary] = useState<SavingsSummary>(initialSummary);
   const [activeTab, setActiveTab] = useState<SavingsTab>("GOALS");
   const [showClosedGoals, setShowClosedGoals] = useState(false);
+
+  // Evolution goal filter (empty = all eligible goals)
+  const [evolutionGoalIds, setEvolutionGoalIds] = useState<string[]>([]);
 
   // Movement filters
   const [filterGoalId, setFilterGoalId] = useState<string>("ALL");
@@ -754,27 +782,35 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
         ]}
       />
 
-      {/* Single-Row 3-Tab Switcher */}
-      <div className="grid w-full grid-cols-3 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900">
+      {/* Single-Row 4-Tab Switcher */}
+      <div
+        role="tablist"
+        aria-label="Seções das Caixinhas"
+        className="grid w-full grid-cols-4 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900"
+      >
         {(
           [
-            { id: "GOALS", label: "Caixinhas" },
-            { id: "MOVEMENTS", label: "Movimentações" },
-            { id: "CUSTODY", label: "Onde está" },
+            { id: "GOALS", label: "Caixinhas", mobileLabel: "Caixinhas" },
+            { id: "EVOLUTION", label: "Evolução", mobileLabel: "Evolução" },
+            { id: "MOVEMENTS", label: "Movimentações", mobileLabel: "Extrato" },
+            { id: "CUSTODY", label: "Onde está", mobileLabel: "Onde está" },
           ] as const
         ).map((tab) => (
           <button
             key={tab.id}
             type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
             onClick={() => setActiveTab(tab.id)}
             className={cn(
-              "whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-4",
+              "whitespace-nowrap rounded-lg px-1.5 py-1.5 text-[11px] font-semibold transition sm:px-4 sm:text-xs",
               activeTab === tab.id
                 ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-800 dark:text-slate-100"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
             )}
           >
-            {tab.label}
+            <span className="sm:hidden">{tab.mobileLabel}</span>
+            <span className="hidden sm:inline">{tab.label}</span>
           </button>
         ))}
       </div>
@@ -961,6 +997,21 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                       </div>
 
                       <div className="flex items-center gap-1">
+                        {goal.movementCount > 0 && (
+                          <button
+                            type="button"
+                            data-no-dnd="true"
+                            onClick={() => {
+                              setEvolutionGoalIds([goal.id]);
+                              setActiveTab("EVOLUTION");
+                            }}
+                            title="Ver evolução desta caixinha"
+                            aria-label={`Ver evolução de ${goal.name}`}
+                            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-teal-600 dark:hover:bg-slate-800 dark:hover:text-teal-400"
+                          >
+                            <TrendingUp className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                         {goal.isEmergencyReserve && (
                           <button
                             type="button"
@@ -1050,7 +1101,17 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
         </div>
       )}
 
-      {/* TAB 2: MOVIMENTAÇÕES */}
+      {/* TAB 2: EVOLUÇÃO */}
+      {activeTab === "EVOLUTION" && (
+        <SavingsEvolutionTab
+          summary={summary}
+          selectedGoalIds={evolutionGoalIds}
+          onSelectedGoalIdsChange={setEvolutionGoalIds}
+          onOpenMovementModal={() => openMovementModal()}
+        />
+      )}
+
+      {/* TAB 3: MOVIMENTAÇÕES */}
       {activeTab === "MOVEMENTS" && (
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
