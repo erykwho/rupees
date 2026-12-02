@@ -18,11 +18,20 @@ import { cn } from "@/lib/utils";
 import { CopyableValue } from "@/components/copyable-value";
 import { WidgetCard } from "@/components/dashboard-widgets/widget-card";
 
+import { roundMoney } from "@/lib/domain/savings";
+
 interface MonthlySummaryWidgetProps {
   monthlySummary: MonthlyBudgetHomeSummary;
   options: MonthlySummaryWidgetOptions;
   isPrivate: boolean;
   spanFull?: boolean;
+}
+
+function formatSignedMetricBRL(value: number, isPrivate: boolean): string {
+  if (isPrivate) return maskBRL(value, true);
+  if (value > 0) return `+${maskBRL(value, false)}`;
+  if (value < 0) return `−${maskBRL(Math.abs(value), false)}`;
+  return maskBRL(0, false);
 }
 
 function resolveMonthlyMetric(
@@ -31,9 +40,55 @@ function resolveMonthlyMetric(
   isPrivate: boolean
 ): { label: string; value: string; rawValue: number; toneClass: string } {
   switch (key) {
+    case "monthlyResult": {
+      const result =
+        typeof budget.totals.monthlyResultBRL === "number"
+          ? budget.totals.monthlyResultBRL
+          : roundMoney(
+              budget.totals.totalIncomeBRL - budget.totals.totalExpensesBRL
+            );
+      return {
+        label: "Resultado do mês",
+        value: formatSignedMetricBRL(result, isPrivate),
+        rawValue: result,
+        toneClass:
+          result < 0
+            ? "text-rose-600 dark:text-rose-400"
+            : result > 0
+              ? "text-emerald-700 dark:text-emerald-400"
+              : "text-slate-900 dark:text-slate-100",
+      };
+    }
+    case "netSavingsFlow": {
+      const netFlow =
+        typeof budget.totals.netSavingsFlowBRL === "number"
+          ? budget.totals.netSavingsFlowBRL
+          : roundMoney(
+              budget.totals.plannedInvestmentsBRL -
+                budget.totals.totalSavingsWithdrawalsBRL
+            );
+      return {
+        label: "Aporte líquido",
+        value: formatSignedMetricBRL(netFlow, isPrivate),
+        rawValue: netFlow,
+        toneClass:
+          netFlow < 0
+            ? "text-amber-700 dark:text-amber-400"
+            : netFlow > 0
+              ? "text-emerald-700 dark:text-emerald-400"
+              : "text-slate-900 dark:text-slate-100",
+      };
+    }
+    case "totalExpenses":
+      return {
+        label: "Despesas do mês",
+        value: maskBRL(budget.totals.totalExpensesBRL, isPrivate),
+        rawValue: budget.totals.totalExpensesBRL,
+        toneClass: "text-slate-900 dark:text-slate-100",
+      };
     case "realAvailableCash":
       return {
-        label: "Dinheiro real",
+        label: "Caixa disponível",
         value: maskBRL(budget.totals.realAvailableCashBRL, isPrivate),
         rawValue: budget.totals.realAvailableCashBRL,
         toneClass: "text-slate-900 dark:text-slate-100",
@@ -50,7 +105,7 @@ function resolveMonthlyMetric(
       };
     case "finalSurplus":
       return {
-        label: "Sobra final",
+        label: "Saldo projetado",
         value: maskBRL(budget.totals.finalSurplusBRL, isPrivate),
         rawValue: budget.totals.finalSurplusBRL,
         toneClass:
@@ -84,13 +139,13 @@ function resolveMonthlyMetric(
       };
     case "surplusBeforeInvestments":
       return {
-        label: "Sobra pré-aportes",
+        label: "Saldo pré-aportes",
         value: maskBRL(budget.totals.surplusBeforeInvestmentsBRL, isPrivate),
         rawValue: budget.totals.surplusBeforeInvestmentsBRL,
         toneClass:
           budget.totals.surplusBeforeInvestmentsBRL < 0
             ? "text-rose-600 dark:text-rose-400"
-            : "text-emerald-700 dark:text-emerald-400",
+            : "text-slate-900 dark:text-slate-100",
       };
   }
 }

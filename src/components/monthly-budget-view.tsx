@@ -18,6 +18,7 @@ import {
   PiggyBank,
   Plus,
   Receipt,
+  Scale,
   Sparkles,
   Trash2,
   TrendingUp,
@@ -33,6 +34,7 @@ import {
   type MonthlyExpenseCategoryKey,
   type MonthlyExpenseWithShare,
   type MonthlyIncomeItem,
+  type MonthlyResultStatus,
   type MonthlySectionSummary,
   computeCheckingBalanceDelta,
   computeDepositAllocationBreakdown,
@@ -115,8 +117,41 @@ function getBalanceDeltaDirectionLabel(
 }
 
 function formatSignedMaskedBRL(delta: number, isPrivate: boolean): string {
-  const sign = delta > 0 ? "+" : delta < 0 ? "-" : "";
-  return `${sign}${maskBRL(Math.abs(delta), isPrivate)}`;
+  if (isPrivate) return maskBRL(delta, true);
+  const sign = delta > 0 ? "+" : delta < 0 ? "−" : "";
+  return `${sign}${maskBRL(Math.abs(delta), false)}`;
+}
+
+function getResultStatusBadge(status: MonthlyResultStatus): {
+  label: string;
+  className: string;
+} {
+  switch (status) {
+    case "SURPLUS":
+      return {
+        label: "Superávit",
+        className:
+          "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
+      };
+    case "BALANCED":
+      return {
+        label: "Equilibrado",
+        className:
+          "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
+      };
+    case "DEFICIT_WITH_WITHDRAWAL":
+      return {
+        label: "Déficit · c/ saque",
+        className:
+          "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300",
+      };
+    case "DEFICIT":
+      return {
+        label: "Déficit",
+        className:
+          "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300",
+      };
+  }
 }
 
 function parseBrDecimal(raw: string): number {
@@ -1583,86 +1618,347 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
         </section>
       ) : (
         <>
-          {/* CHECKING BALANCE BAR + CASH FLOW KPIs */}
+          {/* DUAL-LENS SUMMARY: MANAGERIAL RESULT + CHECKING ACCOUNT CASH FLOW */}
           <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-center gap-2">
-                <Banknote className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                <div>
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    Conta corrente
-                  </span>
-                  <span className="ml-2 text-[11px] text-slate-400 dark:text-slate-500">
-                    {formatDatePtBR(budget.reportDate)}
-                  </span>
-                </div>
-              </div>
-
-              {editingBalance ? (
-                <form
-                  onSubmit={handleSaveBalance}
-                  className="flex items-center gap-1.5"
-                >
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    autoFocus
-                    value={balanceInput}
-                    onChange={(e) => setBalanceInput(e.target.value)}
-                    className="h-8 w-28 rounded-lg border border-brand-400 bg-white px-2.5 font-mono text-xs font-bold text-slate-900 outline-none dark:border-brand-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                  <button
-                    type="submit"
-                    disabled={savingBalance}
-                    aria-label="Salvar saldo"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-50"
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditingBalance(false)}
-                    aria-label="Cancelar edição do saldo"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </form>
-              ) : (
-                <div className="inline-flex items-center gap-1 rounded-lg bg-slate-50 py-0.5 pr-1 pl-2.5 dark:bg-slate-800">
-                  <CopyableValue
-                    value={budget.checkingBalance}
-                    display={maskBRL(budget.checkingBalance, isPrivate)}
-                    isPrivate={isPrivate}
-                    label="Conta corrente"
-                    className="py-0.5 font-mono text-sm font-bold text-slate-900 tabular-nums dark:text-slate-100"
-                  />
-                  <button
-                    type="button"
-                    onClick={startEditBalance}
-                    title="Editar saldo em conta corrente"
-                    aria-label="Editar saldo em conta corrente"
-                    className="rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
-            </div>
+            {(() => {
+              const statusBadge = getResultStatusBadge(
+                budget.totals.resultStatus
+              );
+              return (
+                <CompactKpiStrip
+                  columns={4}
+                  header={
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Scale className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" />
+                        <span className="truncate text-xs font-semibold text-slate-700 dark:text-slate-200">
+                          Visão gerencial
+                        </span>
+                        <span
+                          className={cn(
+                            "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                            statusBadge.className
+                          )}
+                        >
+                          {statusBadge.label}
+                        </span>
+                      </div>
+                      {budget.totals.expenseCommitmentPct !== null && (
+                        <span
+                          className={cn(
+                            "shrink-0 font-mono text-[11px] font-semibold tabular-nums",
+                            budget.totals.expenseCommitmentPct > 100
+                              ? "text-rose-600 dark:text-rose-400"
+                              : "text-slate-500 dark:text-slate-400"
+                          )}
+                        >
+                          {formatPct(budget.totals.expenseCommitmentPct, 1)}{" "}
+                          <span className="hidden sm:inline">da receita</span>
+                          <span className="sm:hidden">gasto</span>
+                        </span>
+                      )}
+                    </div>
+                  }
+                  items={[
+                    {
+                      id: "monthly-income",
+                      label: "Receitas",
+                      value: maskBRL(budget.totals.totalIncomeBRL, isPrivate),
+                      copyValue: budget.totals.totalIncomeBRL,
+                      copyLabel: "Receitas do mês",
+                      icon: (
+                        <ArrowDownLeft className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                      ),
+                      subtext:
+                        budget.totals.taxExpensesBRL > 0 ? (
+                          <>
+                            Líquida:{" "}
+                            <CopyableValue
+                              value={budget.totals.netIncomeBRL}
+                              display={maskBRL(
+                                budget.totals.netIncomeBRL,
+                                isPrivate
+                              )}
+                              isPrivate={isPrivate}
+                              label="Receita líquida"
+                            />
+                          </>
+                        ) : (
+                          <>
+                            Recebido:{" "}
+                            <CopyableValue
+                              value={budget.totals.receivedIncomeBRL}
+                              display={maskBRL(
+                                budget.totals.receivedIncomeBRL,
+                                isPrivate
+                              )}
+                              isPrivate={isPrivate}
+                              label="Receitas já recebidas"
+                            />
+                          </>
+                        ),
+                    },
+                    {
+                      id: "monthly-expenses",
+                      label: "Despesas",
+                      value: maskBRL(budget.totals.totalExpensesBRL, isPrivate),
+                      copyValue: budget.totals.totalExpensesBRL,
+                      copyLabel: "Despesas do mês",
+                      icon: (
+                        <Receipt className="h-3.5 w-3.5 text-rose-500 dark:text-rose-400" />
+                      ),
+                      subtext:
+                        budget.totals.unexpectedExpensesBRL > 0 ? (
+                          <>
+                            Extras:{" "}
+                            <CopyableValue
+                              value={budget.totals.unexpectedExpensesBRL}
+                              display={maskBRL(
+                                budget.totals.unexpectedExpensesBRL,
+                                isPrivate
+                              )}
+                              isPrivate={isPrivate}
+                              label="Despesas extras do mês"
+                            />
+                          </>
+                        ) : budget.totals.taxExpensesBRL > 0 ? (
+                          <>
+                            Impostos:{" "}
+                            <CopyableValue
+                              value={budget.totals.taxExpensesBRL}
+                              display={maskBRL(
+                                budget.totals.taxExpensesBRL,
+                                isPrivate
+                              )}
+                              isPrivate={isPrivate}
+                              label="Impostos do mês"
+                            />
+                          </>
+                        ) : (
+                          <>
+                            Já pago:{" "}
+                            <CopyableValue
+                              value={budget.totals.paidExpensesBRL}
+                              display={maskBRL(
+                                budget.totals.paidExpensesBRL,
+                                isPrivate
+                              )}
+                              isPrivate={isPrivate}
+                              label="Despesas já pagas"
+                            />
+                          </>
+                        ),
+                    },
+                    {
+                      id: "monthly-result",
+                      label: "Resultado do mês",
+                      value: formatSignedMaskedBRL(
+                        budget.totals.monthlyResultBRL,
+                        isPrivate
+                      ),
+                      copyValue: budget.totals.monthlyResultBRL,
+                      copyLabel: "Resultado do mês",
+                      icon: (
+                        <Scale
+                          className={cn(
+                            "h-3.5 w-3.5",
+                            budget.totals.monthlyResultBRL < 0
+                              ? "text-rose-500 dark:text-rose-400"
+                              : budget.totals.monthlyResultBRL > 0
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-slate-500 dark:text-slate-400"
+                          )}
+                        />
+                      ),
+                      highlighted: budget.totals.monthlyResultBRL !== 0,
+                      highlightTone:
+                        budget.totals.monthlyResultBRL < 0 ? "rose" : "emerald",
+                      valueClassName:
+                        budget.totals.monthlyResultBRL < 0
+                          ? "text-rose-600 dark:text-rose-400"
+                          : budget.totals.monthlyResultBRL > 0
+                            ? "text-emerald-700 dark:text-emerald-400"
+                            : undefined,
+                      subtext:
+                        budget.totals.unexpectedExpensesBRL > 0 ? (
+                          <>
+                            Sem extras:{" "}
+                            <CopyableValue
+                              value={budget.totals.regularResultBRL}
+                              display={formatSignedMaskedBRL(
+                                budget.totals.regularResultBRL,
+                                isPrivate
+                              )}
+                              isPrivate={isPrivate}
+                              label="Resultado sem despesas extras"
+                            />
+                          </>
+                        ) : (
+                          "Receitas − Despesas"
+                        ),
+                    },
+                    {
+                      id: "net-savings-flow",
+                      label: "Aporte líquido",
+                      value: formatSignedMaskedBRL(
+                        budget.totals.netSavingsFlowBRL,
+                        isPrivate
+                      ),
+                      copyValue: budget.totals.netSavingsFlowBRL,
+                      copyLabel: "Aporte líquido do mês",
+                      icon: (
+                        <PiggyBank
+                          className={cn(
+                            "h-3.5 w-3.5",
+                            budget.totals.netSavingsFlowBRL < 0
+                              ? "text-amber-600 dark:text-amber-400"
+                              : "text-teal-600 dark:text-teal-400"
+                          )}
+                        />
+                      ),
+                      valueClassName:
+                        budget.totals.netSavingsFlowBRL < 0
+                          ? "text-amber-700 dark:text-amber-400"
+                          : budget.totals.netSavingsFlowBRL > 0
+                            ? "text-emerald-700 dark:text-emerald-400"
+                            : undefined,
+                      subtext:
+                        budget.totals.totalSavingsWithdrawalsBRL > 0 ? (
+                          <>
+                            Saques:{" "}
+                            <CopyableValue
+                              value={budget.totals.totalSavingsWithdrawalsBRL}
+                              display={maskBRL(
+                                budget.totals.totalSavingsWithdrawalsBRL,
+                                isPrivate
+                              )}
+                              isPrivate={isPrivate}
+                              label="Saques de caixinhas no mês"
+                            />
+                          </>
+                        ) : budget.totals.netSavingsRatePct !== null ? (
+                          `${formatPct(budget.totals.netSavingsRatePct, 1)} da líq.`
+                        ) : (
+                          "Aportes − Saques"
+                        ),
+                    },
+                  ]}
+                />
+              );
+            })()}
 
             <CompactKpiStrip
               columns={4}
+              header={
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Banknote className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <span className="truncate text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      Fluxo de caixa
+                    </span>
+                    <span className="shrink-0 text-[11px] text-slate-400 dark:text-slate-500">
+                      {formatDatePtBR(budget.reportDate)}
+                    </span>
+                    {budget.totals.isMonthSettled && (
+                      <span className="shrink-0 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        Liquidado
+                      </span>
+                    )}
+                  </div>
+
+                  {editingBalance ? (
+                    <form
+                      onSubmit={handleSaveBalance}
+                      className="flex items-center gap-1.5"
+                    >
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        autoFocus
+                        value={balanceInput}
+                        onChange={(e) => setBalanceInput(e.target.value)}
+                        className="h-7 w-28 rounded-lg border border-brand-400 bg-white px-2 font-mono text-xs font-bold text-slate-900 outline-none dark:border-brand-700 dark:bg-slate-800 dark:text-slate-100"
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingBalance}
+                        aria-label="Salvar saldo"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-50"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingBalance(false)}
+                        aria-label="Cancelar edição do saldo"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="inline-flex items-center gap-1.5">
+                      <span className="hidden text-[11px] font-medium text-slate-500 sm:inline dark:text-slate-400">
+                        Conta corrente
+                      </span>
+                      <div className="inline-flex items-center gap-1 rounded-lg bg-slate-50 py-0.5 pr-1 pl-2 dark:bg-slate-800">
+                        <CopyableValue
+                          value={budget.checkingBalance}
+                          display={maskBRL(budget.checkingBalance, isPrivate)}
+                          isPrivate={isPrivate}
+                          label="Conta corrente"
+                          className="py-0.5 font-mono text-xs font-bold text-slate-900 tabular-nums sm:text-sm dark:text-slate-100"
+                        />
+                        <button
+                          type="button"
+                          onClick={startEditBalance}
+                          title="Editar saldo em conta corrente"
+                          aria-label="Editar saldo em conta corrente"
+                          className="rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              }
               items={[
                 {
                   id: "real-cash",
-                  label: "Dinheiro real",
+                  label: "Caixa disponível",
                   value: maskBRL(budget.totals.realAvailableCashBRL, isPrivate),
                   copyValue: budget.totals.realAvailableCashBRL,
                   icon: (
                     <Wallet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                   ),
                   subtext:
+                    budget.totals.pendingIncomeBRL > 0 &&
                     budget.totals.pendingSavingsWithdrawalsBRL > 0 ? (
+                      <>
+                        +
+                        <CopyableValue
+                          value={budget.totals.pendingIncomeBRL}
+                          display={maskBRL(
+                            budget.totals.pendingIncomeBRL,
+                            isPrivate
+                          )}
+                          isPrivate={isPrivate}
+                          label="Receitas a receber"
+                        />{" "}
+                        · +
+                        <CopyableValue
+                          value={budget.totals.pendingSavingsWithdrawalsBRL}
+                          display={maskBRL(
+                            budget.totals.pendingSavingsWithdrawalsBRL,
+                            isPrivate
+                          )}
+                          isPrivate={isPrivate}
+                          label="Saques pendentes"
+                        />{" "}
+                        saq.
+                      </>
+                    ) : budget.totals.pendingSavingsWithdrawalsBRL > 0 ? (
                       <>
                         Incl.{" "}
                         <CopyableValue
@@ -1676,7 +1972,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                         />{" "}
                         saque
                       </>
-                    ) : (
+                    ) : budget.totals.pendingIncomeBRL > 0 ? (
                       <>
                         A receber:{" "}
                         <CopyableValue
@@ -1689,6 +1985,22 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                           label="Receitas a receber"
                         />
                       </>
+                    ) : budget.totals.executedSavingsWithdrawalsBRL > 0 ? (
+                      <>
+                        Incl.{" "}
+                        <CopyableValue
+                          value={budget.totals.executedSavingsWithdrawalsBRL}
+                          display={maskBRL(
+                            budget.totals.executedSavingsWithdrawalsBRL,
+                            isPrivate
+                          )}
+                          isPrivate={isPrivate}
+                          label="Saques já executados"
+                        />{" "}
+                        sacado
+                      </>
+                    ) : (
+                      "Tudo na conta"
                     ),
                 },
                 {
@@ -1699,24 +2011,28 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   icon: (
                     <Receipt className="h-3.5 w-3.5 text-rose-500 dark:text-rose-400" />
                   ),
+                  valueClassName:
+                    budget.totals.pendingExpensesBRL > 0
+                      ? "text-rose-600 dark:text-rose-400"
+                      : undefined,
                   subtext: (
                     <>
-                      Total mês:{" "}
+                      Já pago:{" "}
                       <CopyableValue
-                        value={budget.totals.totalExpensesBRL}
+                        value={budget.totals.paidExpensesBRL}
                         display={maskBRL(
-                          budget.totals.totalExpensesBRL,
+                          budget.totals.paidExpensesBRL,
                           isPrivate
                         )}
                         isPrivate={isPrivate}
-                        label="Total de despesas do mês"
+                        label="Despesas já pagas"
                       />
                     </>
                   ),
                 },
                 {
                   id: "surplus-before",
-                  label: "Sobra (Lucro)",
+                  label: "Saldo pré-aportes",
                   value: maskBRL(
                     budget.totals.surplusBeforeInvestmentsBRL,
                     isPrivate
@@ -1729,30 +2045,46 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     budget.totals.surplusBeforeInvestmentsBRL < 0
                       ? "text-rose-600 dark:text-rose-400"
                       : undefined,
+                  subtext:
+                    budget.totals.totalSavingsWithdrawalsBRL > 0
+                      ? "Inclui saque de caixinha"
+                      : "Caixa após contas",
                 },
                 {
                   id: "final-surplus",
-                  label: "Sobra final",
+                  label: "Saldo projetado",
                   value: maskBRL(budget.totals.finalSurplusBRL, isPrivate),
                   copyValue: budget.totals.finalSurplusBRL,
                   icon: (
-                    <Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <Sparkles
+                      className={cn(
+                        "h-3.5 w-3.5",
+                        budget.totals.finalSurplusBRL < 0
+                          ? "text-rose-500 dark:text-rose-400"
+                          : "text-emerald-600 dark:text-emerald-400"
+                      )}
+                    />
                   ),
-                  subtext: (
-                    <>
-                      A investir:{" "}
-                      <CopyableValue
-                        value={budget.totals.pendingInvestmentsBRL}
-                        display={maskBRL(
-                          budget.totals.pendingInvestmentsBRL,
-                          isPrivate
-                        )}
-                        isPrivate={isPrivate}
-                        label="Aportes pendentes"
-                      />
-                    </>
-                  ),
+                  subtext:
+                    budget.totals.pendingInvestmentsBRL > 0 ? (
+                      <>
+                        Aportes pend.:{" "}
+                        <CopyableValue
+                          value={budget.totals.pendingInvestmentsBRL}
+                          display={maskBRL(
+                            budget.totals.pendingInvestmentsBRL,
+                            isPrivate
+                          )}
+                          isPrivate={isPrivate}
+                          label="Aportes pendentes"
+                        />
+                      </>
+                    ) : (
+                      "Saldo final em conta"
+                    ),
                   highlighted: true,
+                  highlightTone:
+                    budget.totals.finalSurplusBRL < 0 ? "rose" : "emerald",
                   valueClassName:
                     budget.totals.finalSurplusBRL < 0
                       ? "text-rose-600 dark:text-rose-400"
@@ -1760,48 +2092,6 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 },
               ]}
             />
-
-            {/* Discreet summary sub-line */}
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-              <span>
-                Receita:{" "}
-                <strong className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                  <CopyableValue
-                    value={budget.totals.totalIncomeBRL}
-                    display={maskBRL(budget.totals.totalIncomeBRL, isPrivate)}
-                    isPrivate={isPrivate}
-                    label="Receita total"
-                  />
-                </strong>
-              </span>
-              <span>
-                Líquida (s/ impostos):{" "}
-                <strong className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                  <CopyableValue
-                    value={budget.totals.netIncomeBRL}
-                    display={maskBRL(budget.totals.netIncomeBRL, isPrivate)}
-                    isPrivate={isPrivate}
-                    label="Receita líquida"
-                  />
-                </strong>
-              </span>
-              {budget.totals.paidExpensesBRL > 0 && (
-                <span>
-                  Já pago:{" "}
-                  <strong className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                    <CopyableValue
-                      value={budget.totals.paidExpensesBRL}
-                      display={maskBRL(
-                        budget.totals.paidExpensesBRL,
-                        isPrivate
-                      )}
-                      isPrivate={isPrivate}
-                      label="Despesas já pagas"
-                    />
-                  </strong>
-                </span>
-              )}
-            </div>
           </div>
 
           {/* Single-row 3-Tab Switcher */}

@@ -205,7 +205,7 @@ export async function loadCachedUserMonthlyBudgetHomeSummary(
   userId: string
 ): Promise<MonthlyBudgetHomeSummary> {
   return runCachedForUser({
-    keyPrefix: "user-monthly-home-v1",
+    keyPrefix: "user-monthly-home-v2",
     userId,
     tags: [userMonthlyBudgetTag(userId)],
     revalidateSeconds: DEFAULT_USER_CACHE_TTL_SECONDS,
