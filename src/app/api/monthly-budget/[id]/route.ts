@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { authErrorResponse, requireUser } from "@/lib/auth";
+import {
+  buildMonthlyBudgetEntityLabel,
+  recordAuditEvent,
+  toMonthlyBudgetSnapshot,
+} from "@/lib/audit-service";
 import { prisma } from "@/lib/prisma";
 import { roundMoney } from "@/lib/domain/savings";
 import { withIdempotency } from "@/lib/idempotency";
@@ -28,51 +33,97 @@ export async function PATCH(
       endpoint: `PATCH /api/monthly-budget/${id}`,
       handler: async () => {
         const body = await request.json();
-    const parsed = updateMonthlyBudgetSchema.safeParse(body);
+        const parsed = updateMonthlyBudgetSchema.safeParse(body);
 
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: "Dados inválidos", details: parsed.error.flatten() },
-        { status: 400 }
-      );
-    }
+        if (!parsed.success) {
+          return NextResponse.json(
+            { error: "Dados inválidos", details: parsed.error.flatten() },
+            { status: 400 }
+          );
+        }
 
-    const existing = await prisma.monthlyBudget.findFirst({
-      where: { id, userId: user.id },
-      select: { id: true },
-    });
-    if (!existing) {
-      return NextResponse.json(
-        { error: "Controle mensal não encontrado" },
-        { status: 404 }
-      );
-    }
+        const existing = await prisma.monthlyBudget.findFirst({
+          where: { id, userId: user.id },
+          select: {
+            id: true,
+            year: true,
+            month: true,
+            checkingBalance: true,
+            reportDate: true,
+            notes: true,
+          },
+        });
+        if (!existing) {
+          return NextResponse.json(
+            { error: "Controle mensal não encontrado" },
+            { status: 404 }
+          );
+        }
 
-    const data = parsed.data;
-    const updated = await prisma.monthlyBudget.update({
-      where: { id },
-      data: {
-        ...(data.checkingBalance !== undefined
-          ? { checkingBalance: roundMoney(data.checkingBalance) }
-          : {}),
-        ...(data.reportDate !== undefined
-          ? { reportDate: new Date(`${data.reportDate}T12:00:00.000Z`) }
-          : data.checkingBalance !== undefined
-            ? { reportDate: new Date() }
-            : {}),
-        ...(data.notes !== undefined ? { notes: data.notes?.trim() || null } : {}),
-      },
-    });
+        const data = parsed.data;
+        const beforeSnap = toMonthlyBudgetSnapshot(existing);
+        const nextCheckingBalance =
+          data.checkingBalance !== undefined
+            ? roundMoney(data.checkingBalance)
+            : beforeSnap.checkingBalance;
+        const nextNotes =
+          data.notes !== undefined
+            ? data.notes?.trim() || null
+            : beforeSnap.notes;
+        const nextReportDate =
+          data.reportDate !== undefined
+            ? new Date(`${data.reportDate}T12:00:00.000Z`)
+            : data.checkingBalance !== undefined
+              ? new Date()
+              : existing.reportDate;
 
-    invalidateUserMonthlyBudgetCaches(user.id);
-    return NextResponse.json({
-      budget: {
-        id: updated.id,
-        checkingBalance: Number(updated.checkingBalance),
-        reportDate: updated.reportDate.toISOString(),
-        notes: updated.notes,
-      },
-    });
+        const hasMeaningfulChange =
+          Math.abs(nextCheckingBalance - beforeSnap.checkingBalance) >= 1e-6 ||
+          (nextNotes ?? "") !== (beforeSnap.notes ?? "") ||
+          (data.reportDate !== undefined &&
+            nextReportDate.toISOString().slice(0, 10) !==
+              beforeSnap.reportDate.slice(0, 10));
+
+        const updated = await prisma.$transaction(async (tx) => {
+          const row = await tx.monthlyBudget.update({
+            where: { id },
+            data: {
+              ...(data.checkingBalance !== undefined
+                ? { checkingBalance: nextCheckingBalance }
+                : {}),
+              ...(data.reportDate !== undefined ||
+              data.checkingBalance !== undefined
+                ? { reportDate: nextReportDate }
+                : {}),
+              ...(data.notes !== undefined ? { notes: nextNotes } : {}),
+            },
+          });
+
+          if (hasMeaningfulChange) {
+            const afterSnap = toMonthlyBudgetSnapshot(row);
+            await recordAuditEvent(tx, {
+              userId: user.id,
+              entityType: "MONTHLY_BUDGET",
+              entityId: row.id,
+              entityLabel: buildMonthlyBudgetEntityLabel(afterSnap),
+              action: "UPDATE",
+              beforeState: beforeSnap,
+              afterState: afterSnap,
+            });
+          }
+
+          return row;
+        });
+
+        invalidateUserMonthlyBudgetCaches(user.id);
+        return NextResponse.json({
+          budget: {
+            id: updated.id,
+            checkingBalance: Number(updated.checkingBalance),
+            reportDate: updated.reportDate.toISOString(),
+            notes: updated.notes,
+          },
+        });
       },
     });
   } catch (err) {

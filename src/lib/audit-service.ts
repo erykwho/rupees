@@ -4,6 +4,7 @@ import {
   type AuditAction,
   type AuditEntityType,
   type AuditEvent,
+  type MonthlyBudget,
   type PensionMovement,
   type PensionPlan,
   Prisma,
@@ -22,6 +23,8 @@ import {
   type AuditSnapshot,
   type GoalSnapshot,
   LONG_TERM_AUDIT_ENTITY_TYPES,
+  MONTHLY_AUDIT_ENTITY_TYPES,
+  type MonthlyBudgetSnapshot,
   type PensionMovementSnapshot,
   type PensionPlanSnapshot,
   SAVINGS_AUDIT_ENTITY_TYPES,
@@ -38,6 +41,7 @@ import {
   evaluateRevertEligibility,
   resolveEntityRevertibleTips,
 } from "@/lib/domain/audit";
+import { formatMonthShortPtBR } from "@/lib/domain/monthly-budget";
 import {
   PENSION_MOVEMENT_TYPE_LABELS,
   type PensionMovementTypeKey,
@@ -289,6 +293,29 @@ export function buildPensionMovementEntityLabel(mov: {
   return `${mov.planName} (${PENSION_MOVEMENT_TYPE_LABELS[mov.type]})`;
 }
 
+export function toMonthlyBudgetSnapshot(
+  budget: Pick<
+    MonthlyBudget,
+    "id" | "year" | "month" | "checkingBalance" | "reportDate" | "notes"
+  >
+): MonthlyBudgetSnapshot {
+  return {
+    id: budget.id,
+    year: budget.year,
+    month: budget.month,
+    checkingBalance: Number(budget.checkingBalance),
+    reportDate: budget.reportDate.toISOString(),
+    notes: budget.notes,
+  };
+}
+
+export function buildMonthlyBudgetEntityLabel(budget: {
+  year: number;
+  month: number;
+}): string {
+  return `Caixa · ${formatMonthShortPtBR(budget.year, budget.month)}`;
+}
+
 function toJsonValue(
   value: AuditSnapshot | null
 ): Prisma.InputJsonValue | typeof Prisma.DbNull {
@@ -482,7 +509,9 @@ export async function listAuditEvents(
       ? LONG_TERM_AUDIT_ENTITY_TYPES
       : pillar === "SAVINGS"
         ? SAVINGS_AUDIT_ENTITY_TYPES
-        : null;
+        : pillar === "MONTHLY"
+          ? MONTHLY_AUDIT_ENTITY_TYPES
+          : null;
 
   let entityTypeFilter: Prisma.EnumAuditEntityTypeFilter<"AuditEvent"> | AuditEntityType | undefined;
   if (params.entityType && params.entityType !== "ALL") {
@@ -581,6 +610,7 @@ async function hydrateAuditEventDTOs(
     SAVINGS_MOVEMENT: new Set(),
     PENSION_PLAN: new Set(),
     PENSION_MOVEMENT: new Set(),
+    MONTHLY_BUDGET: new Set(),
   };
   const relevantParentAssetIds = new Set<string>();
   const relevantTickers = new Set<string>();
@@ -620,6 +650,7 @@ async function hydrateAuditEventDTOs(
     ...entityIdsByType.SAVINGS_MOVEMENT,
     ...entityIdsByType.PENSION_PLAN,
     ...entityIdsByType.PENSION_MOVEMENT,
+    ...entityIdsByType.MONTHLY_BUDGET,
   ];
 
   const shouldQueryAssets =
@@ -642,6 +673,7 @@ async function hydrateAuditEventDTOs(
     existingPensionPlans,
     pensionPlanMovementRows,
     existingPensionMovements,
+    existingMonthlyBudgets,
   ] = await Promise.all([
     prisma.auditEvent.findMany({
       where: {
@@ -771,6 +803,15 @@ async function hydrateAuditEventDTOs(
           select: { id: true },
         })
       : Promise.resolve([]),
+    entityIdsByType.MONTHLY_BUDGET.size > 0
+      ? prisma.monthlyBudget.findMany({
+          where: {
+            userId,
+            id: { in: [...entityIdsByType.MONTHLY_BUDGET] },
+          },
+          select: { id: true },
+        })
+      : Promise.resolve([]),
   ]);
 
   const historyByEntityKey = new Map<
@@ -843,6 +884,9 @@ async function hydrateAuditEventDTOs(
   );
   const existingPensionMovementIdSet = new Set(
     existingPensionMovements.map((m) => m.id)
+  );
+  const existingMonthlyBudgetIdSet = new Set(
+    existingMonthlyBudgets.map((b) => b.id)
   );
 
   const events: AuditEventDTO[] = pageEvents.map((ev) => {
@@ -939,6 +983,8 @@ async function hydrateAuditEventDTOs(
           (beforeState as PensionMovementSnapshot).planId
         );
       }
+    } else if (entityType === "MONTHLY_BUDGET") {
+      currentEntityExists = existingMonthlyBudgetIdSet.has(ev.entityId);
     }
 
     const eligibility = evaluateRevertEligibility({
@@ -1342,6 +1388,12 @@ export async function revertAuditEvent(
         });
         pensionParentPlanExists = Boolean(parent);
       }
+    } else if (entityType === "MONTHLY_BUDGET") {
+      const currentBudget = await tx.monthlyBudget.findFirst({
+        where: { id: target.entityId, userId },
+        select: { id: true },
+      });
+      currentEntityExists = Boolean(currentBudget);
     }
 
     const eligibility = evaluateRevertEligibility({
@@ -1874,6 +1926,19 @@ export async function revertAuditEvent(
         nextLabel = buildPensionMovementEntityLabel(snap);
         nextAfterState = snap;
       }
+    } else if (entityType === "MONTHLY_BUDGET") {
+      const before = beforeState as MonthlyBudgetSnapshot;
+      const updated = await tx.monthlyBudget.update({
+        where: { id: target.entityId },
+        data: {
+          checkingBalance: before.checkingBalance,
+          reportDate: new Date(before.reportDate),
+          notes: before.notes,
+        },
+      });
+      const snap = toMonthlyBudgetSnapshot(updated);
+      nextLabel = buildMonthlyBudgetEntityLabel(snap);
+      nextAfterState = snap;
     }
 
     const revertEvent = await recordAuditEvent(tx, {

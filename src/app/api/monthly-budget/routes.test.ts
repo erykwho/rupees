@@ -120,6 +120,17 @@ vi.mock("@/lib/audit-service", () => ({
     notes: m.notes ?? null,
   })),
   buildSavingsMovementEntityLabel: vi.fn(() => "Reserva (Aporte)"),
+  toMonthlyBudgetSnapshot: vi.fn((b) => ({
+    id: b.id,
+    year: b.year,
+    month: b.month,
+    checkingBalance: Number(b.checkingBalance),
+    reportDate: b.reportDate.toISOString(),
+    notes: b.notes ?? null,
+  })),
+  buildMonthlyBudgetEntityLabel: vi.fn(
+    (b: { year: number; month: number }) => `Caixa · ${b.month}/${b.year}`
+  ),
 }));
 vi.mock("@/lib/server-cache", () => ({
   invalidateUserMonthlyBudgetCaches: invalidateUserMonthlyBudgetCachesMock,
@@ -127,6 +138,7 @@ vi.mock("@/lib/server-cache", () => ({
 }));
 
 import { GET as getMonthly, POST as createMonthly } from "@/app/api/monthly-budget/route";
+import { PATCH as patchMonthlyBudget } from "@/app/api/monthly-budget/[id]/route";
 import { PATCH as patchIncome } from "@/app/api/monthly-budget/incomes/[itemId]/route";
 import { PATCH as patchExpense } from "@/app/api/monthly-budget/expenses/[itemId]/route";
 import { PATCH as patchAllocation } from "@/app/api/monthly-budget/allocations/[itemId]/route";
@@ -651,6 +663,92 @@ describe("API /api/monthly-budget/**", () => {
     );
     expect(incRes.status).toBe(200);
     expect(txMock.monthlyIncome.updateMany).toHaveBeenCalledTimes(2);
+    expect(recordAuditEventMock).not.toHaveBeenCalled();
+  });
+
+  it("audits checkingBalance updates atomically on PATCH /api/monthly-budget/[id], skips no-ops, and blocks IDOR", async () => {
+    // 404 for another user's budget
+    prismaMock.monthlyBudget.findFirst.mockResolvedValueOnce(null);
+    const idorRes = await patchMonthlyBudget(
+      jsonRequest("http://localhost/api/monthly-budget/b-other", "PATCH", {
+        checkingBalance: 2500,
+      }),
+      { params: Promise.resolve({ id: "b-other" }) }
+    );
+    expect(idorRes.status).toBe(404);
+    expect(recordAuditEventMock).not.toHaveBeenCalled();
+
+    // 200 meaningful checkingBalance change -> records MONTHLY_BUDGET AuditEvent
+    const beforeDate = new Date("2026-12-01T12:00:00.000Z");
+    const afterDate = new Date("2026-12-02T12:00:00.000Z");
+    prismaMock.monthlyBudget.findFirst.mockResolvedValueOnce({
+      id: "b-dec",
+      year: 2026,
+      month: 12,
+      checkingBalance: 5000,
+      reportDate: beforeDate,
+      notes: null,
+    });
+    txMock.monthlyBudget.update.mockResolvedValueOnce({
+      id: "b-dec",
+      year: 2026,
+      month: 12,
+      checkingBalance: 4200,
+      reportDate: afterDate,
+      notes: null,
+    });
+
+    const updateRes = await patchMonthlyBudget(
+      jsonRequest("http://localhost/api/monthly-budget/b-dec", "PATCH", {
+        checkingBalance: 4200,
+      }),
+      { params: Promise.resolve({ id: "b-dec" }) }
+    );
+    expect(updateRes.status).toBe(200);
+    const updateBody = await updateRes.json();
+    expect(updateBody.budget.checkingBalance).toBe(4200);
+    expect(recordAuditEventMock).toHaveBeenCalledTimes(1);
+    expect(recordAuditEventMock).toHaveBeenCalledWith(
+      txMock,
+      expect.objectContaining({
+        userId: USER_A.id,
+        entityType: "MONTHLY_BUDGET",
+        entityId: "b-dec",
+        action: "UPDATE",
+        beforeState: expect.objectContaining({ checkingBalance: 5000 }),
+        afterState: expect.objectContaining({ checkingBalance: 4200 }),
+      })
+    );
+    expect(invalidateUserMonthlyBudgetCachesMock).toHaveBeenCalledWith(
+      USER_A.id
+    );
+
+    // 200 no-op same checkingBalance -> does NOT record redundant AuditEvent
+    recordAuditEventMock.mockClear();
+    prismaMock.monthlyBudget.findFirst.mockResolvedValueOnce({
+      id: "b-dec",
+      year: 2026,
+      month: 12,
+      checkingBalance: 4200,
+      reportDate: afterDate,
+      notes: null,
+    });
+    txMock.monthlyBudget.update.mockResolvedValueOnce({
+      id: "b-dec",
+      year: 2026,
+      month: 12,
+      checkingBalance: 4200,
+      reportDate: afterDate,
+      notes: null,
+    });
+
+    const noopRes = await patchMonthlyBudget(
+      jsonRequest("http://localhost/api/monthly-budget/b-dec", "PATCH", {
+        checkingBalance: 4200,
+      }),
+      { params: Promise.resolve({ id: "b-dec" }) }
+    );
+    expect(noopRes.status).toBe(200);
     expect(recordAuditEventMock).not.toHaveBeenCalled();
   });
 });

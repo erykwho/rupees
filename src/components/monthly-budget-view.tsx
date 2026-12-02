@@ -563,6 +563,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
   useEffect(() => {
     const unsubAudit = subscribeAuditHistoryApplied((detail) => {
       if (
+        detail.entityType === "MONTHLY_BUDGET" ||
         detail.entityType === "SAVINGS_MOVEMENT" ||
         detail.entityType === "SAVINGS_GOAL"
       ) {
@@ -728,6 +729,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
         return;
       }
       setEditingBalance(false);
+      emitAuditHistoryChanged();
       await reloadCurrentMonth();
     } catch (err) {
       if (isNetworkUnavailableError(err)) {

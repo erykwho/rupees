@@ -108,6 +108,7 @@ export async function runOutboxSync(params: {
     }
 
     const syncedPillars = new Set<OfflinePillar>();
+    let syncedAuditedMutation = false;
 
     for (const item of queue) {
       const syncingItem: OfflineMutationItem = {
@@ -149,6 +150,13 @@ export async function runOutboxSync(params: {
           await storage.remove(item.id);
           result.syncedCount += 1;
           syncedPillars.add(item.pillar);
+          if (
+            item.pillar === "TOMORROW" ||
+            item.pillar === "LONG_TERM" ||
+            item.kind === "MONTHLY_UPDATE_BALANCE"
+          ) {
+            syncedAuditedMutation = true;
+          }
           emitOutboxChanged();
           continue;
         }
@@ -224,10 +232,7 @@ export async function runOutboxSync(params: {
         syncedCount: result.syncedCount,
         pillars: result.pillarsSynced,
       });
-      if (
-        syncedPillars.has("TOMORROW") ||
-        syncedPillars.has("LONG_TERM")
-      ) {
+      if (syncedAuditedMutation) {
         emitAuditHistoryChanged();
       }
     }

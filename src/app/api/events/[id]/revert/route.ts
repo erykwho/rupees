@@ -25,6 +25,8 @@ export async function POST(
       if (revertEvent.entityType === "SAVINGS_MOVEMENT") {
         invalidateUserMonthlyBudgetCaches(user.id);
       }
+    } else if (revertEvent.entityType === "MONTHLY_BUDGET") {
+      invalidateUserMonthlyBudgetCaches(user.id);
     } else if (
       revertEvent.entityType === "PENSION_PLAN" ||
       revertEvent.entityType === "PENSION_MOVEMENT"
