@@ -133,14 +133,14 @@ export const ABOUT_PILLARS: AboutPillarDoc[] = [
       "Reúne a Reserva de Emergência oficial e objetivos específicos (viagens, impostos anuais, troca de bens ou fundos contínuos sem teto) totalmente blindados da carteira de longo prazo.",
     highlights: [
       {
-        title: "Metas flexíveis, ordem livre e arquivo",
+        title: "Metas flexíveis, ordem livre e encerrados ocultáveis",
         detail:
-          "Crie caixinhas com valor/data alvo ou sem teto, reordene segurando e arrastando (incluindo a Reserva) e arquive metas concluídas preservando o histórico.",
+          "Crie caixinhas com valor/data alvo ou sem teto, reordene caixinhas e produtos segurando e arrastando (incluindo a Reserva) e oculte totalmente caixinhas e produtos encerrados quando não precisar visualizá-los.",
       },
       {
         title: "Matriz de custódia e transferências",
         detail:
-          "Concilia saldos por Caixinha × Instituição/Veículo e registra transferências entre caixinhas ou veículos de forma atômica (saída e entrada pareadas).",
+          "Concilia saldos por Caixinha × Produto na sua ordem personalizada e registra transferências entre caixinhas ou produtos de forma atômica (saída e entrada pareadas).",
       },
       {
         title: "Calculadora de Reserva de Emergência",

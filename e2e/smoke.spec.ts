@@ -214,6 +214,7 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
 
     for (const endpoint of [
       "/api/savings/goals/reorder",
+      "/api/savings/vehicles/reorder",
       "/api/monthly-budget/test-budget/reorder",
     ]) {
       const res = await request.put(endpoint, {

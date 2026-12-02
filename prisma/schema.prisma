@@ -381,12 +381,14 @@ model SavingsVehicle {
   name        String
   institution String?
   isArchived  Boolean           @default(false)
+  sortOrder   Int               @default(0)
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
   movements   SavingsMovement[]
 
   @@unique([userId, name])
   @@index([userId, isArchived])
+  @@index([userId, isArchived, sortOrder])
 }
 
 model SavingsMovement {

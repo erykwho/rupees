@@ -8,6 +8,7 @@ import { invalidateUserSavingsCaches } from "@/lib/server-cache";
 const createVehicleSchema = z.object({
   name: z.string().trim().min(1, "Informe o nome do produto/título").max(80),
   institution: z.string().trim().max(60).nullable().optional(),
+  sortOrder: z.number().int().min(0).max(9999).optional(),
 });
 
 export async function POST(request: Request) {
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { name, institution } = parsed.data;
+    const { name, institution, sortOrder } = parsed.data;
     const existing = await prisma.savingsVehicle.findFirst({
       where: { userId: user.id, name },
       select: { id: true },
@@ -35,11 +36,22 @@ export async function POST(request: Request) {
       );
     }
 
+    let nextSortOrder = sortOrder;
+    if (nextSortOrder === undefined) {
+      const lastVehicle = await prisma.savingsVehicle.findFirst({
+        where: { userId: user.id, isArchived: false },
+        orderBy: { sortOrder: "desc" },
+        select: { sortOrder: true },
+      });
+      nextSortOrder = (lastVehicle?.sortOrder ?? -1) + 1;
+    }
+
     const vehicle = await prisma.savingsVehicle.create({
       data: {
         userId: user.id,
         name,
         institution: institution?.trim() || null,
+        sortOrder: nextSortOrder,
       },
     });
 
