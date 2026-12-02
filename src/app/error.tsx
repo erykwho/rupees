@@ -118,6 +118,15 @@ export default function AppError({ error, reset }: ErrorPageProps) {
             Tentar novamente
           </button>
         </div>
+
+        {isNetworkError && (
+          <a
+            href="/offline"
+            className="mt-2.5 flex h-10 w-full items-center justify-center rounded-xl border border-slate-200/80 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800/60"
+          >
+            Ver telas salvas offline
+          </a>
+        )}
       </div>
     </div>
   );
