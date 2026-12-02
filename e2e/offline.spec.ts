@@ -27,6 +27,7 @@ test.describe("Rupees Offline & Service Worker E2E Suite", () => {
     expect(body).toContain("Rupees PWA Service Worker");
     expect(body).toContain("rupees-offline-v1");
     expect(body).toContain("ignoreVary: true");
+    expect(body).toContain("attachBackgroundTracker");
   });
 
   test("/offline and /offline?locked=1 render cleanly with saved theme and no runtime errors", async ({
@@ -62,7 +63,7 @@ test.describe("Rupees Offline & Service Worker E2E Suite", () => {
     expect(errors).toEqual([]);
   });
 
-  test("Service Worker precaches /_next/static assets, triggers MPA fallback on offline RSC requests, and serves /offline cleanly", async ({
+  test("Service Worker precaches /_next/static assets, serves genuinely cached HTML pages offline, and falls back to /offline for uncached routes", async ({
     page,
     context,
   }) => {
@@ -89,17 +90,81 @@ test.describe("Rupees Offline & Service Worker E2E Suite", () => {
       if (!staticName) return 0;
       const cache = await caches.open(staticName);
       const keys = await cache.keys();
-      return keys.filter((req) => new URL(req.url).pathname.startsWith("/_next/static/")).length;
+      return keys.filter((req) =>
+        new URL(req.url).pathname.startsWith("/_next/static/")
+      ).length;
     });
     expect(cachedStaticCount).toBeGreaterThan(0);
 
-    // Switch browser context offline and verify:
-    // 1) Offline RSC request receives non-RSC 503 HTML header (so Next.js performs MPA fallback instead of crashing into error.tsx)
-    // 2) Navigating offline to an uncached route serves /offline cleanly (NOT error.tsx)
+    // Seed a valid unlocked session meta + cached HTML page in Cache Storage (simulating
+    // a prewarmed user page) and verify offline navigation serves the actual cached page
+    // (including pathname fallback with query string) instead of /offline.
+    await page.evaluate(async () => {
+      const userId = "e2e-offline-user";
+      await new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open("rupees-offline-v1", 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains("meta")) {
+            db.createObjectStore("meta", { keyPath: "key" });
+          }
+          if (!db.objectStoreNames.contains("snapshots")) {
+            const s = db.createObjectStore("snapshots", { keyPath: "id" });
+            s.createIndex("by_userId", "userId", { unique: false });
+          }
+          if (!db.objectStoreNames.contains("outbox")) {
+            const o = db.createObjectStore("outbox", { keyPath: "id" });
+            o.createIndex("by_userId", "userId", { unique: false });
+            o.createIndex("by_createdAt", "createdAt", { unique: false });
+          }
+        };
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction("meta", "readwrite");
+          tx.objectStore("meta").put({
+            key: "session",
+            value: {
+              activeUserId: userId,
+              appLockEnabled: false,
+              appLockExpiresAtMs: null,
+              updatedAt: new Date().toISOString(),
+            },
+          });
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+        req.onerror = () => reject(req.error);
+      });
+
+      const cacheNames = await caches.keys();
+      const staticName = cacheNames.find((n) => n.startsWith("rupees-static-"));
+      const swVersion = staticName
+        ? staticName.replace("rupees-static-", "")
+        : "dev-v3";
+      const pageCache = await caches.open(
+        `rupees-pages-${userId}-${swVersion}`
+      );
+      const targetUrl = new URL("/caixinhas", window.location.origin).href;
+      await pageCache.put(
+        targetUrl,
+        new Response(
+          "<!DOCTYPE html><html lang='pt-BR'><body><h1>Caixinhas Offline OK</h1></body></html>",
+          {
+            status: 200,
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+          }
+        )
+      );
+    });
+
     await context.setOffline(true);
     try {
+      // 1) Offline RSC request receives non-RSC 503 HTML header (MPA fallback)
       const rscProbe = await page.evaluate(async () => {
-        const res = await fetch("/carteira?_rsc=test123", {
+        const res = await fetch("/caixinhas?_rsc=test123", {
           headers: { RSC: "1" },
         });
         return {
@@ -112,12 +177,22 @@ test.describe("Rupees Offline & Service Worker E2E Suite", () => {
       expect(rscProbe.contentType).toContain("text/html");
       expect(rscProbe.fallbackHeader).toBe("1");
 
+      // 2) Navigating offline to cached /caixinhas (even with query params) serves the cached HTML!
+      await page.goto("/caixinhas?tab=metas");
+      await expect(
+        page.getByRole("heading", { name: "Caixinhas Offline OK" })
+      ).toBeVisible();
+
+      // 3) Navigating offline to an uncached route serves /offline cleanly (NOT error.tsx)
       await page.goto("/carteira");
       await expect(
         page.getByRole("heading", {
           name: "Esta tela ainda não está salva offline",
         })
       ).toBeVisible();
+      // And /offline lists ONLY the genuinely cached /caixinhas route!
+      await expect(page.getByRole("link", { name: "Caixinhas" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Carteira" })).toHaveCount(0);
     } finally {
       await context.setOffline(false);
     }
