@@ -25,6 +25,7 @@ import {
 } from "@/lib/domain/types";
 import { SectorGoalsSection } from "@/components/sector-goals-section";
 import { useTheme } from "@/components/theme-provider";
+import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
 import { cn } from "@/lib/utils";
 
 interface GoalsEditorProps {
@@ -95,13 +96,32 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
   const router = useRouter();
   const { theme } = useTheme();
   const [activeTab, setActiveTab] = useState<"CLASSES" | "SETORES">("CLASSES");
-  const [goal, setGoal] = useState<GoalInput>({
-    ...initialGoal,
-    rebalanceAbsBandPp:
-      initialGoal.rebalanceAbsBandPp ?? DEFAULT_REBALANCE_ABS_BAND_PP,
-    rebalanceRelBandPct:
-      initialGoal.rebalanceRelBandPct ?? DEFAULT_REBALANCE_REL_BAND_PCT,
-  });
+  const normalizedInitialGoal = useMemo<GoalInput>(
+    () => ({
+      ...initialGoal,
+      rebalanceAbsBandPp:
+        initialGoal.rebalanceAbsBandPp ?? DEFAULT_REBALANCE_ABS_BAND_PP,
+      rebalanceRelBandPct:
+        initialGoal.rebalanceRelBandPct ?? DEFAULT_REBALANCE_REL_BAND_PCT,
+    }),
+    [initialGoal]
+  );
+  const [overrideGoal, setOverrideGoal] = useState<{
+    base: GoalInput;
+    value: GoalInput;
+  } | null>(null);
+  const goal =
+    overrideGoal && overrideGoal.base === initialGoal
+      ? overrideGoal.value
+      : normalizedInitialGoal;
+
+  function setGoal(updater: (prev: GoalInput) => GoalInput) {
+    setOverrideGoal((curr) => {
+      const baseVal =
+        curr && curr.base === initialGoal ? curr.value : normalizedInitialGoal;
+      return { base: initialGoal, value: updater(baseVal) };
+    });
+  }
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -196,6 +216,7 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
       }
 
       setSaved(true);
+      emitAuditHistoryChanged();
       router.refresh();
     } finally {
       setSaving(false);

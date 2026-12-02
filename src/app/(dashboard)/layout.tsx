@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { hasValidUnlockCookie } from "@/lib/app-lock";
 import { getAuthenticatedSessionAndUser, signOut } from "@/lib/auth";
 import { AppShell } from "@/components/app-shell";
+import { UndoRedoProvider } from "@/components/undo-redo-provider";
 
 export default async function DashboardLayout({
   children,
@@ -28,16 +29,18 @@ export default async function DashboardLayout({
   }
 
   return (
-    <AppShell
-      user={{
-        name: session.user.name,
-        email: session.user.email,
-        image: session.user.image,
-      }}
-      appLockEnabled={Boolean(dbUser.appLockEnabled)}
-      signOutAction={handleSignOut}
-    >
-      {children}
-    </AppShell>
+    <UndoRedoProvider userKey={dbUser.id}>
+      <AppShell
+        user={{
+          name: session.user.name,
+          email: session.user.email,
+          image: session.user.image,
+        }}
+        appLockEnabled={Boolean(dbUser.appLockEnabled)}
+        signOutAction={handleSignOut}
+      >
+        {children}
+      </AppShell>
+    </UndoRedoProvider>
   );
 }
