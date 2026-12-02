@@ -52,6 +52,7 @@ export interface SavingsVehicleInput {
   name: string;
   institution: string | null;
   isArchived: boolean;
+  sortOrder?: number;
 }
 
 export interface SavingsMovementInput {
@@ -89,7 +90,9 @@ export interface SavingsVehicleBreakdownItem {
   balanceBRL: number;
 }
 
-export interface SavingsVehicleSummary extends SavingsVehicleInput {
+export interface SavingsVehicleSummary
+  extends Omit<SavingsVehicleInput, "sortOrder"> {
+  sortOrder: number;
   totalBRL: number;
   goalBreakdown: SavingsVehicleBreakdownItem[];
 }
@@ -108,6 +111,8 @@ export interface SavingsSummary {
   activeGoals: SavingsGoalSummary[];
   closedGoals: SavingsGoalSummary[];
   vehicles: SavingsVehicleSummary[];
+  activeVehicles: SavingsVehicleSummary[];
+  archivedVehicles: SavingsVehicleSummary[];
   movements: SavingsMovementDTO[];
   matrixRows: SavingsMatrixRow[];
   totalActiveBalanceBRL: number;
@@ -380,6 +385,8 @@ export function computeSavingsSummary(input: {
 
   const orderedVehicles = [...input.vehicles].sort((a, b) => {
     if (a.isArchived !== b.isArchived) return a.isArchived ? 1 : -1;
+    const orderDiff = (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
+    if (orderDiff !== 0) return orderDiff;
     return a.name.localeCompare(b.name, "pt-BR");
   });
 
@@ -404,10 +411,14 @@ export function computeSavingsSummary(input: {
 
     return {
       ...vehicle,
+      sortOrder: vehicle.sortOrder ?? 0,
       totalBRL,
       goalBreakdown,
     };
   });
+
+  const activeVehicles = vehicles.filter((v) => !v.isArchived);
+  const archivedVehicles = vehicles.filter((v) => v.isArchived);
 
   const matrixRows: SavingsMatrixRow[] = goals.map((goal) => {
     const perVehicle = balanceByGoalAndVehicle.get(goal.id);
@@ -462,6 +473,8 @@ export function computeSavingsSummary(input: {
     activeGoals,
     closedGoals,
     vehicles,
+    activeVehicles,
+    archivedVehicles,
     movements,
     matrixRows,
     totalActiveBalanceBRL,

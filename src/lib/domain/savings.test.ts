@@ -304,4 +304,42 @@ describe("savings domain engine", () => {
 
     expect(tiedOrder.activeGoals.map((g) => g.id)).toEqual(["g-res", "g-alpha"]);
   });
+
+  it("orders active vehicles by sortOrder with alphabetical tie-breaking and partitions active vs archived vehicles", () => {
+    const summary = computeSavingsSummary({
+      goals: [],
+      vehicles: [
+        { id: "v-selic", name: "Tesouro Selic 2031", institution: "TD", isArchived: false, sortOrder: 1 },
+        { id: "v-archived", name: "CDB Antigo", institution: "Banco X", isArchived: true, sortOrder: 0 },
+        { id: "v-inter", name: "CDB Inter", institution: "Inter", isArchived: false, sortOrder: 2 },
+        { id: "v-caixinha", name: "Caixinha Nubank", institution: "Nubank", isArchived: false, sortOrder: 0 },
+      ],
+      movements: [],
+    });
+
+    expect(summary.activeVehicles.map((v) => v.id)).toEqual([
+      "v-caixinha",
+      "v-selic",
+      "v-inter",
+    ]);
+    expect(summary.archivedVehicles.map((v) => v.id)).toEqual(["v-archived"]);
+    expect(summary.vehicles.map((v) => v.id)).toEqual([
+      "v-caixinha",
+      "v-selic",
+      "v-inter",
+      "v-archived",
+    ]);
+
+    const tiedVehicles = computeSavingsSummary({
+      goals: [],
+      vehicles: [
+        { id: "v-z", name: "Tesouro Selic", institution: null, isArchived: false },
+        { id: "v-a", name: "CDB Inter", institution: null, isArchived: false },
+      ],
+      movements: [],
+    });
+
+    expect(tiedVehicles.activeVehicles.map((v) => v.id)).toEqual(["v-a", "v-z"]);
+    expect(tiedVehicles.activeVehicles.every((v) => v.sortOrder === 0)).toBe(true);
+  });
 });

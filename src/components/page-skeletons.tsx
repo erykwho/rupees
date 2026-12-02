@@ -217,7 +217,8 @@ export function SavingsPageSkeleton() {
         ))}
       </div>
 
-      <div className="grid w-full grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:w-80 dark:border-slate-800 dark:bg-slate-900">
+      <div className="grid w-full grid-cols-4 gap-1.5 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:w-96 dark:border-slate-800 dark:bg-slate-900">
+        <SkeletonBlock className="h-7 w-full rounded-lg" />
         <SkeletonBlock className="h-7 w-full rounded-lg" />
         <SkeletonBlock className="h-7 w-full rounded-lg" />
         <SkeletonBlock className="h-7 w-full rounded-lg" />

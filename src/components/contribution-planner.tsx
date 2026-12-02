@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -46,6 +46,10 @@ import {
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import { maskBRL, maskQty, maskUSD } from "@/lib/privacy";
+import {
+  emitAuditHistoryChanged,
+  subscribeAuditHistoryApplied,
+} from "@/lib/undo-history-bus";
 import { cn } from "@/lib/utils";
 
 type PlannerMode = "BUY_ONLY" | "TAX_AWARE";
@@ -138,10 +142,27 @@ export function ContributionPlanner({
   const { isPrivate } = usePrivacy();
   const { theme } = useTheme();
 
-  const [summary, setSummary] = useState<PortfolioSummary>(initialSummary);
-  const [taxContext, setTaxContext] = useState<PortfolioTaxContext>(() =>
-    normalizePortfolioTaxContext(initialTaxContext)
+  const [overrideSummary, setOverrideSummary] = useState<{
+    base: PortfolioSummary;
+    value: PortfolioSummary;
+  } | null>(null);
+  const summary =
+    overrideSummary && overrideSummary.base === initialSummary
+      ? overrideSummary.value
+      : initialSummary;
+
+  const normalizedInitialTaxContext = useMemo(
+    () => normalizePortfolioTaxContext(initialTaxContext),
+    [initialTaxContext]
   );
+  const [overrideTaxContext, setOverrideTaxContext] = useState<{
+    base: Partial<PortfolioTaxContext> | null | undefined;
+    value: PortfolioTaxContext;
+  } | null>(null);
+  const taxContext =
+    overrideTaxContext && overrideTaxContext.base === initialTaxContext
+      ? overrideTaxContext.value
+      : normalizedInitialTaxContext;
   const [mode, setMode] = useState<PlannerMode>(initialMode);
 
   const [amountInput, setAmountInput] = useState(() => {
@@ -371,15 +392,36 @@ export function ContributionPlanner({
     resetSession();
   }
 
+  useEffect(() => {
+    return subscribeAuditHistoryApplied((detail) => {
+      if (
+        detail.entityType === "TRANSACTION" ||
+        detail.entityType === "ASSET" ||
+        detail.entityType === "GOAL" ||
+        detail.entityType === "SECTOR_GOAL"
+      ) {
+        setSessionBuyPlan(null);
+        setSessionTaxPlan(null);
+        setRecordedBuyIds([]);
+        setRecordedSellIds([]);
+        setConfirmingSellId(null);
+      }
+    });
+  }, []);
+
   async function refreshPortfolioState() {
     const portRes = await fetch("/api/portfolio");
     if (portRes.ok) {
       const data = await portRes.json();
-      setSummary(data.summary);
+      setOverrideSummary({ base: initialSummary, value: data.summary });
       if (data.taxContext) {
-        setTaxContext(normalizePortfolioTaxContext(data.taxContext));
+        setOverrideTaxContext({
+          base: initialTaxContext,
+          value: normalizePortfolioTaxContext(data.taxContext),
+        });
       }
     }
+    emitAuditHistoryChanged();
     router.refresh();
   }
 

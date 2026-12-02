@@ -31,7 +31,12 @@ import {
   type SectorGoalSnapshot,
   TRANSACTION_TYPE_LABELS,
   type TransactionSnapshot,
+  type UndoRedoEntryDTO,
+  type UndoRedoStackResponse,
+  type UndoRedoWatermark,
+  computeGlobalUndoRedoStacks,
   evaluateRevertEligibility,
+  resolveEntityRevertibleTips,
 } from "@/lib/domain/audit";
 import {
   PENSION_MOVEMENT_TYPE_LABELS,
@@ -550,7 +555,23 @@ export async function listAuditEvents(
     return { events: [], nextCursor: null, totalCount };
   }
 
-  // Coleta entidades únicas presentes na página para avaliar elegibilidade de reversão em lote
+  const events = await hydrateAuditEventDTOs(userId, pageEvents);
+  return { events, nextCursor, totalCount };
+}
+
+type RawAuditEventWithRevertedBy = AuditEvent & {
+  revertedBy: Array<{ id: string }>;
+};
+
+async function hydrateAuditEventDTOs(
+  userId: string,
+  pageEvents: RawAuditEventWithRevertedBy[]
+): Promise<AuditEventDTO[]> {
+  if (pageEvents.length === 0) {
+    return [];
+  }
+
+  // Collect unique entities present in the batch to evaluate revert eligibility in bulk
   const entityIdsByType: Record<AuditEntityTypeKey, Set<string>> = {
     ASSET: new Set(),
     TRANSACTION: new Set(),
@@ -601,8 +622,13 @@ export async function listAuditEvents(
     ...entityIdsByType.PENSION_MOVEMENT,
   ];
 
+  const shouldQueryAssets =
+    entityIdsByType.ASSET.size > 0 ||
+    relevantParentAssetIds.size > 0 ||
+    relevantTickers.size > 0;
+
   const [
-    latestEventsForEntities,
+    entityEventHistoryRows,
     existingAssets,
     existingTransactions,
     existingGoal,
@@ -622,27 +648,34 @@ export async function listAuditEvents(
         userId,
         entityId: { in: allEntityIds },
       },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      distinct: ["entityType", "entityId"],
-      select: { id: true, entityType: true, entityId: true },
-    }),
-    prisma.asset.findMany({
-      where: {
-        userId,
-        OR: [
-          ...(entityIdsByType.ASSET.size > 0
-            ? [{ id: { in: [...entityIdsByType.ASSET] } }]
-            : []),
-          ...(relevantParentAssetIds.size > 0
-            ? [{ id: { in: [...relevantParentAssetIds] } }]
-            : []),
-          ...(relevantTickers.size > 0
-            ? [{ ticker: { in: [...relevantTickers] } }]
-            : []),
-        ],
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        entityType: true,
+        entityId: true,
+        action: true,
+        revertsEventId: true,
       },
-      select: { id: true, ticker: true },
     }),
+    shouldQueryAssets
+      ? prisma.asset.findMany({
+          where: {
+            userId,
+            OR: [
+              ...(entityIdsByType.ASSET.size > 0
+                ? [{ id: { in: [...entityIdsByType.ASSET] } }]
+                : []),
+              ...(relevantParentAssetIds.size > 0
+                ? [{ id: { in: [...relevantParentAssetIds] } }]
+                : []),
+              ...(relevantTickers.size > 0
+                ? [{ ticker: { in: [...relevantTickers] } }]
+                : []),
+            ],
+          },
+          select: { id: true, ticker: true },
+        })
+      : Promise.resolve([]),
     entityIdsByType.TRANSACTION.size > 0
       ? prisma.transaction.findMany({
           where: {
@@ -740,9 +773,31 @@ export async function listAuditEvents(
       : Promise.resolve([]),
   ]);
 
-  const latestEventIdMap = new Map<string, string>();
-  for (const le of latestEventsForEntities) {
-    latestEventIdMap.set(`${le.entityType}:${le.entityId}`, le.id);
+  const historyByEntityKey = new Map<
+    string,
+    Array<{
+      id: string;
+      action: AuditActionKey;
+      revertsEventId: string | null;
+    }>
+  >();
+  for (const row of entityEventHistoryRows) {
+    const key = `${row.entityType}:${row.entityId}`;
+    const list = historyByEntityKey.get(key) ?? [];
+    list.push({
+      id: row.id,
+      action: row.action as AuditActionKey,
+      revertsEventId: row.revertsEventId,
+    });
+    historyByEntityKey.set(key, list);
+  }
+
+  const entityTipsMap = new Map<
+    string,
+    { undoTipId: string | null; redoTipId: string | null }
+  >();
+  for (const [key, list] of historyByEntityKey.entries()) {
+    entityTipsMap.set(key, resolveEntityRevertibleTips(list));
   }
 
   const existingAssetIdSet = new Set(existingAssets.map((a) => a.id));
@@ -796,8 +851,9 @@ export async function listAuditEvents(
     const beforeState = parseSnapshot(ev.beforeState);
     const afterState = parseSnapshot(ev.afterState);
     const isReverted = ev.revertedBy.length > 0;
+    const tips = entityTipsMap.get(`${entityType}:${ev.entityId}`);
     const isLatestForEntity =
-      latestEventIdMap.get(`${entityType}:${ev.entityId}`) === ev.id;
+      tips?.undoTipId === ev.id || tips?.redoTipId === ev.id;
 
     let currentEntityExists = false;
     let parentAssetExists: boolean | undefined;
@@ -922,7 +978,126 @@ export async function listAuditEvents(
     };
   });
 
-  return { events, nextCursor, totalCount };
+  return events;
+}
+
+const MAX_SESSION_UNDO_EVENTS = 100;
+const MAX_STACK_DEPTH = 40;
+
+function toUndoRedoEntryDTO(dto: AuditEventDTO): UndoRedoEntryDTO {
+  return {
+    id: dto.id,
+    entityType: dto.entityType,
+    entityId: dto.entityId,
+    entityLabel: dto.entityLabel,
+    action: dto.action,
+    beforeState: dto.beforeState,
+    afterState: dto.afterState,
+    revertsEventId: dto.revertsEventId,
+    canRevert: dto.canRevert,
+    cannotRevertReason: dto.cannotRevertReason,
+    createdAt: dto.createdAt,
+  };
+}
+
+export async function getSessionUndoRedoStack(
+  userId: string,
+  options?: {
+    sinceCreatedAt?: string;
+    sinceId?: string | null;
+  }
+): Promise<UndoRedoStackResponse> {
+  if (!options?.sinceCreatedAt) {
+    const latest = await prisma.auditEvent.findFirst({
+      where: { userId },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true, createdAt: true },
+    });
+
+    const watermark: UndoRedoWatermark = {
+      id: latest?.id ?? null,
+      createdAt: (latest?.createdAt ?? new Date()).toISOString(),
+    };
+    return { watermark, undoStack: [], redoStack: [] };
+  }
+
+  const sinceDate = new Date(options.sinceCreatedAt);
+  const sinceId = options.sinceId ?? null;
+  const watermark: UndoRedoWatermark = {
+    id: sinceId,
+    createdAt: sinceDate.toISOString(),
+  };
+
+  const sessionWhere: Prisma.AuditEventWhereInput = sinceId
+    ? {
+        userId,
+        OR: [
+          { createdAt: { gt: sinceDate } },
+          { createdAt: sinceDate, id: { gt: sinceId } },
+        ],
+      }
+    : {
+        userId,
+        createdAt: { gt: sinceDate },
+      };
+
+  // Query newest session events bounded by MAX_SESSION_UNDO_EVENTS, then replay chronologically
+  const recentDesc = await prisma.auditEvent.findMany({
+    where: sessionWhere,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: MAX_SESSION_UNDO_EVENTS,
+    include: {
+      revertedBy: {
+        select: { id: true },
+        take: 1,
+      },
+    },
+  });
+
+  if (recentDesc.length === 0) {
+    return { watermark, undoStack: [], redoStack: [] };
+  }
+
+  const chronological = [...recentDesc].reverse();
+  const parsedChronological = chronological.map((raw) => ({
+    raw,
+    id: raw.id,
+    entityType: raw.entityType as AuditEntityTypeKey,
+    action: raw.action as AuditActionKey,
+    beforeState: parseSnapshot(raw.beforeState),
+    revertsEventId: raw.revertsEventId,
+  }));
+
+  const { undoStack: rawUndo, redoStack: rawRedo } =
+    computeGlobalUndoRedoStacks(parsedChronological);
+
+  const boundedUndo = rawUndo.slice(-MAX_STACK_DEPTH);
+  const boundedRedo = rawRedo.slice(-MAX_STACK_DEPTH);
+
+  const combinedUnique = new Map<string, RawAuditEventWithRevertedBy>();
+  for (const item of boundedUndo) {
+    combinedUnique.set(item.id, item.raw);
+  }
+  for (const item of boundedRedo) {
+    combinedUnique.set(item.id, item.raw);
+  }
+
+  const hydratedList = await hydrateAuditEventDTOs(userId, [
+    ...combinedUnique.values(),
+  ]);
+  const dtoById = new Map(hydratedList.map((dto) => [dto.id, dto]));
+
+  const undoStack = boundedUndo
+    .map((item) => dtoById.get(item.id))
+    .filter((dto): dto is AuditEventDTO => dto !== undefined)
+    .map(toUndoRedoEntryDTO);
+
+  const redoStack = boundedRedo
+    .map((item) => dtoById.get(item.id))
+    .filter((dto): dto is AuditEventDTO => dto !== undefined)
+    .map(toUndoRedoEntryDTO);
+
+  return { watermark, undoStack, redoStack };
 }
 
 export class RevertConflictError extends Error {
@@ -955,17 +1130,26 @@ export async function revertAuditEvent(
     const beforeState = parseSnapshot(target.beforeState);
     const afterState = parseSnapshot(target.afterState);
 
-    const latestForEntity = await tx.auditEvent.findFirst({
+    const entityHistory = await tx.auditEvent.findMany({
       where: {
         userId,
         entityType: target.entityType,
         entityId: target.entityId,
       },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { id: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, action: true, revertsEventId: true },
     });
 
-    const isLatestForEntity = latestForEntity?.id === target.id;
+    const tips = resolveEntityRevertibleTips(
+      entityHistory.map((row) => ({
+        id: row.id,
+        action: row.action as AuditActionKey,
+        revertsEventId: row.revertsEventId,
+      }))
+    );
+
+    const isLatestForEntity =
+      tips.undoTipId === target.id || tips.redoTipId === target.id;
     const isReverted = target.revertedBy.length > 0;
 
     let currentEntityExists = false;
@@ -1340,6 +1524,7 @@ export async function revertAuditEvent(
             quantity: before.quantity,
             unitPrice: before.unitPrice,
             totalAmount: before.totalAmount,
+            fixedIncomeRate: before.fixedIncomeRate ?? null,
             notes: before.notes,
           },
           include: {

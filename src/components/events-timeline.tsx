@@ -32,6 +32,10 @@ import {
   computeAuditDiffs,
 } from "@/lib/domain/audit";
 import { usePrivacy } from "@/components/privacy-provider";
+import {
+  emitAuditHistoryChanged,
+  subscribeAuditHistoryApplied,
+} from "@/lib/undo-history-bus";
 import { cn } from "@/lib/utils";
 
 interface EventsTimelineProps {
@@ -261,6 +265,12 @@ export function EventsTimeline({
     void fetchEvents({ append: false });
   }, [fetchEvents]);
 
+  useEffect(() => {
+    return subscribeAuditHistoryApplied(() => {
+      void fetchEvents({ append: false });
+    });
+  }, [fetchEvents]);
+
   async function handleConfirmRevert() {
     if (!confirmEvent) return;
     setReverting(true);
@@ -282,6 +292,7 @@ export function EventsTimeline({
         message: `"${label}" revertido com sucesso.`,
       });
       await fetchEvents({ append: false });
+      emitAuditHistoryChanged();
       router.refresh();
     } catch (err) {
       setFeedback({

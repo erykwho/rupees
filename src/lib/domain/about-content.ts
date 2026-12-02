@@ -133,26 +133,31 @@ export const ABOUT_PILLARS: AboutPillarDoc[] = [
       "Reúne a Reserva de Emergência oficial e objetivos específicos (viagens, impostos anuais, troca de bens ou fundos contínuos sem teto) totalmente blindados da carteira de longo prazo.",
     highlights: [
       {
-        title: "Metas flexíveis, ordem livre e arquivo",
+        title: "Metas flexíveis, ordem livre e encerrados ocultáveis",
         detail:
-          "Crie caixinhas com valor/data alvo ou sem teto, reordene segurando e arrastando (incluindo a Reserva) e arquive metas concluídas preservando o histórico.",
+          "Crie caixinhas com valor/data alvo ou sem teto, reordene caixinhas e produtos segurando e arrastando (incluindo a Reserva) e oculte totalmente caixinhas e produtos encerrados quando não precisar visualizá-los.",
       },
       {
         title: "Matriz de custódia e transferências",
         detail:
-          "Concilia saldos por Caixinha × Instituição/Veículo e registra transferências entre caixinhas ou veículos de forma atômica (saída e entrada pareadas).",
+          "Concilia saldos por Caixinha × Produto na sua ordem personalizada e registra transferências entre caixinhas ou produtos de forma atômica (saída e entrada pareadas).",
       },
       {
         title: "Calculadora de Reserva de Emergência",
         detail:
           "Avalia múltiplos cenários (meses de custo mensal ou valor fixo), calcula o maior cenário (MÁX) e aplica à Reserva oficial em 1 clique.",
       },
+      {
+        title: "Evolução histórica total e por caixinha",
+        detail:
+          "Reconstrói a trajetória diária ou mensal do saldo consolidado, da composição empilhada e de cada caixinha individualmente — com filtros por objetivo e período, aportes líquidos vs. rendimentos e linha de meta.",
+      },
     ],
     routes: [
       {
         href: "/caixinhas",
         label: "Caixinhas",
-        summary: "Objetivos, reserva de emergência, custódia e movimentações",
+        summary: "Objetivos, evolução gráfica, reserva de emergência, custódia e extrato",
       },
     ],
   },
@@ -685,14 +690,15 @@ export function getAboutResourcesCatalog(): AboutResourceDoc[] {
     },
     {
       id: "audit-trail",
-      title: "Histórico auditável de Eventos",
+      title: "Histórico de Eventos e Desfazer/Refazer",
       badge: "Auditoria",
       description:
-        "Toda criação, edição, exclusão ou reversão em Ativos, Lançamentos, Metas, Setores, Previdência Privada e Caixinhas gera um evento transacional na mesma operação de banco.",
+        "Toda criação, edição, exclusão ou reversão em Ativos, Lançamentos, Metas, Setores, Previdência Privada e Caixinhas gera um evento transacional na mesma operação de banco — permitindo corrigir erros de input na hora ou auditar tudo depois.",
       bullets: [
-        "Filtro por pilar (Todos, Longo Prazo ou Caixinhas) para revisar decisões sem ruído.",
+        "Botões globais de Voltar (Desfazer) e Avançar (Refazer) no topo mobile e na barra lateral desktop para desfazer ou refazer em 1 toque as alterações da sessão atual, com aviso flutuante respeitando o Modo Privacidade e atalhos Ctrl/Cmd+Z no desktop.",
+        "Filtro por pilar (Todos, Longo Prazo ou Caixinhas) na linha do tempo de Eventos para revisar decisões sem ruído.",
         "Alterações rotineiras do Controle do Mês, reordenação visual, aparência e segurança ficam fora da linha do tempo de auditoria.",
-        "Suporte a reversão segura de movimentações e transferências pareadas.",
+        "Suporte a reversão segura de múltiplos passos no mesmo item, movimentações e transferências pareadas.",
       ],
       routes: [
         {

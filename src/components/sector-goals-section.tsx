@@ -22,6 +22,7 @@ import {
   getAssetClassColor,
 } from "@/lib/domain/types";
 import { useTheme } from "@/components/theme-provider";
+import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
 import { cn } from "@/lib/utils";
 
 interface SectorGoalsSectionProps {
@@ -33,7 +34,14 @@ export function SectorGoalsSection({
 }: SectorGoalsSectionProps) {
   const router = useRouter();
   const { theme } = useTheme();
-  const [summary, setSummary] = useState<PortfolioSummary>(initialSummary);
+  const [overrideSummary, setOverrideSummary] = useState<{
+    base: PortfolioSummary;
+    value: PortfolioSummary;
+  } | null>(null);
+  const summary =
+    overrideSummary && overrideSummary.base === initialSummary
+      ? overrideSummary.value
+      : initialSummary;
   const [selectedClass, setSelectedClass] =
     useState<VariableIncomeClassKey>("BR_STOCK");
 
@@ -56,8 +64,9 @@ export function SectorGoalsSection({
     const res = await fetch("/api/portfolio");
     if (res.ok) {
       const data = await res.json();
-      setSummary(data.summary);
+      setOverrideSummary({ base: initialSummary, value: data.summary });
     }
+    emitAuditHistoryChanged();
     router.refresh();
   }
 

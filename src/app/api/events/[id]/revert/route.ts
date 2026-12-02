@@ -3,6 +3,7 @@ import { authErrorResponse, requireUser } from "@/lib/auth";
 import { RevertConflictError, revertAuditEvent } from "@/lib/audit-service";
 import {
   invalidateUserFinancialCaches,
+  invalidateUserMonthlyBudgetCaches,
   invalidateUserPensionCaches,
   invalidateUserSavingsCaches,
 } from "@/lib/server-cache";
@@ -21,6 +22,9 @@ export async function POST(
       revertEvent.entityType === "SAVINGS_MOVEMENT"
     ) {
       invalidateUserSavingsCaches(user.id);
+      if (revertEvent.entityType === "SAVINGS_MOVEMENT") {
+        invalidateUserMonthlyBudgetCaches(user.id);
+      }
     } else if (
       revertEvent.entityType === "PENSION_PLAN" ||
       revertEvent.entityType === "PENSION_MOVEMENT"
@@ -34,6 +38,7 @@ export async function POST(
       {
         reverted: true,
         revertEventId: revertEvent.id,
+        entityType: revertEvent.entityType,
       },
       { status: 200 }
     );
