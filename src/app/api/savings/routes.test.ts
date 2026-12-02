@@ -17,6 +17,9 @@ const {
       delete: vi.fn(),
       findFirst: vi.fn(),
     },
+    savingsVehicle: {
+      updateMany: vi.fn(),
+    },
     savingsMovement: {
       create: vi.fn(),
       update: vi.fn(),
@@ -130,6 +133,8 @@ import {
   DELETE as deleteGoal,
 } from "@/app/api/savings/goals/[id]/route";
 import { PUT as reorderGoals } from "@/app/api/savings/goals/reorder/route";
+import { POST as createVehicle } from "@/app/api/savings/vehicles/route";
+import { PUT as reorderVehicles } from "@/app/api/savings/vehicles/reorder/route";
 import { POST as createMovement } from "@/app/api/savings/movements/route";
 import { DELETE as deleteMovement } from "@/app/api/savings/movements/[id]/route";
 import { PUT as putReserveCalc } from "@/app/api/savings/reserve-calculator/route";
@@ -448,6 +453,105 @@ describe("API /api/savings/**", () => {
     expect(txMock.savingsGoal.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ sortOrder: 5 }),
+      })
+    );
+  });
+
+  it("reorders active savings vehicles atomically without AuditEvent, rejects IDOR/duplicates, and appends new vehicles at the end", async () => {
+    // 401 unauthenticated and 423 app locked
+    requireUserMock.mockRejectedValueOnce(new Error("UNAUTHORIZED"));
+    expect(
+      (
+        await reorderVehicles(
+          jsonRequest("http://localhost/api/savings/vehicles/reorder", "PUT", {
+            orderedIds: ["v1"],
+          })
+        )
+      ).status
+    ).toBe(401);
+
+    requireUserMock.mockRejectedValueOnce(new Error("APP_LOCKED"));
+    expect(
+      (
+        await reorderVehicles(
+          jsonRequest("http://localhost/api/savings/vehicles/reorder", "PUT", {
+            orderedIds: ["v1"],
+          })
+        )
+      ).status
+    ).toBe(423);
+
+    // 400 duplicate IDs
+    const dupRes = await reorderVehicles(
+      jsonRequest("http://localhost/api/savings/vehicles/reorder", "PUT", {
+        orderedIds: ["v1", "v1"],
+      })
+    );
+    expect(dupRes.status).toBe(400);
+
+    // 404 IDOR / archived vehicle ID
+    prismaMock.savingsVehicle.findMany.mockResolvedValueOnce([
+      { id: "v-selic", sortOrder: 0 },
+      { id: "v-inter", sortOrder: 1 },
+    ]);
+    const idorRes = await reorderVehicles(
+      jsonRequest("http://localhost/api/savings/vehicles/reorder", "PUT", {
+        orderedIds: ["v-inter", "other-user-or-archived-vehicle"],
+      })
+    );
+    expect(idorRes.status).toBe(404);
+    expect(txMock.savingsVehicle.updateMany).not.toHaveBeenCalled();
+
+    // 200 valid reorder without AuditEvent
+    prismaMock.savingsVehicle.findMany.mockResolvedValueOnce([
+      { id: "v-selic", sortOrder: 0 },
+      { id: "v-inter", sortOrder: 1 },
+      { id: "v-nu", sortOrder: 2 },
+    ]);
+    const okRes = await reorderVehicles(
+      jsonRequest("http://localhost/api/savings/vehicles/reorder", "PUT", {
+        orderedIds: ["v-nu", "v-selic", "v-inter"],
+      })
+    );
+    expect(okRes.status).toBe(200);
+    expect(txMock.savingsVehicle.updateMany).toHaveBeenCalledTimes(3);
+    expect(txMock.savingsVehicle.updateMany).toHaveBeenCalledWith({
+      where: { id: "v-nu", userId: USER_A.id, isArchived: false },
+      data: { sortOrder: 0 },
+    });
+    expect(txMock.savingsVehicle.updateMany).toHaveBeenCalledWith({
+      where: { id: "v-selic", userId: USER_A.id, isArchived: false },
+      data: { sortOrder: 1 },
+    });
+    expect(txMock.savingsVehicle.updateMany).toHaveBeenCalledWith({
+      where: { id: "v-inter", userId: USER_A.id, isArchived: false },
+      data: { sortOrder: 2 },
+    });
+    expect(recordAuditEventMock).not.toHaveBeenCalled();
+    expect(invalidateUserSavingsCachesMock).toHaveBeenCalledWith(USER_A.id);
+
+    // Creating a new vehicle without sortOrder appends after max sortOrder
+    prismaMock.savingsVehicle.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ sortOrder: 3 });
+    prismaMock.savingsVehicle.create.mockResolvedValueOnce({
+      id: "v-new",
+      userId: USER_A.id,
+      name: "CDB Sofisa",
+      institution: "Sofisa",
+      isArchived: false,
+      sortOrder: 4,
+    });
+    const createRes = await createVehicle(
+      jsonRequest("http://localhost/api/savings/vehicles", "POST", {
+        name: "CDB Sofisa",
+        institution: "Sofisa",
+      })
+    );
+    expect(createRes.status).toBe(201);
+    expect(prismaMock.savingsVehicle.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ sortOrder: 4 }),
       })
     );
   });
