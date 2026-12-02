@@ -55,6 +55,7 @@ import {
 } from "@/components/zoomable-chart";
 import { MASKED_COMPACT, maskBRL, maskSignedBRL } from "@/lib/privacy";
 import { getThemeDefinition } from "@/lib/themes";
+import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
 import { cn } from "@/lib/utils";
 
 const SimulatorLoadingFallback = () => (
@@ -288,6 +289,9 @@ export function PensionView({
         if (payload.data) {
           setOverrideData({ base: initialData, value: payload.data });
         }
+      }
+      if (!forceRefresh) {
+        emitAuditHistoryChanged();
       }
       router.refresh();
     } finally {

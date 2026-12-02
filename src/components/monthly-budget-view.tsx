@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -53,6 +53,10 @@ import { CopyableValue } from "@/components/copyable-value";
 import { usePrivacy } from "@/components/privacy-provider";
 import { SortableReorderList } from "@/components/sortable-reorder";
 import { maskBRL } from "@/lib/privacy";
+import {
+  emitAuditHistoryChanged,
+  subscribeAuditHistoryApplied,
+} from "@/lib/undo-history-bus";
 import { cn } from "@/lib/utils";
 
 interface MonthlyBudgetViewProps {
@@ -431,6 +435,38 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     await loadMonth(data.selectedYear, data.selectedMonth);
     router.refresh();
   }
+
+  const selectedPeriodRef = useRef({
+    year: data.selectedYear,
+    month: data.selectedMonth,
+  });
+  useEffect(() => {
+    selectedPeriodRef.current = {
+      year: data.selectedYear,
+      month: data.selectedMonth,
+    };
+  }, [data.selectedYear, data.selectedMonth]);
+
+  useEffect(() => {
+    return subscribeAuditHistoryApplied((detail) => {
+      if (
+        detail.entityType === "SAVINGS_MOVEMENT" ||
+        detail.entityType === "SAVINGS_GOAL"
+      ) {
+        const { year, month } = selectedPeriodRef.current;
+        void (async () => {
+          const res = await fetch(
+            `/api/monthly-budget?year=${year}&month=${month}`,
+            { cache: "no-store" }
+          );
+          if (res.ok) {
+            const next = (await res.json()) as MonthlyBudgetPageData;
+            setData(next);
+          }
+        })();
+      }
+    });
+  }, []);
 
   function handleStepMonth(delta: number) {
     const next = getAdjacentYearMonth(
@@ -892,6 +928,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
         return;
       }
       setExecuteAlloc(null);
+      emitAuditHistoryChanged();
       const appliedDelta =
         typeof body.checkingBalanceDelta === "number"
           ? body.checkingBalanceDelta

@@ -47,6 +47,7 @@ import {
 } from "@/lib/domain/ticker-validation";
 import { usePrivacy } from "@/components/privacy-provider";
 import { maskBRL, maskQty } from "@/lib/privacy";
+import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
 import { cn } from "@/lib/utils";
 
 interface PortfolioManagerProps {
@@ -108,7 +109,14 @@ export function PortfolioManager({
   const router = useRouter();
   const { isPrivate } = usePrivacy();
 
-  const [summary, setSummary] = useState<PortfolioSummary>(initialSummary);
+  const [overrideSummary, setOverrideSummary] = useState<{
+    base: PortfolioSummary;
+    value: PortfolioSummary;
+  } | null>(null);
+  const summary =
+    overrideSummary && overrideSummary.base === initialSummary
+      ? overrideSummary.value
+      : initialSummary;
   const [selectedClass, setSelectedClass] = useState<AssetClassKey | "ALL">(
     "ALL"
   );
@@ -154,8 +162,9 @@ export function PortfolioManager({
     const res = await fetch("/api/portfolio");
     if (res.ok) {
       const data = await res.json();
-      setSummary(data.summary);
+      setOverrideSummary({ base: initialSummary, value: data.summary });
     }
+    emitAuditHistoryChanged();
     router.refresh();
   }
 

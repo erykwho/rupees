@@ -47,6 +47,7 @@ import {
   readShowClosedSavings,
   writeShowClosedSavings,
 } from "@/lib/savings-preferences";
+import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
 import { cn } from "@/lib/utils";
 
 interface SavingsViewProps {
@@ -123,7 +124,18 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
   const router = useRouter();
   const { isPrivate } = usePrivacy();
 
-  const [summary, setSummary] = useState<SavingsSummary>(initialSummary);
+  const [overrideSummary, setOverrideSummary] = useState<{
+    base: SavingsSummary;
+    value: SavingsSummary;
+  } | null>(null);
+  const summary =
+    overrideSummary && overrideSummary.base === initialSummary
+      ? overrideSummary.value
+      : initialSummary;
+
+  function setSummary(next: SavingsSummary) {
+    setOverrideSummary({ base: initialSummary, value: next });
+  }
   const [activeTab, setActiveTab] = useState<SavingsTab>("GOALS");
   const showClosed = useSyncExternalStore(
     subscribeShowClosed,
@@ -287,6 +299,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
       const data = await res.json();
       setSummary(data.summary as SavingsSummary);
     }
+    emitAuditHistoryChanged();
     router.refresh();
   }
 

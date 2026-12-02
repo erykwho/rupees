@@ -247,6 +247,36 @@ export interface AuditEventDTO {
   createdAt: string;
 }
 
+export interface UndoRedoWatermark {
+  id: string | null;
+  createdAt: string;
+}
+
+export interface UndoRedoEntryDTO {
+  id: string;
+  entityType: AuditEntityTypeKey;
+  entityId: string;
+  entityLabel: string;
+  action: AuditActionKey;
+  beforeState: AuditSnapshot | null;
+  afterState: AuditSnapshot | null;
+  revertsEventId: string | null;
+  canRevert: boolean;
+  cannotRevertReason: string | null;
+  createdAt: string;
+}
+
+export interface UndoRedoStackResponse {
+  watermark: UndoRedoWatermark;
+  undoStack: UndoRedoEntryDTO[];
+  redoStack: UndoRedoEntryDTO[];
+}
+
+export interface EntityRevertibleTips {
+  undoTipId: string | null;
+  redoTipId: string | null;
+}
+
 export interface RevertEligibility {
   canRevert: boolean;
   reason: string | null;
@@ -1567,4 +1597,162 @@ export function evaluateRevertEligibility(
     canRevert: false,
     reason: "Evento sem dados suficientes para reversão.",
   };
+}
+
+/**
+ * Replays a single entity's chronological AuditEvent sequence (createdAt ASC, id ASC)
+ * into undo/redo stacks to identify the two valid revertible tips:
+ * - undoTipId: latest live applied state transition (eligible for Undo)
+ * - redoTipId: latest undone REVERT transition (eligible for Redo)
+ */
+export function resolveEntityRevertibleTips(
+  chronologicalEvents: ReadonlyArray<{
+    id: string;
+    action: AuditActionKey;
+    revertsEventId: string | null;
+  }>
+): EntityRevertibleTips {
+  const undoStack: string[] = [];
+  const redoStack: string[] = [];
+
+  for (const ev of chronologicalEvents) {
+    if (ev.action !== "REVERT") {
+      undoStack.push(ev.id);
+      redoStack.length = 0;
+      continue;
+    }
+
+    if (
+      ev.revertsEventId &&
+      undoStack.length > 0 &&
+      undoStack[undoStack.length - 1] === ev.revertsEventId
+    ) {
+      undoStack.pop();
+      redoStack.push(ev.id);
+    } else if (
+      ev.revertsEventId &&
+      redoStack.length > 0 &&
+      redoStack[redoStack.length - 1] === ev.revertsEventId
+    ) {
+      redoStack.pop();
+      undoStack.push(ev.id);
+    } else {
+      // Fallback for non-sequential or legacy reverts without a matching top
+      redoStack.length = 0;
+      if (ev.revertsEventId) {
+        const idx = undoStack.lastIndexOf(ev.revertsEventId);
+        if (idx !== -1) {
+          undoStack.splice(idx, 1);
+        }
+      }
+      undoStack.push(ev.id);
+    }
+  }
+
+  return {
+    undoTipId: undoStack.length > 0 ? undoStack[undoStack.length - 1] : null,
+    redoTipId: redoStack.length > 0 ? redoStack[redoStack.length - 1] : null,
+  };
+}
+
+/**
+ * Replays chronological session AuditEvents across all entities into global
+ * session Undo and Redo stacks.
+ * - Normal mutations push onto undoStack and clear redoStack.
+ * - Initial GOAL bootstrap creation is skipped because it can never be reverted.
+ * - Sequential REVERTs pop undoStack -> push redoStack (Undo) or pop redoStack -> push undoStack (Redo).
+ * - Out-of-order manual reverts (e.g., from /eventos) remove the target from undoStack,
+ *   clear redoStack, and push the manual REVERT onto undoStack so it remains undoable.
+ */
+export function computeGlobalUndoRedoStacks<
+  T extends {
+    id: string;
+    entityType: AuditEntityTypeKey;
+    action: AuditActionKey;
+    beforeState: AuditSnapshot | null;
+    revertsEventId: string | null;
+  },
+>(sessionEvents: ReadonlyArray<T>): { undoStack: T[]; redoStack: T[] } {
+  const undoStack: T[] = [];
+  const redoStack: T[] = [];
+
+  for (const ev of sessionEvents) {
+    if (ev.action !== "REVERT") {
+      if (ev.entityType === "GOAL" && !ev.beforeState) {
+        continue;
+      }
+      undoStack.push(ev);
+      redoStack.length = 0;
+      continue;
+    }
+
+    if (
+      ev.revertsEventId &&
+      undoStack.length > 0 &&
+      undoStack[undoStack.length - 1].id === ev.revertsEventId
+    ) {
+      undoStack.pop();
+      redoStack.push(ev);
+    } else if (
+      ev.revertsEventId &&
+      redoStack.length > 0 &&
+      redoStack[redoStack.length - 1].id === ev.revertsEventId
+    ) {
+      redoStack.pop();
+      undoStack.push(ev);
+    } else {
+      if (ev.revertsEventId) {
+        const undoIdx = undoStack.findIndex(
+          (item) => item.id === ev.revertsEventId
+        );
+        if (undoIdx !== -1) {
+          undoStack.splice(undoIdx, 1);
+        }
+      }
+      redoStack.length = 0;
+      undoStack.push(ev);
+    }
+  }
+
+  return { undoStack, redoStack };
+}
+
+function inferForwardAction(
+  beforeState: AuditSnapshot | null,
+  afterState: AuditSnapshot | null
+): Exclude<AuditActionKey, "REVERT"> {
+  if (!beforeState && afterState) return "CREATE";
+  if (beforeState && !afterState) return "DELETE";
+  return "UPDATE";
+}
+
+/**
+ * Formats a clean, privacy-aware human-readable summary for Undo/Redo tooltips
+ * and toast notifications. For redo entries (which are stored as REVERT rows
+ * with inverted before/after states), states are normalized back to the
+ * forward mutation direction so the message describes the action clearly.
+ */
+export function buildUndoRedoEntrySummary(
+  direction: "undo" | "redo",
+  entry: Pick<
+    UndoRedoEntryDTO,
+    "entityType" | "entityLabel" | "action" | "beforeState" | "afterState"
+  >,
+  isPrivate = false
+): string {
+  const before = direction === "redo" ? entry.afterState : entry.beforeState;
+  const after = direction === "redo" ? entry.beforeState : entry.afterState;
+  const effectiveAction =
+    entry.action === "REVERT"
+      ? inferForwardAction(before, after)
+      : entry.action;
+
+  return buildEventSummary(
+    entry.entityType,
+    effectiveAction,
+    entry.entityLabel,
+    before,
+    after,
+    isPrivate
+  );
 }

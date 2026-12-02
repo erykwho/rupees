@@ -685,14 +685,15 @@ export function getAboutResourcesCatalog(): AboutResourceDoc[] {
     },
     {
       id: "audit-trail",
-      title: "Histórico auditável de Eventos",
+      title: "Histórico de Eventos e Desfazer/Refazer",
       badge: "Auditoria",
       description:
-        "Toda criação, edição, exclusão ou reversão em Ativos, Lançamentos, Metas, Setores, Previdência Privada e Caixinhas gera um evento transacional na mesma operação de banco.",
+        "Toda criação, edição, exclusão ou reversão em Ativos, Lançamentos, Metas, Setores, Previdência Privada e Caixinhas gera um evento transacional na mesma operação de banco — permitindo corrigir erros de input na hora ou auditar tudo depois.",
       bullets: [
-        "Filtro por pilar (Todos, Longo Prazo ou Caixinhas) para revisar decisões sem ruído.",
+        "Botões globais de Voltar (Desfazer) e Avançar (Refazer) no topo mobile e na barra lateral desktop para desfazer ou refazer em 1 toque as alterações da sessão atual, com aviso flutuante respeitando o Modo Privacidade e atalhos Ctrl/Cmd+Z no desktop.",
+        "Filtro por pilar (Todos, Longo Prazo ou Caixinhas) na linha do tempo de Eventos para revisar decisões sem ruído.",
         "Alterações rotineiras do Controle do Mês, reordenação visual, aparência e segurança ficam fora da linha do tempo de auditoria.",
-        "Suporte a reversão segura de movimentações e transferências pareadas.",
+        "Suporte a reversão segura de múltiplos passos no mesmo item, movimentações e transferências pareadas.",
       ],
       routes: [
         {
