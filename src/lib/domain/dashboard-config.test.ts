@@ -380,6 +380,45 @@ describe("dashboard-config domain", () => {
     expect(dashboardConfigInputSchema.safeParse(noPendingTypes).success).toBe(
       false
     );
+
+    // Accept new managerial metrics in monthly_summary alongside cash-flow metrics
+    const withManagerialMetrics = {
+      ...valid,
+      widgets: valid.widgets.map((w) =>
+        w.id === "monthly_summary"
+          ? {
+              ...w,
+              options: {
+                metrics: [
+                  "monthlyResult",
+                  "netSavingsFlow",
+                  "totalExpenses",
+                  "realAvailableCash",
+                  "pendingExpenses",
+                  "finalSurplus",
+                ] as const,
+              },
+            }
+          : w
+      ),
+    };
+    expect(
+      dashboardConfigInputSchema.safeParse(withManagerialMetrics).success
+    ).toBe(true);
+    const normalizedManagerial = normalizeDashboardConfig(
+      withManagerialMetrics
+    );
+    const monthlyWidget = normalizedManagerial.widgets.find(
+      (w) => w.id === "monthly_summary"
+    );
+    expect(monthlyWidget?.id === "monthly_summary" && monthlyWidget.options.metrics).toEqual([
+      "monthlyResult",
+      "netSavingsFlow",
+      "totalExpenses",
+      "realAvailableCash",
+      "pendingExpenses",
+      "finalSurplus",
+    ]);
   });
 
   it("detects equality and generates concise option summaries", () => {
@@ -498,6 +537,8 @@ describe("dashboard-config domain", () => {
         pendingSavingsWithdrawalsBRL: 600,
         realAvailableCashBRL: 7100,
         totalExpensesBRL: 3020,
+        regularExpensesBRL: 2620,
+        unexpectedExpensesBRL: 400,
         paidExpensesBRL: 120,
         pendingExpensesBRL: 2900,
         surplusBeforeInvestmentsBRL: 4200,
@@ -505,6 +546,13 @@ describe("dashboard-config domain", () => {
         alreadyInvestedBRL: 0,
         pendingInvestmentsBRL: 2000,
         finalSurplusBRL: 2200,
+        monthlyResultBRL: 8480,
+        regularResultBRL: 8880,
+        netSavingsFlowBRL: 1400,
+        expenseCommitmentPct: 26.26,
+        netSavingsRatePct: 12.17,
+        resultStatus: "SURPLUS",
+        isMonthSettled: false,
         pendingIncomeCount: 1,
         pendingExpenseCount: 2,
         pendingAllocationCount: 2,

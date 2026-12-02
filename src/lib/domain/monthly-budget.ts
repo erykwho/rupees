@@ -79,6 +79,12 @@ export interface MonthlyBudgetInput {
   allocations: MonthlyAllocationItem[];
 }
 
+export type MonthlyResultStatus =
+  | "SURPLUS"
+  | "BALANCED"
+  | "DEFICIT_WITH_WITHDRAWAL"
+  | "DEFICIT";
+
 export interface MonthlyBudgetTotals {
   totalIncomeBRL: number;
   receivedIncomeBRL: number;
@@ -91,6 +97,8 @@ export interface MonthlyBudgetTotals {
   pendingSavingsWithdrawalsBRL: number;
   realAvailableCashBRL: number;
   totalExpensesBRL: number;
+  regularExpensesBRL: number;
+  unexpectedExpensesBRL: number;
   paidExpensesBRL: number;
   pendingExpensesBRL: number;
   surplusBeforeInvestmentsBRL: number;
@@ -98,6 +106,20 @@ export interface MonthlyBudgetTotals {
   alreadyInvestedBRL: number;
   pendingInvestmentsBRL: number;
   finalSurplusBRL: number;
+  /** Managerial operating result for the month (totalIncome - totalExpenses), independent of checking balance and savings withdrawals. */
+  monthlyResultBRL: number;
+  /** Managerial result excluding unexpected expenses (totalIncome - regularExpenses). */
+  regularResultBRL: number;
+  /** Net wealth/savings flow for the month (plannedInvestments - totalSavingsWithdrawals). Negative means net drawdown. */
+  netSavingsFlowBRL: number;
+  /** Share of total income consumed by total expenses (%), or null when totalIncome <= 0. */
+  expenseCommitmentPct: number | null;
+  /** Net savings flow as a percentage of net income (%), or null when netIncome <= 0. */
+  netSavingsRatePct: number | null;
+  /** Semantic classification preventing cash withdrawals from being mislabeled as profit. */
+  resultStatus: MonthlyResultStatus;
+  /** True when all incomes, expenses, and positive allocations for the month are settled. */
+  isMonthSettled: boolean;
   pendingIncomeCount: number;
   pendingExpenseCount: number;
   pendingAllocationCount: number;
@@ -371,6 +393,13 @@ export function computeMonthlyBudgetSummary(
   const regularExpenses = expenses.filter((item) => !item.isUnexpected);
   const unexpectedExpenses = expenses.filter((item) => item.isUnexpected);
 
+  const regularExpensesBRL = roundMoney(
+    regularExpenses.reduce((sum, item) => sum + item.amount, 0)
+  );
+  const unexpectedExpensesBRL = roundMoney(
+    unexpectedExpenses.reduce((sum, item) => sum + item.amount, 0)
+  );
+
   const depositAllocations = allocations.filter(
     (item) =>
       item.kind === "LONG_TERM_DEPOSIT" || item.kind === "SAVINGS_DEPOSIT"
@@ -420,11 +449,43 @@ export function computeMonthlyBudgetSummary(
     surplusBeforeInvestmentsBRL - pendingInvestmentsBRL
   );
 
+  const monthlyResultBRL = roundMoney(totalIncomeBRL - totalExpensesBRL);
+  const regularResultBRL = roundMoney(totalIncomeBRL - regularExpensesBRL);
+  const netSavingsFlowBRL = roundMoney(
+    plannedInvestmentsBRL - totalSavingsWithdrawalsBRL
+  );
+  const expenseCommitmentPct =
+    totalIncomeBRL > 0
+      ? roundMoney((totalExpensesBRL / totalIncomeBRL) * 100)
+      : null;
+  const netSavingsRatePct =
+    netIncomeBRL > 0
+      ? roundMoney((netSavingsFlowBRL / netIncomeBRL) * 100)
+      : null;
+
+  let resultStatus: MonthlyResultStatus;
+  if (monthlyResultBRL > 0) {
+    resultStatus = "SURPLUS";
+  } else if (monthlyResultBRL === 0) {
+    resultStatus = "BALANCED";
+  } else if (totalSavingsWithdrawalsBRL > 0) {
+    resultStatus = "DEFICIT_WITH_WITHDRAWAL";
+  } else {
+    resultStatus = "DEFICIT";
+  }
+
   const pendingIncomeCount = incomes.filter((item) => !item.isReceived).length;
   const pendingExpenseCount = rawExpenses.filter((item) => !item.isPaid).length;
   const pendingAllocationCount = allocations.filter(
     (item) => !item.isExecuted && item.amount > 0
   ).length;
+  const hasAnyItems =
+    incomes.length > 0 || rawExpenses.length > 0 || allocations.length > 0;
+  const isMonthSettled =
+    hasAnyItems &&
+    pendingIncomeCount === 0 &&
+    pendingExpenseCount === 0 &&
+    pendingAllocationCount === 0;
 
   return {
     id: input.id,
@@ -454,6 +515,8 @@ export function computeMonthlyBudgetSummary(
       pendingSavingsWithdrawalsBRL,
       realAvailableCashBRL,
       totalExpensesBRL,
+      regularExpensesBRL,
+      unexpectedExpensesBRL,
       paidExpensesBRL,
       pendingExpensesBRL,
       surplusBeforeInvestmentsBRL,
@@ -461,6 +524,13 @@ export function computeMonthlyBudgetSummary(
       alreadyInvestedBRL,
       pendingInvestmentsBRL,
       finalSurplusBRL,
+      monthlyResultBRL,
+      regularResultBRL,
+      netSavingsFlowBRL,
+      expenseCommitmentPct,
+      netSavingsRatePct,
+      resultStatus,
+      isMonthSettled,
       pendingIncomeCount,
       pendingExpenseCount,
       pendingAllocationCount,

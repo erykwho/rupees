@@ -17,12 +17,15 @@ export interface CompactKpiItem {
   subtext?: ReactNode;
   valueClassName?: string;
   highlighted?: boolean;
+  /** Semantic highlight background tone when highlighted is true (defaults to emerald). */
+  highlightTone?: "emerald" | "rose";
   mobileFullRow?: boolean;
 }
 
 interface CompactKpiStripProps {
   items: CompactKpiItem[];
   columns: 3 | 4;
+  header?: ReactNode;
   className?: string;
 }
 
@@ -48,6 +51,7 @@ function getDividerClasses(index: number, columns: 3 | 4, mobileFullRow?: boolea
 export function CompactKpiStrip({
   items,
   columns,
+  header,
   className,
 }: CompactKpiStripProps) {
   return (
@@ -57,6 +61,11 @@ export function CompactKpiStrip({
         className
       )}
     >
+      {header && (
+        <div className="border-b border-slate-100 px-3.5 py-2 dark:border-slate-800">
+          {header}
+        </div>
+      )}
       <div
         className={cn(
           "grid grid-cols-2",
@@ -65,6 +74,7 @@ export function CompactKpiStrip({
       >
         {items.map((item, index) => {
           const isMobileHorizontal = columns === 3 && item.mobileFullRow;
+          const tone = item.highlightTone ?? "emerald";
 
           return (
             <div
@@ -72,7 +82,10 @@ export function CompactKpiStrip({
               className={cn(
                 "min-w-0 px-3.5 py-2 sm:px-4 sm:py-2.5",
                 getDividerClasses(index, columns, item.mobileFullRow),
-                item.highlighted && "bg-emerald-50/50 dark:bg-emerald-950/25",
+                item.highlighted &&
+                  (tone === "rose"
+                    ? "bg-rose-50/50 dark:bg-rose-950/25"
+                    : "bg-emerald-50/50 dark:bg-emerald-950/25"),
                 isMobileHorizontal
                   ? "flex items-center justify-between gap-2 sm:flex-col sm:items-start sm:justify-center sm:gap-0.5"
                   : "flex flex-col justify-center"
@@ -82,7 +95,9 @@ export function CompactKpiStrip({
                 className={cn(
                   "flex min-w-0 items-center gap-1.5 text-[11px] font-medium leading-4",
                   item.highlighted
-                    ? "text-emerald-800/90 dark:text-emerald-300/90"
+                    ? tone === "rose"
+                      ? "text-rose-800/90 dark:text-rose-300/90"
+                      : "text-emerald-800/90 dark:text-emerald-300/90"
                     : "text-slate-500 dark:text-slate-400"
                 )}
               >

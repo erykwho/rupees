@@ -98,12 +98,12 @@ export const ABOUT_PILLARS: AboutPillarDoc[] = [
     subtitle: "Fluxo de caixa mensal sem surpresas",
     horizon: "Curto prazo · Mês corrente",
     description:
-      "Acompanha saldo em conta corrente, receitas, despesas e destinações planejadas mês a mês para mostrar exatamente quanto sobra antes e depois dos investimentos.",
+      "Separa o desempenho gerencial do mês (Receitas − Despesas e Aporte líquido) do fluxo de caixa da conta corrente, evitando confundir saques de caixinhas ou saldo anterior com superávit.",
     highlights: [
       {
-        title: "Fórmulas transparentes de caixa",
+        title: "Visão gerencial vs. Fluxo de caixa",
         detail:
-          "Renda líquida = Receitas − Impostos; Caixa disponível real = Conta corrente + Receitas e resgates pendentes; Sobra final = Caixa disponível real − Despesas pendentes − Aportes pendentes.",
+          "Resultado do mês = Receitas − Despesas (Superávit ou Déficit real, com visão sem extras) e Aporte líquido = Aportes − Saques; no caixa, Caixa disponível = Conta corrente + Receitas e saques pendentes e Saldo projetado = Caixa disponível − Despesas pendentes − Aportes pendentes.",
       },
       {
         title: "Virada de mês e ordenação",
@@ -120,7 +120,7 @@ export const ABOUT_PILLARS: AboutPillarDoc[] = [
       {
         href: "/mes",
         label: "Controle do Mês",
-        summary: "Receitas, despesas, destinações e sobra real do mês",
+        summary: "Resultado gerencial, fluxo de caixa, receitas, despesas e aportes",
       },
     ],
   },

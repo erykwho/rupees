@@ -16,6 +16,9 @@ export type DashboardWidgetId =
   | "pension_summary";
 
 export type MonthlySummaryMetricKey =
+  | "monthlyResult"
+  | "netSavingsFlow"
+  | "totalExpenses"
   | "realAvailableCash"
   | "pendingExpenses"
   | "finalSurplus"
@@ -160,13 +163,16 @@ export const MONTHLY_SUMMARY_METRIC_OPTIONS: ReadonlyArray<{
   key: MonthlySummaryMetricKey;
   label: string;
 }> = [
-  { key: "realAvailableCash", label: "Dinheiro real" },
-  { key: "pendingExpenses", label: "Falta pagar" },
-  { key: "finalSurplus", label: "Sobra final" },
-  { key: "checkingBalance", label: "Saldo em conta" },
+  { key: "monthlyResult", label: "Resultado do mês" },
+  { key: "netSavingsFlow", label: "Aporte líquido" },
+  { key: "totalExpenses", label: "Despesas do mês" },
   { key: "netIncome", label: "Receita líquida" },
+  { key: "realAvailableCash", label: "Caixa disponível" },
+  { key: "pendingExpenses", label: "Falta pagar" },
+  { key: "surplusBeforeInvestments", label: "Saldo pré-aportes" },
+  { key: "finalSurplus", label: "Saldo projetado" },
+  { key: "checkingBalance", label: "Saldo em conta" },
   { key: "pendingInvestments", label: "Aportes pendentes" },
-  { key: "surplusBeforeInvestments", label: "Sobra pré-aportes" },
 ];
 
 export const PORTFOLIO_SUMMARY_METRIC_OPTIONS: ReadonlyArray<{
@@ -296,7 +302,7 @@ export function createDefaultWidgetConfig(
         id: "monthly_summary",
         enabled: enabledOverride ?? true,
         options: {
-          metrics: ["realAvailableCash", "pendingExpenses", "finalSurplus"],
+          metrics: ["monthlyResult", "pendingExpenses", "finalSurplus"],
         },
       };
     case "monthly_pending":
@@ -389,6 +395,9 @@ export const DEFAULT_DASHBOARD_CONFIG: DashboardConfig =
   createDefaultDashboardConfig();
 
 const monthlySummaryMetricEnum = z.enum([
+  "monthlyResult",
+  "netSavingsFlow",
+  "totalExpenses",
   "realAvailableCash",
   "pendingExpenses",
   "finalSurplus",

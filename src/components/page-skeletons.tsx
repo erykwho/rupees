@@ -255,19 +255,27 @@ export function MonthlyBudgetPageSkeleton() {
         <SkeletonBlock className="h-8 w-32 rounded-xl" />
       </div>
 
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center justify-between gap-2">
-          <SkeletonBlock className="h-4 w-28" />
-          <SkeletonBlock className="h-7 w-28 rounded-lg" />
-        </div>
-        <div className="mt-3 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="space-y-1.5">
-              <SkeletonBlock className="h-3 w-20" />
-              <SkeletonBlock className="h-5 w-24" />
+      <div className="space-y-2.5">
+        {Array.from({ length: 2 }).map((_, cardIdx) => (
+          <div
+            key={cardIdx}
+            className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2 dark:border-slate-800">
+              <SkeletonBlock className="h-4 w-32" />
+              <SkeletonBlock className="h-5 w-24 rounded-lg" />
             </div>
-          ))}
-        </div>
+            <div className="mt-2.5 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="space-y-1.5">
+                  <SkeletonBlock className="h-3 w-20" />
+                  <SkeletonBlock className="h-5 w-24" />
+                  <SkeletonBlock className="h-3 w-28" />
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
       </div>
 
       <div className="grid w-full grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:w-80 dark:border-slate-800 dark:bg-slate-900">

@@ -55,11 +55,21 @@ describe("monthly-budget domain engine", () => {
     expect(summary.totals.pendingSavingsWithdrawalsBRL).toBe(5000);
     expect(summary.totals.realAvailableCashBRL).toBe(44904.97);
     expect(summary.totals.totalExpensesBRL).toBe(43320);
+    expect(summary.totals.regularExpensesBRL).toBe(25220);
+    expect(summary.totals.unexpectedExpensesBRL).toBe(18100);
     expect(summary.totals.pendingExpensesBRL).toBe(43320);
     expect(summary.totals.surplusBeforeInvestmentsBRL).toBe(1584.97);
     expect(summary.totals.plannedInvestmentsBRL).toBe(1300);
     expect(summary.totals.pendingInvestmentsBRL).toBe(1300);
     expect(summary.totals.finalSurplusBRL).toBe(284.97);
+    // Managerial lens: expenses exceed income -> deficit covered by savings withdrawal (never profit)
+    expect(summary.totals.monthlyResultBRL).toBe(-3715.03);
+    expect(summary.totals.regularResultBRL).toBe(14384.97);
+    expect(summary.totals.netSavingsFlowBRL).toBe(-3700);
+    expect(summary.totals.expenseCommitmentPct).toBe(109.38);
+    expect(summary.totals.netSavingsRatePct).toBe(-10.95);
+    expect(summary.totals.resultStatus).toBe("DEFICIT_WITH_WITHDRAWAL");
+    expect(summary.totals.isMonthSettled).toBe(false);
     expect(summary.regularExpenses).toHaveLength(8);
     expect(summary.unexpectedExpenses).toHaveLength(1);
   });
@@ -107,8 +117,89 @@ describe("monthly-budget domain engine", () => {
     expect(summary.totals.realAvailableCashBRL).toBe(37846.61);
     expect(summary.totals.pendingExpensesBRL).toBe(26976.03);
     expect(summary.totals.paidExpensesBRL).toBe(68219.9);
+    expect(summary.totals.regularExpensesBRL).toBe(26976.03);
+    expect(summary.totals.unexpectedExpensesBRL).toBe(68219.9);
     expect(summary.totals.surplusBeforeInvestmentsBRL).toBe(10870.58);
     expect(summary.totals.finalSurplusBRL).toBe(70.58);
+    expect(summary.totals.monthlyResultBRL).toBe(-54837.96);
+    expect(summary.totals.regularResultBRL).toBe(13381.94);
+    expect(summary.totals.netSavingsFlowBRL).toBe(10300);
+    expect(summary.totals.expenseCommitmentPct).toBe(235.88);
+    expect(summary.totals.netSavingsRatePct).toBe(29.8);
+    expect(summary.totals.resultStatus).toBe("DEFICIT_WITH_WITHDRAWAL");
+    expect(summary.totals.isMonthSettled).toBe(false);
+  });
+
+  it("classifies surplus, pure deficit, balanced empty months, and settled months accurately", () => {
+    const surplus = computeMonthlyBudgetSummary({
+      id: "m-surplus",
+      year: 2026,
+      month: 8,
+      checkingBalance: 2500,
+      reportDate: "2026-08-31T12:00:00.000Z",
+      notes: null,
+      incomes: [
+        { id: "i1", name: "Salário", amount: 15000, isReceived: true, isRecurring: true, sortOrder: 0 },
+      ],
+      expenses: [
+        { id: "e1", name: "Contas", category: "BILL", amount: 8000, isUnexpected: false, isPaid: true, isRecurring: true, sortOrder: 0 },
+        { id: "e2", name: "IR", category: "TAX", amount: 2000, isUnexpected: false, isPaid: true, isRecurring: true, sortOrder: 1 },
+      ],
+      allocations: [
+        { id: "a1", kind: "LONG_TERM_DEPOSIT", name: "Carteira", savingsGoalId: null, amount: 4500, isExecuted: true, linkedMovementId: null, isRecurring: true, sortOrder: 0 },
+      ],
+    });
+
+    expect(surplus.totals.monthlyResultBRL).toBe(5000);
+    expect(surplus.totals.regularResultBRL).toBe(5000);
+    expect(surplus.totals.netSavingsFlowBRL).toBe(4500);
+    expect(surplus.totals.expenseCommitmentPct).toBe(66.67);
+    expect(surplus.totals.netSavingsRatePct).toBe(34.62);
+    expect(surplus.totals.resultStatus).toBe("SURPLUS");
+    expect(surplus.totals.isMonthSettled).toBe(true);
+    // Cash-flow metrics collapse to checkingBalance when settled, while managerial metrics remain intact
+    expect(surplus.totals.realAvailableCashBRL).toBe(2500);
+    expect(surplus.totals.finalSurplusBRL).toBe(2500);
+
+    const pureDeficit = computeMonthlyBudgetSummary({
+      id: "m-deficit",
+      year: 2026,
+      month: 9,
+      checkingBalance: 10000,
+      reportDate: "2026-09-15T12:00:00.000Z",
+      notes: null,
+      incomes: [
+        { id: "i1", name: "Salário", amount: 5000, isReceived: true, isRecurring: true, sortOrder: 0 },
+      ],
+      expenses: [
+        { id: "e1", name: "Despesas", category: "BILL", amount: 6500, isUnexpected: false, isPaid: false, isRecurring: true, sortOrder: 0 },
+      ],
+      allocations: [],
+    });
+
+    expect(pureDeficit.totals.monthlyResultBRL).toBe(-1500);
+    expect(pureDeficit.totals.surplusBeforeInvestmentsBRL).toBe(3500);
+    expect(pureDeficit.totals.resultStatus).toBe("DEFICIT");
+    expect(pureDeficit.totals.isMonthSettled).toBe(false);
+
+    const emptyMonth = computeMonthlyBudgetSummary({
+      id: "m-empty",
+      year: 2026,
+      month: 12,
+      checkingBalance: 0,
+      reportDate: "2026-12-01T12:00:00.000Z",
+      notes: null,
+      incomes: [],
+      expenses: [],
+      allocations: [],
+    });
+
+    expect(emptyMonth.totals.monthlyResultBRL).toBe(0);
+    expect(emptyMonth.totals.netSavingsFlowBRL).toBe(0);
+    expect(emptyMonth.totals.expenseCommitmentPct).toBeNull();
+    expect(emptyMonth.totals.netSavingsRatePct).toBeNull();
+    expect(emptyMonth.totals.resultStatus).toBe("BALANCED");
+    expect(emptyMonth.totals.isMonthSettled).toBe(false);
   });
 
   it("clones recurring items, skips unexpected expenses and closed savings goals, and resets statuses", () => {
