@@ -35,11 +35,21 @@ export function verifyPin(pin: string, storedHash: string | null | undefined): b
   }
 }
 
-export async function hasValidUnlockCookie(userId: string): Promise<boolean> {
+export async function getUnlockCookieExpirationMs(
+  userId: string
+): Promise<number | null> {
   const cookieStore = await cookies();
   const raw = cookieStore.get(APP_LOCK_COOKIE_NAME)?.value;
   const payload = await verifyUnlockToken(raw);
-  return isUnlockTokenValid(payload, userId);
+  if (!isUnlockTokenValid(payload, userId) || !payload) {
+    return null;
+  }
+  return payload.exp * 1000;
+}
+
+export async function hasValidUnlockCookie(userId: string): Promise<boolean> {
+  const expMs = await getUnlockCookieExpirationMs(userId);
+  return expMs !== null;
 }
 
 export async function attachUnlockCookie(

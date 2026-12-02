@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowDownLeft,
@@ -24,7 +24,18 @@ import {
   formatCurrency,
   isFixedIncomeClass,
 } from "@/lib/domain/types";
+import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
+import {
+  generateOfflineId,
+  subscribeOutboxSynced,
+} from "@/lib/offline/outbox";
+import {
+  getFriendlyNetworkErrorMessage,
+  isNetworkUnavailableError,
+  resilientFetch,
+} from "@/lib/offline/resilient-fetch";
+import { usePersistOfflineSnapshot } from "@/lib/offline/snapshot-hooks";
 import { maskCurrency, maskQty } from "@/lib/privacy";
 import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
 import { cn } from "@/lib/utils";
@@ -86,6 +97,7 @@ export function TransactionsManager({
 }: TransactionsManagerProps) {
   const router = useRouter();
   const { isPrivate } = usePrivacy();
+  const { userId, isOffline, enqueueOfflineMutation } = useNetworkStatus();
   const [overrideTransactions, setOverrideTransactions] = useState<{
     base: TransactionRow[];
     value: TransactionRow[];
@@ -94,6 +106,29 @@ export function TransactionsManager({
     overrideTransactions && overrideTransactions.base === initialTransactions
       ? overrideTransactions.value
       : initialTransactions;
+
+  usePersistOfflineSnapshot(userId, "transactions", transactions);
+
+  useEffect(() => {
+    return subscribeOutboxSynced((detail) => {
+      if (detail.pillars.includes("LONG_TERM")) {
+        void (async () => {
+          try {
+            const res = await resilientFetch("/api/transactions");
+            if (res.ok) {
+              const data = await res.json();
+              setOverrideTransactions({
+                base: initialTransactions,
+                value: data.transactions,
+              });
+            }
+          } catch {
+            // Ignore transient refresh errors
+          }
+        })();
+      }
+    });
+  }, [initialTransactions]);
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<TransactionTypeKey | "ALL">(
     "ALL"
@@ -239,36 +274,110 @@ export function TransactionsManager({
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    setSaving(true);
     setError(null);
 
-    try {
-      const parsedLotRate = form.fixedIncomeRate.trim()
-        ? Number(form.fixedIncomeRate.replace(",", "."))
-        : null;
+    const parsedLotRate = form.fixedIncomeRate.trim()
+      ? Number(form.fixedIncomeRate.replace(",", "."))
+      : null;
 
-      const payload = {
-        assetId: form.assetId,
-        date: form.date,
+    const payload = {
+      assetId: form.assetId,
+      date: form.date,
+      type: form.type,
+      quantity: Number(form.quantity.replace(",", ".")),
+      unitPrice: Number(form.unitPrice.replace(",", ".")) || 0,
+      totalAmount: Number(form.totalAmount.replace(",", ".")) || 0,
+      fixedIncomeRate:
+        showFixedIncomeRateInput &&
+        parsedLotRate !== null &&
+        Number.isFinite(parsedLotRate)
+          ? parsedLotRate
+          : null,
+      notes: form.notes.trim() || null,
+    };
+
+    const queueCreateOffline = async () => {
+      const targetAsset = assets.find((a) => a.id === form.assetId);
+      if (!targetAsset) {
+        setError("Selecione um ativo válido.");
+        return;
+      }
+      const localTempId = generateOfflineId("off");
+      const actionLabel =
+        form.type === "BUY"
+          ? "Compra de ativo"
+          : form.type === "SELL"
+            ? "Venda de ativo"
+            : "Ajuste de saldo";
+      const totalAmt =
+        payload.totalAmount || payload.quantity * payload.unitPrice;
+
+      await enqueueOfflineMutation({
+        pillar: "LONG_TERM",
+        kind: "TRANSACTION_CREATE",
+        endpoint: "/api/transactions",
+        method: "POST",
+        payload,
+        localTempId,
+        displayMeta: {
+          actionLabel,
+          entityLabel: targetAsset.ticker,
+          ...(targetAsset.currency === "USD"
+            ? { amountUSD: Math.abs(totalAmt) }
+            : { amountBRL: Math.abs(totalAmt) }),
+          contextLabel: form.date,
+        },
+      });
+
+      const optimisticRow: TransactionRow = {
+        id: localTempId,
+        assetId: targetAsset.id,
+        date: `${form.date}T12:00:00.000Z`,
         type: form.type,
-        quantity: Number(form.quantity.replace(",", ".")),
-        unitPrice: Number(form.unitPrice.replace(",", ".")) || 0,
-        totalAmount: Number(form.totalAmount.replace(",", ".")) || 0,
-        fixedIncomeRate:
-          showFixedIncomeRateInput &&
-          parsedLotRate !== null &&
-          Number.isFinite(parsedLotRate)
-            ? parsedLotRate
-            : null,
-        notes: form.notes.trim() || null,
+        quantity: payload.quantity,
+        unitPrice: payload.unitPrice,
+        totalAmount: totalAmt,
+        fixedIncomeRate: payload.fixedIncomeRate,
+        notes: payload.notes
+          ? `${payload.notes} (pendente de sincronização)`
+          : "Pendente de sincronização",
+        asset: {
+          id: targetAsset.id,
+          ticker: targetAsset.ticker,
+          assetClass: targetAsset.assetClass,
+          currency: targetAsset.currency,
+          sector: "",
+          fixedIncomeIndex: targetAsset.fixedIncomeIndex,
+          fixedIncomeRate: targetAsset.fixedIncomeRate,
+        },
       };
 
+      setOverrideTransactions({
+        base: initialTransactions,
+        value: [optimisticRow, ...transactions],
+      });
+      setModalOpen(false);
+    };
+
+    if (isOffline) {
+      if (form.id) {
+        setError(
+          "Editar lançamentos existentes requer conexão com a internet."
+        );
+        return;
+      }
+      await queueCreateOffline();
+      return;
+    }
+
+    setSaving(true);
+    try {
       const url = form.id
         ? `/api/transactions/${form.id}`
         : "/api/transactions";
       const method = form.id ? "PATCH" : "POST";
 
-      const res = await fetch(url, {
+      const res = await resilientFetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -282,25 +391,43 @@ export function TransactionsManager({
 
       setModalOpen(false);
       await reloadTransactions();
+    } catch (err) {
+      if (!form.id && isNetworkUnavailableError(err)) {
+        await queueCreateOffline();
+      } else {
+        setError(getFriendlyNetworkErrorMessage(err));
+      }
     } finally {
       setSaving(false);
     }
   }
 
   async function handleDelete(tx: TransactionRow) {
+    if (isOffline || tx.id.startsWith("off_")) {
+      window.alert(
+        "Remover lançamentos requer internet (para itens criados offline, descarte pela fila offline)."
+      );
+      return;
+    }
     const confirmed = window.confirm(
       `Remover lançamento de ${tx.asset.ticker} em ${new Date(tx.date).toLocaleDateString("pt-BR")}?`
     );
     if (!confirmed) return;
 
-    const res = await fetch(`/api/transactions/${tx.id}`, { method: "DELETE" });
-    if (res.ok) {
-      setOverrideTransactions({
-        base: initialTransactions,
-        value: transactions.filter((item) => item.id !== tx.id),
+    try {
+      const res = await resilientFetch(`/api/transactions/${tx.id}`, {
+        method: "DELETE",
       });
-      emitAuditHistoryChanged();
-      router.refresh();
+      if (res.ok) {
+        setOverrideTransactions({
+          base: initialTransactions,
+          value: transactions.filter((item) => item.id !== tx.id),
+        });
+        emitAuditHistoryChanged();
+        router.refresh();
+      }
+    } catch (err) {
+      window.alert(getFriendlyNetworkErrorMessage(err));
     }
   }
 

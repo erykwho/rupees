@@ -747,6 +747,26 @@ export function getAboutResourcesCatalog(): AboutResourceDoc[] {
         },
       ],
     },
+    {
+      id: "offline-resilience",
+      title: "Modo Offline e Internet Fraca",
+      badge: "PWA Offline",
+      description:
+        "Consulte seus números, rode simuladores locais e registre movimentações do dia a dia mesmo em elevadores, metrô ou modo avião — com sincronização automática protegida contra duplicidades.",
+      bullets: [
+        "Service Worker e cache por usuário mantêm as telas visitadas e os 5 fluxos principais (Início, Mês, Caixinhas, Carteira e Aporte) acessíveis sem sinal ou em conexões lentas.",
+        "Simuladores de Plano de Aporte (Compra e IR), Proventos, Previdência, Projeções e esta página funcionam 100% no navegador com o último snapshot salvo.",
+        "Fila offline (Outbox) para ações do dia a dia no Controle do Mês, Caixinhas e Lançamentos, com preview imediato, respeito ao Modo Privacidade e proteção de idempotência no servidor.",
+        "Integração fail-closed com o Bloqueio do App: mantém acesso durante a janela ativa e oculta imediatamente os dados em cache se o tempo expirar offline, além de painel de controle em Configurações.",
+      ],
+      routes: [
+        {
+          href: "/configuracoes",
+          label: "Gerenciar Cache Offline",
+          summary: "Atualizar telas salvas, pré-carregamento e limpeza local",
+        },
+      ],
+    },
   ];
 }
 

@@ -600,9 +600,11 @@ export function EvolutionView({
   }
 
   async function handleRefresh() {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     setRefreshing(true);
     try {
-      const res = await fetch("/api/evolution?refresh=1");
+      const { resilientFetch } = await import("@/lib/offline/resilient-fetch");
+      const res = await resilientFetch("/api/evolution?refresh=1");
       if (res.ok) {
         const json = await res.json();
         if (json.evolution) {
@@ -610,6 +612,8 @@ export function EvolutionView({
         }
         router.refresh();
       }
+    } catch {
+      // Surface via global NetworkStatusBar
     } finally {
       setRefreshing(false);
     }

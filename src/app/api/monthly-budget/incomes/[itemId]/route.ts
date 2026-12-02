@@ -4,6 +4,7 @@ import { authErrorResponse, requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { computeCheckingBalanceDelta } from "@/lib/domain/monthly-budget";
 import { roundMoney } from "@/lib/domain/savings";
+import { withIdempotency } from "@/lib/idempotency";
 import { invalidateUserMonthlyBudgetCaches } from "@/lib/server-cache";
 
 const updateIncomeSchema = z.object({
@@ -22,7 +23,12 @@ export async function PATCH(
   try {
     const user = await requireUser();
     const { itemId } = await context.params;
-    const body = await request.json();
+    return await withIdempotency({
+      userId: user.id,
+      request,
+      endpoint: `PATCH /api/monthly-budget/incomes/${itemId}`,
+      handler: async () => {
+        const body = await request.json();
     const parsed = updateIncomeSchema.safeParse(body);
 
     if (!parsed.success) {
@@ -120,6 +126,8 @@ export async function PATCH(
             checkingBalanceDelta: balanceDelta,
           }
         : {}),
+    });
+      },
     });
   } catch (err) {
     const authRes = authErrorResponse(err);

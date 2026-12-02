@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
@@ -33,6 +40,7 @@ import {
   type SavingsSummary,
   type SavingsVehicleSummary,
   evaluateEmergencyReserveCalculator,
+  roundMoney,
 } from "@/lib/domain/savings";
 import {
   assignSequentialSortOrder,
@@ -41,8 +49,19 @@ import {
 import { formatPct } from "@/lib/domain/types";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
 import { CopyableValue } from "@/components/copyable-value";
+import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { SortableReorderList } from "@/components/sortable-reorder";
+import {
+  generateOfflineId,
+  subscribeOutboxSynced,
+} from "@/lib/offline/outbox";
+import {
+  getFriendlyNetworkErrorMessage,
+  isNetworkUnavailableError,
+  resilientFetch,
+} from "@/lib/offline/resilient-fetch";
+import { usePersistOfflineSnapshot } from "@/lib/offline/snapshot-hooks";
 import { maskBRL, maskSignedBRL } from "@/lib/privacy";
 import {
   SAVINGS_SHOW_CLOSED_STORAGE_KEY,
@@ -148,6 +167,7 @@ function getMovementBadgeClass(type: SavingsMovementTypeKey): string {
 export function SavingsView({ initialSummary }: SavingsViewProps) {
   const router = useRouter();
   const { isPrivate } = usePrivacy();
+  const { userId, isOffline, enqueueOfflineMutation } = useNetworkStatus();
 
   const [overrideSummary, setOverrideSummary] = useState<{
     base: SavingsSummary;
@@ -158,9 +178,34 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
       ? overrideSummary.value
       : initialSummary;
 
-  function setSummary(next: SavingsSummary) {
-    setOverrideSummary({ base: initialSummary, value: next });
-  }
+  usePersistOfflineSnapshot(userId, "savings", summary);
+
+  const setSummary = useCallback(
+    (next: SavingsSummary) => {
+      setOverrideSummary({ base: initialSummary, value: next });
+    },
+    [initialSummary]
+  );
+
+  useEffect(() => {
+    return subscribeOutboxSynced((detail) => {
+      if (detail.pillars.includes("TOMORROW")) {
+        void (async () => {
+          try {
+            const res = await resilientFetch("/api/savings", {
+              cache: "no-store",
+            });
+            if (res.ok) {
+              const data = await res.json();
+              setSummary(data.summary as SavingsSummary);
+            }
+          } catch {
+            // Ignore transient refresh errors
+          }
+        })();
+      }
+    });
+  }, [setSummary]);
   const [activeTab, setActiveTab] = useState<SavingsTab>("GOALS");
   const showClosed = useSyncExternalStore(
     subscribeShowClosed,
@@ -622,41 +667,194 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
       return;
     }
 
+    const payload =
+      movementMode === "TRANSFER"
+        ? {
+            mode: "TRANSFER",
+            sourceGoalId: movGoalId,
+            sourceVehicleId: movVehicleId,
+            destGoalId: movDestGoalId,
+            destVehicleId: movDestVehicleId,
+            date: movDate,
+            amount: Math.abs(numericAmount),
+            notes: movNotes.trim() || null,
+          }
+        : movementMode === "YIELD_ADJUSTMENT"
+          ? {
+              mode: "YIELD_ADJUSTMENT",
+              goalId: movGoalId,
+              vehicleId: movVehicleId,
+              date: movDate,
+              signedAmount: numericAmount,
+              notes: movNotes.trim() || null,
+            }
+          : {
+              mode: movementMode,
+              goalId: movGoalId,
+              vehicleId: movVehicleId,
+              date: movDate,
+              amount: Math.abs(numericAmount),
+              notes: movNotes.trim() || null,
+            };
+
+    const queueMovementOffline = async () => {
+      const sourceGoal = summary.goals.find((g) => g.id === movGoalId);
+      const sourceVehicle = summary.vehicles.find((v) => v.id === movVehicleId);
+      const destGoal = summary.goals.find((g) => g.id === movDestGoalId);
+      const destVehicle = summary.vehicles.find(
+        (v) => v.id === movDestVehicleId
+      );
+
+      const actionLabel =
+        movementMode === "TRANSFER"
+          ? "Transferência entre caixinhas"
+          : movementMode === "DEPOSIT"
+            ? "Depósito em caixinha"
+            : movementMode === "WITHDRAWAL"
+              ? "Resgate de caixinha"
+              : "Ajuste de rendimento";
+
+      const entityLabel =
+        movementMode === "TRANSFER"
+          ? `${sourceGoal?.name ?? "Origem"} → ${destGoal?.name ?? "Destino"}`
+          : sourceGoal?.name ?? "Caixinha";
+
+      const localTempId = generateOfflineId("off");
+      await enqueueOfflineMutation({
+        pillar: "TOMORROW",
+        kind: "SAVINGS_CREATE_MOVEMENT",
+        endpoint: "/api/savings/movements",
+        method: "POST",
+        payload,
+        localTempId,
+        displayMeta: {
+          actionLabel,
+          entityLabel,
+          amountBRL: Math.abs(numericAmount),
+          contextLabel: sourceVehicle?.name,
+        },
+      });
+
+      // Apply lightweight optimistic update to goal balances & movements list
+      const isoDate = `${movDate}T12:00:00.000Z`;
+      const newMovements: SavingsMovementDTO[] = [];
+      const goalDeltaMap = new Map<string, number>();
+
+      if (movementMode === "TRANSFER") {
+        const amt = roundMoney(Math.abs(numericAmount));
+        goalDeltaMap.set(movGoalId, (goalDeltaMap.get(movGoalId) ?? 0) - amt);
+        goalDeltaMap.set(
+          movDestGoalId,
+          (goalDeltaMap.get(movDestGoalId) ?? 0) + amt
+        );
+        newMovements.push(
+          {
+            id: `${localTempId}_in`,
+            goalId: movDestGoalId,
+            goalName: destGoal?.name ?? "Destino",
+            vehicleId: movDestVehicleId,
+            vehicleName: destVehicle?.name ?? "Produto",
+            date: isoDate,
+            type: "TRANSFER_IN",
+            signedAmount: amt,
+            transferGroupId: localTempId,
+            notes: movNotes.trim() || "Pendente de sincronização",
+          },
+          {
+            id: `${localTempId}_out`,
+            goalId: movGoalId,
+            goalName: sourceGoal?.name ?? "Origem",
+            vehicleId: movVehicleId,
+            vehicleName: sourceVehicle?.name ?? "Produto",
+            date: isoDate,
+            type: "TRANSFER_OUT",
+            signedAmount: -amt,
+            transferGroupId: localTempId,
+            notes: movNotes.trim() || "Pendente de sincronização",
+          }
+        );
+      } else {
+        const signed =
+          movementMode === "WITHDRAWAL"
+            ? -roundMoney(Math.abs(numericAmount))
+            : movementMode === "YIELD_ADJUSTMENT"
+              ? roundMoney(numericAmount)
+              : roundMoney(Math.abs(numericAmount));
+        goalDeltaMap.set(movGoalId, signed);
+        newMovements.push({
+          id: localTempId,
+          goalId: movGoalId,
+          goalName: sourceGoal?.name ?? "Caixinha",
+          vehicleId: movVehicleId,
+          vehicleName: sourceVehicle?.name ?? "Produto",
+          date: isoDate,
+          type: movementMode,
+          signedAmount: signed,
+          transferGroupId: null,
+          notes: movNotes.trim() || "Pendente de sincronização",
+        });
+      }
+
+      const patchGoal = (g: SavingsGoalSummary): SavingsGoalSummary => {
+        const delta = goalDeltaMap.get(g.id) ?? 0;
+        if (delta === 0) return g;
+        const nextBalance = roundMoney(g.currentBalanceBRL + delta);
+        const nextProgress =
+          g.targetAmount !== null && g.targetAmount > 0
+            ? Math.max(0, roundMoney((nextBalance / g.targetAmount) * 100))
+            : null;
+        return {
+          ...g,
+          currentBalanceBRL: nextBalance,
+          progressPct: nextProgress,
+          missingAmountBRL:
+            g.targetAmount !== null
+              ? Math.max(0, roundMoney(g.targetAmount - nextBalance))
+              : null,
+          movementCount: g.movementCount + 1,
+        };
+      };
+
+      const nextGoals = summary.goals.map(patchGoal);
+      const nextActiveGoals = nextGoals.filter((g) => !g.isClosed);
+      const nextClosedGoals = nextGoals.filter((g) => g.isClosed);
+      const totalActiveBalanceBRL = roundMoney(
+        nextActiveGoals.reduce((acc, g) => acc + g.currentBalanceBRL, 0)
+      );
+      const totalAllBalanceBRL = roundMoney(
+        nextGoals.reduce((acc, g) => acc + g.currentBalanceBRL, 0)
+      );
+      setSummary({
+        ...summary,
+        totalActiveBalanceBRL,
+        totalAllBalanceBRL,
+        goals: nextGoals,
+        activeGoals: nextActiveGoals,
+        closedGoals: nextClosedGoals,
+        emergencyReserveGoal:
+          nextGoals.find((g) => g.isEmergencyReserve) ??
+          summary.emergencyReserveGoal,
+        movements: [...newMovements, ...summary.movements],
+      });
+
+      setMovementModalOpen(false);
+      setFeedback({
+        type: "success",
+        message:
+          "Movimentação salva na fila offline — será sincronizada ao reconectar.",
+      });
+    };
+
+    if (isOffline) {
+      await queueMovementOffline();
+      return;
+    }
+
     setSavingMovement(true);
     setFeedback(null);
 
     try {
-      const payload =
-        movementMode === "TRANSFER"
-          ? {
-              mode: "TRANSFER",
-              sourceGoalId: movGoalId,
-              sourceVehicleId: movVehicleId,
-              destGoalId: movDestGoalId,
-              destVehicleId: movDestVehicleId,
-              date: movDate,
-              amount: Math.abs(numericAmount),
-              notes: movNotes.trim() || null,
-            }
-          : movementMode === "YIELD_ADJUSTMENT"
-            ? {
-                mode: "YIELD_ADJUSTMENT",
-                goalId: movGoalId,
-                vehicleId: movVehicleId,
-                date: movDate,
-                signedAmount: numericAmount,
-                notes: movNotes.trim() || null,
-              }
-            : {
-                mode: movementMode,
-                goalId: movGoalId,
-                vehicleId: movVehicleId,
-                date: movDate,
-                amount: Math.abs(numericAmount),
-                notes: movNotes.trim() || null,
-              };
-
-      const res = await fetch("/api/savings/movements", {
+      const res = await resilientFetch("/api/savings/movements", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -679,12 +877,29 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
             : "Movimentação registrada.",
       });
       await refreshSummary();
+    } catch (err) {
+      if (isNetworkUnavailableError(err)) {
+        await queueMovementOffline();
+      } else {
+        setFeedback({
+          type: "error",
+          message: getFriendlyNetworkErrorMessage(err),
+        });
+      }
     } finally {
       setSavingMovement(false);
     }
   }
 
   async function handleDeleteMovement(movement: SavingsMovementDTO) {
+    if (isOffline || movement.id.startsWith("off_")) {
+      setFeedback({
+        type: "error",
+        message:
+          "Excluir movimentações requer internet (para itens pendentes, use a fila offline).",
+      });
+      return;
+    }
     const confirmMsg = movement.transferGroupId
       ? "Esta movimentação faz parte de uma transferência. Excluir os dois lados da transferência?"
       : `Excluir ${SAVINGS_MOVEMENT_TYPE_LABELS[movement.type].toLowerCase()} de ${movement.goalName}?`;
@@ -693,7 +908,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     setDeletingMovementId(movement.id);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/savings/movements/${movement.id}`, {
+      const res = await resilientFetch(`/api/savings/movements/${movement.id}`, {
         method: "DELETE",
       });
       const data = await res.json().catch(() => ({}));
@@ -706,6 +921,11 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
       }
       setFeedback({ type: "success", message: "Movimentação excluída." });
       await refreshSummary();
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message: getFriendlyNetworkErrorMessage(err),
+      });
     } finally {
       setDeletingMovementId(null);
     }

@@ -173,6 +173,7 @@ model User {
   monthlyAllocations              MonthlyAllocation[]
   pensionPlans                    PensionPlan[]
   pensionMovements                PensionMovement[]
+  idempotencyRecords              IdempotencyRecord[]
 }
 
 model AllocationGoal {
@@ -588,4 +589,17 @@ model FundQuotaSync {
   @@id([cnpj, subClassId])
 }
 
+model IdempotencyRecord {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  key            String
+  endpoint       String
+  responseStatus Int
+  responseBody   Json
+  createdAt      DateTime @default(now())
+  expiresAt      DateTime
 
+  @@unique([userId, key, endpoint])
+  @@index([expiresAt])
+}

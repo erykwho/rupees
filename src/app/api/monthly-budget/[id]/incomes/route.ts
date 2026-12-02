@@ -3,6 +3,7 @@ import { z } from "zod";
 import { authErrorResponse, requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { roundMoney } from "@/lib/domain/savings";
+import { withIdempotency } from "@/lib/idempotency";
 import { invalidateUserMonthlyBudgetCaches } from "@/lib/server-cache";
 
 const createIncomeSchema = z.object({
@@ -20,7 +21,12 @@ export async function POST(
   try {
     const user = await requireUser();
     const { id: budgetId } = await context.params;
-    const body = await request.json();
+    return await withIdempotency({
+      userId: user.id,
+      request,
+      endpoint: `POST /api/monthly-budget/${budgetId}/incomes`,
+      handler: async () => {
+        const body = await request.json();
     const parsed = createIncomeSchema.safeParse(body);
 
     if (!parsed.success) {
@@ -75,6 +81,8 @@ export async function POST(
       },
       { status: 201 }
     );
+      },
+    });
   } catch (err) {
     const authRes = authErrorResponse(err);
     if (authRes) return authRes;

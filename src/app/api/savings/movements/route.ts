@@ -9,6 +9,7 @@ import {
   toSavingsMovementSnapshot,
 } from "@/lib/audit-service";
 import { roundMoney } from "@/lib/domain/savings";
+import { withIdempotency } from "@/lib/idempotency";
 import { invalidateUserSavingsCaches } from "@/lib/server-cache";
 
 const dateField = z
@@ -66,7 +67,12 @@ const createMovementSchema = z.discriminatedUnion("mode", [
 export async function POST(request: Request) {
   try {
     const user = await requireUser();
-    const body = await request.json();
+    return await withIdempotency({
+      userId: user.id,
+      request,
+      endpoint: "POST /api/savings/movements",
+      handler: async () => {
+        const body = await request.json();
     const parsed = createMovementSchema.safeParse(body);
 
     if (!parsed.success) {
@@ -229,8 +235,10 @@ export async function POST(request: Request) {
       return snap;
     });
 
-    invalidateUserSavingsCaches(user.id);
-    return NextResponse.json({ movement: snapshot }, { status: 201 });
+        invalidateUserSavingsCaches(user.id);
+        return NextResponse.json({ movement: snapshot }, { status: 201 });
+      },
+    });
   } catch (err) {
     const authRes = authErrorResponse(err);
     if (authRes) return authRes;

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, WifiOff } from "lucide-react";
+import { useNetworkStatus } from "@/components/network-status-provider";
 import {
   PULL_REFRESH_HOLD_DISTANCE,
   PULL_THRESHOLD,
@@ -49,10 +50,12 @@ export function PullToRefresh({
   disabled = false,
   className,
 }: PullToRefreshProps) {
+  const { isOffline } = useNetworkStatus();
   const containerRef = useRef<HTMLDivElement>(null);
   const [pullDistance, setPullDistance] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [offlineFeedback, setOfflineFeedback] = useState(false);
 
   const startXRef = useRef(0);
   const startYRef = useRef(0);
@@ -62,6 +65,11 @@ export function PullToRefresh({
   const crossedThresholdRef = useRef(false);
   const refreshingRef = useRef(false);
   const disabledRef = useRef(disabled);
+  const offlineRef = useRef(isOffline);
+
+  useEffect(() => {
+    offlineRef.current = isOffline;
+  }, [isOffline]);
 
   useEffect(() => {
     disabledRef.current = disabled;
@@ -207,6 +215,26 @@ export function PullToRefresh({
         !refreshingRef.current;
 
       if (shouldRefresh) {
+        if (
+          offlineRef.current ||
+          (typeof navigator !== "undefined" && navigator.onLine === false)
+        ) {
+          trackingRef.current = false;
+          pullingRef.current = false;
+          crossedThresholdRef.current = false;
+          distanceRef.current = PULL_REFRESH_HOLD_DISTANCE;
+          setIsDragging(false);
+          setOfflineFeedback(true);
+          setPullDistance(PULL_REFRESH_HOLD_DISTANCE);
+
+          reloadTimeout = window.setTimeout(() => {
+            setOfflineFeedback(false);
+            setPullDistance(0);
+            distanceRef.current = 0;
+          }, 1400);
+          return;
+        }
+
         trackingRef.current = false;
         pullingRef.current = false;
         refreshingRef.current = true;
@@ -242,13 +270,16 @@ export function PullToRefresh({
   const effectiveDistance = disabled && !isRefreshing ? 0 : pullDistance;
   const phase = getPullPhase(effectiveDistance, isRefreshing);
   const progress = getPullProgress(effectiveDistance);
-  const showIndicator = phase !== "idle";
+  const showIndicator = phase !== "idle" || offlineFeedback;
 
-  const label =
-    phase === "refreshing"
+  const label = offlineFeedback
+    ? "Sem internet — dados locais mantidos"
+    : phase === "refreshing"
       ? "Atualizando..."
       : phase === "ready"
-        ? "Solte para atualizar"
+        ? isOffline
+          ? "Sem conexão no momento"
+          : "Solte para atualizar"
         : "Puxe para atualizar";
 
   return (
@@ -257,7 +288,7 @@ export function PullToRefresh({
       data-pull-to-refresh="true"
       className={cn("relative flex flex-1 flex-col", className)}
     >
-      {/* Indicador flutuante de Pull-to-Refresh */}
+      {/* Floating Pull-to-Refresh indicator */}
       <div
         aria-live="polite"
         className={cn(
@@ -265,31 +296,37 @@ export function PullToRefresh({
           !isDragging && "transition-all duration-200 ease-out"
         )}
         style={{
-          opacity: showIndicator ? Math.max(0.25, progress) : 0,
+          opacity: showIndicator ? Math.max(0.25, offlineFeedback ? 1 : progress) : 0,
           transform: showIndicator
-            ? `translateY(${Math.max(0, effectiveDistance - 44)}px) scale(${0.92 + progress * 0.08})`
+            ? `translateY(${Math.max(0, effectiveDistance - 44)}px) scale(${0.92 + (offlineFeedback ? 1 : progress) * 0.08})`
             : "translateY(-16px) scale(0.9)",
         }}
       >
         <div
           className={cn(
             "flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold shadow-md backdrop-blur-md transition-colors",
-            phase === "ready" || phase === "refreshing"
-              ? "border-brand-200 bg-brand-50/95 text-brand-700 dark:border-brand-800 dark:bg-brand-950/95 dark:text-brand-300"
-              : "border-slate-200/90 bg-white/95 text-slate-600 dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-300"
+            offlineFeedback
+              ? "border-amber-200 bg-amber-50/95 text-amber-800 dark:border-amber-800 dark:bg-amber-950/95 dark:text-amber-200"
+              : phase === "ready" || phase === "refreshing"
+                ? "border-brand-200 bg-brand-50/95 text-brand-700 dark:border-brand-800 dark:bg-brand-950/95 dark:text-brand-300"
+                : "border-slate-200/90 bg-white/95 text-slate-600 dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-300"
           )}
         >
-          <RefreshCw
-            className={cn(
-              "h-3.5 w-3.5 shrink-0",
-              phase === "refreshing" && "animate-spin"
-            )}
-            style={
-              phase !== "refreshing"
-                ? { transform: `rotate(${Math.round(progress * 270)}deg)` }
-                : undefined
-            }
-          />
+          {offlineFeedback ? (
+            <WifiOff className="h-3.5 w-3.5 shrink-0" />
+          ) : (
+            <RefreshCw
+              className={cn(
+                "h-3.5 w-3.5 shrink-0",
+                phase === "refreshing" && "animate-spin"
+              )}
+              style={
+                phase !== "refreshing"
+                  ? { transform: `rotate(${Math.round(progress * 270)}deg)` }
+                  : undefined
+              }
+            />
+          )}
           <span>{label}</span>
         </div>
       </div>

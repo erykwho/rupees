@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { hasValidUnlockCookie } from "@/lib/app-lock";
+import { getUnlockCookieExpirationMs } from "@/lib/app-lock";
 import {
   authErrorResponse,
   requireAuthenticatedUserAllowLocked,
@@ -17,9 +17,10 @@ export async function GET() {
       where: { userId: user.id },
     });
 
-    const unlocked = user.appLockEnabled
-      ? await hasValidUnlockCookie(user.id)
-      : true;
+    const unlockExpiresAtMs = user.appLockEnabled
+      ? await getUnlockCookieExpirationMs(user.id)
+      : null;
+    const unlocked = user.appLockEnabled ? unlockExpiresAtMs !== null : true;
     const remainingLockoutSeconds = getRemainingLockoutSeconds(
       user.appLockLockedUntil
     );
@@ -27,6 +28,10 @@ export async function GET() {
     return NextResponse.json({
       enabled: user.appLockEnabled,
       unlocked,
+      unlockExpiresAt:
+        unlockExpiresAtMs !== null
+          ? new Date(unlockExpiresAtMs).toISOString()
+          : null,
       timeoutMinutes: normalizeTimeoutMinutes(user.appLockTimeoutMinutes),
       requirePinOnly: user.appLockRequirePinOnly,
       hasBiometrics: credentialsCount > 0,

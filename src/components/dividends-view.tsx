@@ -223,9 +223,11 @@ export function DividendsView({ initialData }: DividendsViewProps) {
       : data.monthlyGoalBRL;
 
   async function handleRefresh() {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     setRefreshing(true);
     try {
-      const res = await fetch("/api/dividends?refresh=1");
+      const { resilientFetch } = await import("@/lib/offline/resilient-fetch");
+      const res = await resilientFetch("/api/dividends?refresh=1");
       if (res.ok) {
         const json = (await res.json()) as { data?: DividendDashboardData };
         if (json.data) {
@@ -233,6 +235,8 @@ export function DividendsView({ initialData }: DividendsViewProps) {
         }
       }
       router.refresh();
+    } catch {
+      // Surface via global NetworkStatusBar
     } finally {
       setRefreshing(false);
     }

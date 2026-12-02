@@ -39,8 +39,11 @@ import {
   SavingsGoalsWidget,
   SavingsSummaryWidget,
 } from "@/components/dashboard-widgets/savings-widgets";
+import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
+import { resilientFetch } from "@/lib/offline/resilient-fetch";
+import { usePersistOfflineSnapshot } from "@/lib/offline/snapshot-hooks";
 import { cn } from "@/lib/utils";
 
 interface DashboardViewProps {
@@ -63,6 +66,7 @@ export function DashboardView({
   const router = useRouter();
   const { theme } = useTheme();
   const { isPrivate } = usePrivacy();
+  const { userId, isOffline } = useNetworkStatus();
 
   const [overridePortfolio, setOverridePortfolio] = useState<{
     base: PortfolioSummary | null;
@@ -74,6 +78,14 @@ export function DashboardView({
     overridePortfolio && overridePortfolio.base === initialPortfolioSummary
       ? overridePortfolio.value
       : initialPortfolioSummary;
+
+  usePersistOfflineSnapshot(userId, "home-summary", {
+    portfolioSummary,
+    savingsSummary,
+    monthlySummary,
+    dividendsSummary,
+    pensionSummary,
+  });
 
   const activeWidgets = useMemo(
     () => config.widgets.filter((widget) => widget.enabled),
@@ -90,10 +102,11 @@ export function DashboardView({
   }, [portfolioSummary]);
 
   async function handleRefresh() {
+    if (isOffline) return;
     setRefreshing(true);
     try {
       if (portfolioSummary) {
-        const res = await fetch("/api/portfolio?refresh=1");
+        const res = await resilientFetch("/api/portfolio?refresh=1");
         if (res.ok) {
           const data = (await res.json()) as { summary?: PortfolioSummary };
           if (data.summary) {
@@ -105,6 +118,8 @@ export function DashboardView({
         }
       }
       router.refresh();
+    } catch {
+      // Surface via global NetworkStatusBar
     } finally {
       setRefreshing(false);
     }
