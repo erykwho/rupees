@@ -11,6 +11,7 @@ const VALID_PILLARS = new Set<AuditPillarFilter>([
   "ALL",
   "LONG_TERM",
   "SAVINGS",
+  "MONTHLY",
 ]);
 
 const VALID_ENTITY_TYPES = new Set<AuditEntityTypeKey | "ALL">([
@@ -23,6 +24,7 @@ const VALID_ENTITY_TYPES = new Set<AuditEntityTypeKey | "ALL">([
   "SAVINGS_MOVEMENT",
   "PENSION_PLAN",
   "PENSION_MOVEMENT",
+  "MONTHLY_BUDGET",
 ]);
 
 const VALID_ACTIONS = new Set<AuditActionKey | "ALL">([

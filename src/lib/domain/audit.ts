@@ -31,6 +31,7 @@ import {
   type PensionTaxRegimeKey,
   formatCnpj,
 } from "./pension";
+import { formatMonthShortPtBR } from "./monthly-budget";
 import { MASKED_BRL, MASKED_QTY, MASKED_USD } from "../privacy";
 
 export type AuditEntityTypeKey =
@@ -41,9 +42,10 @@ export type AuditEntityTypeKey =
   | "SAVINGS_GOAL"
   | "SAVINGS_MOVEMENT"
   | "PENSION_PLAN"
-  | "PENSION_MOVEMENT";
+  | "PENSION_MOVEMENT"
+  | "MONTHLY_BUDGET";
 
-export type AuditPillarFilter = "ALL" | "LONG_TERM" | "SAVINGS";
+export type AuditPillarFilter = "ALL" | "LONG_TERM" | "SAVINGS" | "MONTHLY";
 
 export const LONG_TERM_AUDIT_ENTITY_TYPES: AuditEntityTypeKey[] = [
   "ASSET",
@@ -59,6 +61,10 @@ export const SAVINGS_AUDIT_ENTITY_TYPES: AuditEntityTypeKey[] = [
   "SAVINGS_MOVEMENT",
 ];
 
+export const MONTHLY_AUDIT_ENTITY_TYPES: AuditEntityTypeKey[] = [
+  "MONTHLY_BUDGET",
+];
+
 export type AuditActionKey = "CREATE" | "UPDATE" | "DELETE" | "REVERT";
 
 export const AUDIT_ENTITY_LABELS: Record<AuditEntityTypeKey, string> = {
@@ -70,6 +76,7 @@ export const AUDIT_ENTITY_LABELS: Record<AuditEntityTypeKey, string> = {
   SAVINGS_MOVEMENT: "Mov. Caixinhas",
   PENSION_PLAN: "Previdência",
   PENSION_MOVEMENT: "Mov. Previdência",
+  MONTHLY_BUDGET: "Caixa do Mês",
 };
 
 export const AUDIT_ACTION_LABELS: Record<AuditActionKey, string> = {
@@ -214,6 +221,15 @@ export interface PensionMovementSnapshot {
   notes: string | null;
 }
 
+export interface MonthlyBudgetSnapshot {
+  id: string;
+  year: number;
+  month: number;
+  checkingBalance: number;
+  reportDate: string;
+  notes: string | null;
+}
+
 export type AuditSnapshot =
   | AssetSnapshot
   | TransactionSnapshot
@@ -222,7 +238,8 @@ export type AuditSnapshot =
   | SavingsGoalSnapshot
   | SavingsMovementSnapshot
   | PensionPlanSnapshot
-  | PensionMovementSnapshot;
+  | PensionMovementSnapshot
+  | MonthlyBudgetSnapshot;
 
 export interface AuditDiffField {
   key: string;
@@ -996,6 +1013,54 @@ export function computeAuditDiffs(
     return diffs;
   }
 
+  if (entityType === "MONTHLY_BUDGET") {
+    const before = beforeState as MonthlyBudgetSnapshot | null;
+    const after = afterState as MonthlyBudgetSnapshot | null;
+    const diffs: AuditDiffField[] = [];
+
+    const pushIfChanged = (
+      key: string,
+      label: string,
+      same: boolean,
+      beforeStr: string | null,
+      afterStr: string | null,
+      sensitive = false
+    ) => {
+      if (before && after && same) return;
+      if (beforeStr === null && afterStr === null) return;
+      diffs.push({ key, label, before: beforeStr, after: afterStr, sensitive });
+    };
+
+    pushIfChanged(
+      "checkingBalance",
+      "Dinheiro atual",
+      numbersEqual(before?.checkingBalance, after?.checkingBalance),
+      before
+        ? formatMaskedCurrency(before.checkingBalance, "BRL", isPrivate)
+        : null,
+      after
+        ? formatMaskedCurrency(after.checkingBalance, "BRL", isPrivate)
+        : null,
+      true
+    );
+    pushIfChanged(
+      "reportDate",
+      "Data do saldo",
+      before?.reportDate?.slice(0, 10) === after?.reportDate?.slice(0, 10),
+      formatDatePtBR(before?.reportDate),
+      formatDatePtBR(after?.reportDate)
+    );
+    pushIfChanged(
+      "notes",
+      "Observações",
+      (before?.notes ?? "") === (after?.notes ?? ""),
+      before?.notes ?? null,
+      after?.notes ?? null
+    );
+
+    return diffs;
+  }
+
   // GOAL
   const before = beforeState as GoalSnapshot | null;
   const after = afterState as GoalSnapshot | null;
@@ -1234,6 +1299,25 @@ export function buildEventSummary(
     return `${after?.planName ?? entityLabel} · ${preview}${diffs.length > 2 ? ` (+${diffs.length - 2})` : ""}`;
   }
 
+  if (entityType === "MONTHLY_BUDGET") {
+    const before = beforeState as MonthlyBudgetSnapshot | null;
+    const after = afterState as MonthlyBudgetSnapshot | null;
+    const monthLabel = after
+      ? `Caixa · ${formatMonthShortPtBR(after.year, after.month)}`
+      : before
+        ? `Caixa · ${formatMonthShortPtBR(before.year, before.month)}`
+        : entityLabel;
+    const diffs = computeAuditDiffs(entityType, beforeState, afterState, {
+      isPrivate,
+    });
+    if (diffs.length === 0) return `${monthLabel} atualizado`;
+    const preview = diffs
+      .slice(0, 2)
+      .map((d) => `${d.label}: ${d.before ?? "—"} → ${d.after ?? "—"}`)
+      .join(" · ");
+    return `${monthLabel} · ${preview}${diffs.length > 2 ? ` (+${diffs.length - 2})` : ""}`;
+  }
+
   // GOAL
   if (!beforeState && afterState) {
     const goal = afterState as GoalSnapshot;
@@ -1351,6 +1435,14 @@ export function buildRevertDescription(
     return `Restaurar os dados anteriores do lançamento em "${before?.planName ?? ""}".`;
   }
 
+  if (entityType === "MONTHLY_BUDGET") {
+    const before = beforeState as MonthlyBudgetSnapshot | null;
+    const monthLabel = before
+      ? formatMonthShortPtBR(before.year, before.month)
+      : "mês";
+    return `Restaurar o saldo anterior do caixa de ${monthLabel}.`;
+  }
+
   return "Restaurar os percentuais anteriores da alocação.";
 }
 
@@ -1378,6 +1470,18 @@ export function evaluateRevertEligibility(
       canRevert: false,
       reason:
         "O objetivo inicial não pode ser excluído; edite os percentuais se desejar alterá-lo.",
+    };
+  }
+
+  // MONTHLY_BUDGET only supports restoring balance updates (never deleting/recreating full months via audit)
+  if (
+    input.entityType === "MONTHLY_BUDGET" &&
+    (!input.beforeState || !input.afterState)
+  ) {
+    return {
+      canRevert: false,
+      reason:
+        "Apenas alterações do saldo do caixa mensal podem ser revertidas por aqui.",
     };
   }
 

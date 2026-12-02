@@ -771,5 +771,98 @@ describe("buildUndoRedoEntrySummary", () => {
   });
 });
 
+describe("MONTHLY_BUDGET audit diffs, summary, and revert eligibility", () => {
+  const beforeBudget = {
+    id: "mb-1",
+    year: 2026,
+    month: 12,
+    checkingBalance: 5000,
+    reportDate: "2026-12-01T12:00:00.000Z",
+    notes: null,
+  };
+  const afterBudget = {
+    ...beforeBudget,
+    checkingBalance: 4200,
+    reportDate: "2026-12-02T12:00:00.000Z",
+  };
+
+  it("computes privacy-aware diffs, summary, and revert description for checkingBalance updates", () => {
+    const visibleDiffs = computeAuditDiffs(
+      "MONTHLY_BUDGET",
+      beforeBudget,
+      afterBudget,
+      { isPrivate: false }
+    );
+    expect(visibleDiffs.find((d) => d.key === "checkingBalance")).toMatchObject({
+      label: "Dinheiro atual",
+      sensitive: true,
+    });
+    expect(
+      visibleDiffs.find((d) => d.key === "checkingBalance")?.before
+    ).toContain("5.000,00");
+    expect(
+      visibleDiffs.find((d) => d.key === "checkingBalance")?.after
+    ).toContain("4.200,00");
+
+    const privateSummary = buildEventSummary(
+      "MONTHLY_BUDGET",
+      "UPDATE",
+      "Caixa · Dez/2026",
+      beforeBudget,
+      afterBudget,
+      true
+    );
+    expect(privateSummary).toContain("Caixa · Dez/2026");
+    expect(privateSummary).toContain("R$ •••••");
+    expect(privateSummary).not.toContain("5.000,00");
+
+    const revertDesc = buildRevertDescription(
+      "MONTHLY_BUDGET",
+      beforeBudget,
+      afterBudget
+    );
+    expect(revertDesc).toContain("Dez/2026");
+  });
+
+  it("allows reverting MONTHLY_BUDGET updates when month exists and blocks create/delete", () => {
+    expect(
+      evaluateRevertEligibility({
+        entityType: "MONTHLY_BUDGET",
+        action: "UPDATE",
+        beforeState: beforeBudget,
+        afterState: afterBudget,
+        isLatestForEntity: true,
+        isReverted: false,
+        currentEntityExists: true,
+      })
+    ).toEqual({ canRevert: true, reason: null });
+
+    expect(
+      evaluateRevertEligibility({
+        entityType: "MONTHLY_BUDGET",
+        action: "UPDATE",
+        beforeState: beforeBudget,
+        afterState: afterBudget,
+        isLatestForEntity: true,
+        isReverted: false,
+        currentEntityExists: false,
+      }).canRevert
+    ).toBe(false);
+
+    expect(
+      evaluateRevertEligibility({
+        entityType: "MONTHLY_BUDGET",
+        action: "CREATE",
+        beforeState: null,
+        afterState: afterBudget,
+        isLatestForEntity: true,
+        isReverted: false,
+        currentEntityExists: true,
+      }).canRevert
+    ).toBe(false);
+  });
+});
+
+
 
 

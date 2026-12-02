@@ -693,11 +693,11 @@ export function getAboutResourcesCatalog(): AboutResourceDoc[] {
       title: "Histórico de Eventos e Desfazer/Refazer",
       badge: "Auditoria",
       description:
-        "Toda criação, edição, exclusão ou reversão em Ativos, Lançamentos, Metas, Setores, Previdência Privada e Caixinhas gera um evento transacional na mesma operação de banco — permitindo corrigir erros de input na hora ou auditar tudo depois.",
+        "Toda criação, edição, exclusão ou reversão em Ativos, Lançamentos, Metas, Setores, Previdência Privada, Caixinhas e alterações diretas no Caixa do Mês gera um evento transacional na mesma operação de banco — permitindo corrigir erros de input na hora ou auditar tudo depois.",
       bullets: [
-        "Botões globais de Voltar (Desfazer) e Avançar (Refazer) no topo mobile e na barra lateral desktop para desfazer ou refazer em 1 toque as alterações da sessão atual, com aviso flutuante respeitando o Modo Privacidade e atalhos Ctrl/Cmd+Z no desktop.",
-        "Filtro por pilar (Todos, Longo Prazo ou Caixinhas) na linha do tempo de Eventos para revisar decisões sem ruído.",
-        "Alterações rotineiras do Controle do Mês, reordenação visual, aparência e segurança ficam fora da linha do tempo de auditoria.",
+        "Botões globais de Voltar (Desfazer) e Avançar (Refazer) no topo mobile e na barra lateral desktop para desfazer ou refazer em 1 toque as alterações da sessão atual (incluindo o saldo do caixa em /mes), com aviso flutuante respeitando o Modo Privacidade e atalhos Ctrl/Cmd+Z no desktop.",
+        "Filtro por pilar (Todos, Mês, Caixinhas ou Longo Prazo) na linha do tempo de Eventos para revisar decisões sem ruído.",
+        "Alterações rotineiras de receitas, despesas e alocações do Controle do Mês, reordenação visual, aparência e segurança ficam fora da linha do tempo de auditoria.",
         "Suporte a reversão segura de múltiplos passos no mesmo item, movimentações e transferências pareadas.",
       ],
       routes: [

@@ -6,6 +6,7 @@ import {
   AlertCircle,
   ArrowLeftRight,
   ArrowRight,
+  CalendarCheck2,
   CheckCircle2,
   ChevronDown,
   History,
@@ -47,10 +48,12 @@ interface EventsTimelineProps {
 const PILLAR_FILTER_OPTIONS: Array<{
   value: AuditPillarFilter;
   label: string;
+  mobileLabel?: string;
 }> = [
   { value: "ALL", label: "Todos" },
-  { value: "LONG_TERM", label: "Longo Prazo" },
+  { value: "MONTHLY", label: "Mês" },
   { value: "SAVINGS", label: "Caixinhas" },
+  { value: "LONG_TERM", label: "Longo Prazo", mobileLabel: "L. Prazo" },
 ];
 
 const ENTITY_FILTER_OPTIONS: Array<{
@@ -59,14 +62,15 @@ const ENTITY_FILTER_OPTIONS: Array<{
   pillar?: Exclude<AuditPillarFilter, "ALL">;
 }> = [
   { value: "ALL", label: "Todos módulos" },
+  { value: "MONTHLY_BUDGET", label: "Caixa do Mês", pillar: "MONTHLY" },
+  { value: "SAVINGS_GOAL", label: "Caixinhas", pillar: "SAVINGS" },
+  { value: "SAVINGS_MOVEMENT", label: "Mov. Caixinhas", pillar: "SAVINGS" },
   { value: "ASSET", label: "Carteira", pillar: "LONG_TERM" },
   { value: "TRANSACTION", label: "Lançamentos", pillar: "LONG_TERM" },
   { value: "GOAL", label: "Alocação", pillar: "LONG_TERM" },
   { value: "SECTOR_GOAL", label: "Setores", pillar: "LONG_TERM" },
   { value: "PENSION_PLAN", label: "Previdência", pillar: "LONG_TERM" },
   { value: "PENSION_MOVEMENT", label: "Mov. Previdência", pillar: "LONG_TERM" },
-  { value: "SAVINGS_GOAL", label: "Caixinhas", pillar: "SAVINGS" },
-  { value: "SAVINGS_MOVEMENT", label: "Mov. Caixinhas", pillar: "SAVINGS" },
 ];
 
 const ACTION_FILTER_OPTIONS: Array<{
@@ -88,6 +92,7 @@ function getEntityIcon(entityType: AuditEntityTypeKey) {
   if (entityType === "SAVINGS_MOVEMENT") return WalletCards;
   if (entityType === "PENSION_PLAN") return Landmark;
   if (entityType === "PENSION_MOVEMENT") return WalletCards;
+  if (entityType === "MONTHLY_BUDGET") return CalendarCheck2;
   return Target;
 }
 
@@ -122,6 +127,8 @@ function getEntityIconBoxClass(entityType: AuditEntityTypeKey): string {
       return "bg-cyan-50 text-cyan-600 dark:bg-cyan-950/60 dark:text-cyan-400";
     case "PENSION_MOVEMENT":
       return "bg-cyan-50 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300";
+    case "MONTHLY_BUDGET":
+      return "bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400";
   }
 }
 
@@ -393,21 +400,28 @@ export function EventsTimeline({
         </div>
       )}
 
-      {/* Pillar Filter: Todos | Longo Prazo | Caixinhas */}
-      <div className="grid w-full grid-cols-3 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900">
+      {/* Pillar Filter: Todos | Mês | Caixinhas | Longo Prazo */}
+      <div className="grid w-full grid-cols-4 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900">
         {PILLAR_FILTER_OPTIONS.map((opt) => (
           <button
             key={opt.value}
             type="button"
             onClick={() => handleSelectPillar(opt.value)}
             className={cn(
-              "whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition sm:px-4",
+              "whitespace-nowrap rounded-lg px-2 py-1.5 text-[11px] font-semibold transition sm:px-4 sm:text-xs",
               pillarFilter === opt.value
                 ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-800 dark:text-slate-100"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
             )}
           >
-            {opt.label}
+            {opt.mobileLabel ? (
+              <>
+                <span className="sm:hidden">{opt.mobileLabel}</span>
+                <span className="hidden sm:inline">{opt.label}</span>
+              </>
+            ) : (
+              opt.label
+            )}
           </button>
         ))}
       </div>

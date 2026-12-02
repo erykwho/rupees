@@ -41,6 +41,7 @@ enum AuditEntityType {
   SAVINGS_MOVEMENT
   PENSION_PLAN
   PENSION_MOVEMENT
+  MONTHLY_BUDGET
 }
 
 enum AuditAction {
