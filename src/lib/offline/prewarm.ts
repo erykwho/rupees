@@ -1,10 +1,12 @@
 /**
  * Offline cache pre-warming and Service Worker bridge utilities.
- * - Background pre-warming warms the 5 essential routes (`/`, `/mes`, `/caixinhas`,
- *   `/carteira`, `/aporte`) sequentially on good connections (respecting `saveData`,
- *   2G/slow-2G hints, user toggle, and a 30-minute cooldown).
- * - Manual pre-warming (triggered from `/configuracoes`) warms all primary routes
- *   and reports real-time progress.
+ * - Background pre-warming warms all 13 readable screens in two lightweight tiers
+ *   (Tier 1: 5 core routes `/`, `/mes`, `/caixinhas`, `/carteira`, `/aporte`;
+ *   Tier 2: remaining 8 screens including `/eventos`) with bounded concurrency (2),
+ *   low fetch priority, missing-route detection across deploys, and a 30-minute
+ *   full-refresh cooldown (respecting `saveData`, 2G/slow-2G, and user toggle).
+ * - Manual pre-warming (triggered from `/configuracoes`) refreshes all 13 routes
+ *   immediately and reports real-time progress.
  */
 
 import { readPrewarmMeta, writePrewarmMeta } from "@/lib/offline/db";
@@ -33,11 +35,13 @@ export const FULL_PREWARM_ROUTES = [
   "/evolucao",
   "/proventos",
   "/previdencia",
+  "/eventos",
   "/configuracoes",
   "/sobre",
 ] as const;
 
 export const PREWARM_COOLDOWN_MS = 30 * 60 * 1000;
+export const DEFAULT_PREWARM_CONCURRENCY = 2;
 
 export interface ShouldAutoPrewarmParams {
   isOnline: boolean;
@@ -45,38 +49,67 @@ export interface ShouldAutoPrewarmParams {
   prewarmEnabled: boolean;
   connectionHint: ConnectionHint | null;
   lastPrewarmAt: string | null;
+  /** Routes currently present in Cache Storage for this user/build. */
+  cachedRoutes?: readonly string[];
   nowMs?: number;
 }
 
 /**
- * Pure guard deciding whether automatic background pre-warming should run now.
+ * Pure planner deciding which routes (if any) automatic background pre-warming
+ * should fetch right now, always prioritizing Tier 1 (`CORE_PREWARM_ROUTES`)
+ * before Tier 2 (remaining `FULL_PREWARM_ROUTES`).
+ *
+ * - Missing routes (e.g. first visit or right after a new deploy clears prior
+ *   SW caches) bypass the 30-minute full-refresh cooldown so all 13 screens
+ *   become available offline automatically without visiting them manually.
+ * - Once all 13 routes are cached, respects `PREWARM_COOLDOWN_MS` before
+ *   refreshing them again.
  */
-export function shouldRunAutoPrewarm(params: ShouldAutoPrewarmParams): boolean {
+export function computeRoutesToAutoPrewarm(
+  params: ShouldAutoPrewarmParams
+): string[] {
   const {
     isOnline,
     isLockedOffline,
     prewarmEnabled,
     connectionHint,
     lastPrewarmAt,
+    cachedRoutes,
     nowMs = Date.now(),
   } = params;
 
   if (!isOnline || isLockedOffline || !prewarmEnabled) {
-    return false;
+    return [];
   }
 
   if (isConnectionHintSlow(connectionHint)) {
-    return false;
+    return [];
   }
 
-  if (lastPrewarmAt) {
+  const withinCooldown = (() => {
+    if (!lastPrewarmAt) return false;
     const lastMs = Date.parse(lastPrewarmAt);
-    if (Number.isFinite(lastMs) && nowMs - lastMs < PREWARM_COOLDOWN_MS) {
-      return false;
+    return Number.isFinite(lastMs) && nowMs - lastMs < PREWARM_COOLDOWN_MS;
+  })();
+
+  if (withinCooldown) {
+    // Even within cooldown, fill any missing routes (e.g., after a deploy or partial run)
+    if (!cachedRoutes) {
+      return [];
     }
+    const cachedSet = new Set(cachedRoutes);
+    return FULL_PREWARM_ROUTES.filter((route) => !cachedSet.has(route));
   }
 
-  return true;
+  // Cooldown expired or never completed: warm all 13 routes (Tier 1 first, then Tier 2)
+  return [...FULL_PREWARM_ROUTES];
+}
+
+/**
+ * Pure guard deciding whether automatic background pre-warming should run now.
+ */
+export function shouldRunAutoPrewarm(params: ShouldAutoPrewarmParams): boolean {
+  return computeRoutesToAutoPrewarm(params).length > 0;
 }
 
 /**
@@ -165,60 +198,117 @@ export interface PrewarmProgress {
 }
 
 /**
- * Sequentially fetches routes as HTML documents (so the Service Worker caches
- * their full SSR HTML responses under `rupees-pages-<userId>-<version>`).
+ * Fetches routes as HTML documents with bounded concurrency (default 2) and low
+ * priority so the Service Worker caches their full SSR HTML and `/_next/static/**`
+ * subresources under `rupees-pages-<userId>-<version>` and `rupees-static-<version>`.
+ *
+ * Pass `markComplete: false` for single-route opportunistic caching (e.g., current
+ * page on initial load) so it does not stamp `lastPrewarmAt` and skip full prewarm.
  */
 export async function prewarmOfflineRoutes(params: {
   routes: readonly string[];
+  concurrency?: number;
+  markComplete?: boolean;
+  pauseWhenHidden?: boolean;
   signal?: AbortSignal;
   onProgress?: (progress: PrewarmProgress) => void;
   fetchImpl?: typeof fetch;
 }): Promise<string[]> {
-  const { routes, signal, onProgress, fetchImpl = fetch } = params;
+  const {
+    routes,
+    concurrency = DEFAULT_PREWARM_CONCURRENCY,
+    markComplete = true,
+    pauseWhenHidden = false,
+    signal,
+    onProgress,
+    fetchImpl = fetch,
+  } = params;
+
+  if (routes.length === 0) {
+    return [];
+  }
+
+  const effectiveConcurrency = Math.max(1, Math.min(concurrency, routes.length));
   const succeeded: string[] = [];
+  let completed = 0;
+  let nextIndex = 0;
+  let abortedForAuthOrNetwork = false;
 
-  for (let i = 0; i < routes.length; i += 1) {
-    if (signal?.aborted) break;
-    if (typeof navigator !== "undefined" && navigator.onLine === false) break;
+  async function worker() {
+    while (true) {
+      if (abortedForAuthOrNetwork || signal?.aborted) break;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        abortedForAuthOrNetwork = true;
+        break;
+      }
+      if (
+        pauseWhenHidden &&
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
+        abortedForAuthOrNetwork = true;
+        break;
+      }
 
-    const route = routes[i];
-    onProgress?.({
-      completed: i,
-      total: routes.length,
-      currentRoute: route,
-      succeededRoutes: [...succeeded],
-    });
+      const idx = nextIndex;
+      if (idx >= routes.length) break;
+      nextIndex += 1;
 
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10_000);
-      const onOuterAbort = () => controller.abort();
-      signal?.addEventListener("abort", onOuterAbort, { once: true });
+      const route = routes[idx];
+      onProgress?.({
+        completed,
+        total: routes.length,
+        currentRoute: route,
+        succeededRoutes: [...succeeded],
+      });
 
       try {
-        const res = await fetchImpl(route, {
-          method: "GET",
-          credentials: "same-origin",
-          headers: {
-            Accept: "text/html,application/xhtml+xml",
-            "X-Rupees-Prewarm": "1",
-          },
-          signal: controller.signal,
-        });
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 12_000);
+        const onOuterAbort = () => controller.abort();
+        signal?.addEventListener("abort", onOuterAbort, { once: true });
 
-        if (res.ok && !res.redirected) {
-          succeeded.push(route);
-        } else if (res.status === 401 || res.status === 423) {
-          break;
+        try {
+          const requestInit: RequestInit & { priority?: "low" | "auto" | "high" } = {
+            method: "GET",
+            credentials: "same-origin",
+            headers: {
+              Accept: "text/html,application/xhtml+xml",
+              "X-Rupees-Prewarm": "1",
+            },
+            signal: controller.signal,
+            priority: "low",
+          };
+
+          const res = await fetchImpl(route, requestInit);
+
+          if (res.ok && !res.redirected) {
+            succeeded.push(route);
+          } else if (res.status === 401 || res.status === 423) {
+            abortedForAuthOrNetwork = true;
+            break;
+          }
+        } finally {
+          clearTimeout(timeoutId);
+          signal?.removeEventListener("abort", onOuterAbort);
         }
+      } catch {
+        // Skip failing route without breaking remaining prewarm items
       } finally {
-        clearTimeout(timeoutId);
-        signal?.removeEventListener("abort", onOuterAbort);
+        completed += 1;
+        onProgress?.({
+          completed,
+          total: routes.length,
+          currentRoute: route,
+          succeededRoutes: [...succeeded],
+        });
       }
-    } catch {
-      // Skip failing route without breaking remaining prewarm items
     }
   }
+
+  await Promise.all(
+    Array.from({ length: effectiveConcurrency }, () => worker())
+  );
 
   onProgress?.({
     completed: routes.length,
@@ -229,9 +319,17 @@ export async function prewarmOfflineRoutes(params: {
 
   if (succeeded.length > 0) {
     const prev = await readPrewarmMeta();
-    const merged = Array.from(new Set([...prev.cachedRoutes, ...succeeded])).sort();
+    const merged = Array.from(
+      new Set([...prev.cachedRoutes, ...succeeded])
+    ).sort();
+    const allFullRoutesCached = FULL_PREWARM_ROUTES.every((r) =>
+      merged.includes(r)
+    );
     await writePrewarmMeta({
-      lastPrewarmAt: new Date().toISOString(),
+      lastPrewarmAt:
+        markComplete && !abortedForAuthOrNetwork && allFullRoutesCached
+          ? new Date().toISOString()
+          : prev.lastPrewarmAt,
       cachedRoutes: merged,
     });
   }
@@ -240,28 +338,38 @@ export async function prewarmOfflineRoutes(params: {
 }
 
 export async function maybeRunBackgroundPrewarm(params: {
+  userId?: string;
   isOnline: boolean;
   isLockedOffline: boolean;
   connectionHint: ConnectionHint | null;
   signal?: AbortSignal;
 }): Promise<string[]> {
   const prewarmEnabled = readOfflinePrewarmEnabled();
-  const meta = await readPrewarmMeta();
+  const [meta, liveCachedRoutes] = await Promise.all([
+    readPrewarmMeta(),
+    params.userId
+      ? listCachedRoutesFromCacheStorage(params.userId)
+      : Promise.resolve<string[] | undefined>(undefined),
+  ]);
 
-  if (
-    !shouldRunAutoPrewarm({
-      isOnline: params.isOnline,
-      isLockedOffline: params.isLockedOffline,
-      prewarmEnabled,
-      connectionHint: params.connectionHint,
-      lastPrewarmAt: meta.lastPrewarmAt,
-    })
-  ) {
+  const routesToWarm = computeRoutesToAutoPrewarm({
+    isOnline: params.isOnline,
+    isLockedOffline: params.isLockedOffline,
+    prewarmEnabled,
+    connectionHint: params.connectionHint,
+    lastPrewarmAt: meta.lastPrewarmAt,
+    cachedRoutes: liveCachedRoutes,
+  });
+
+  if (routesToWarm.length === 0) {
     return [];
   }
 
   return prewarmOfflineRoutes({
-    routes: CORE_PREWARM_ROUTES,
+    routes: routesToWarm,
+    concurrency: DEFAULT_PREWARM_CONCURRENCY,
+    markComplete: true,
+    pauseWhenHidden: true,
     signal: params.signal,
   });
 }
