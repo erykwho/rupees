@@ -49,6 +49,7 @@ import {
   getAssetClassColor,
 } from "@/lib/domain/types";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
+import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import {
@@ -184,6 +185,7 @@ interface DividendsViewProps {
 
 export function DividendsView({ initialData }: DividendsViewProps) {
   const { isPrivate } = usePrivacy();
+  const { isOffline } = useNetworkStatus();
   const { theme } = useTheme();
   const chartPalette = THEME_DEFINITIONS[theme].chartPalette;
 
@@ -472,7 +474,7 @@ export function DividendsView({ initialData }: DividendsViewProps) {
           <button
             type="button"
             onClick={handleRefresh}
-            disabled={refreshing}
+            disabled={refreshing || isOffline}
             title="Atualizar proventos (B3 + Yahoo)"
             aria-label="Atualizar proventos"
             className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-2xs transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
@@ -603,6 +605,7 @@ export function DividendsView({ initialData }: DividendsViewProps) {
                 id: "est-monthly",
                 label: "Média Mensal Est.",
                 value: maskBRL(estMonthly, isPrivate),
+                copyValue: estMonthly,
                 icon: (
                   <Coins className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                 ),
@@ -614,6 +617,7 @@ export function DividendsView({ initialData }: DividendsViewProps) {
                 id: "received-12m",
                 label: "Recebido 12M",
                 value: maskBRL(received12m, isPrivate),
+                copyValue: received12m,
                 icon: <Calendar className="h-3.5 w-3.5 text-slate-400" />,
                 subtext: `No ano (YTD): ${maskBRL(receivedYtd, isPrivate)}`,
               },
@@ -798,12 +802,12 @@ export function DividendsView({ initialData }: DividendsViewProps) {
                       />
                       <XAxis
                         dataKey="label"
-                        tick={{ fontSize: 10, fill: chartPalette.axisTick }}
+                        tick={{ fontSize: 11, fill: chartPalette.axisTick }}
                         tickLine={false}
                         axisLine={false}
                       />
                       <YAxis
-                        tick={{ fontSize: 10, fill: chartPalette.axisTick }}
+                        tick={{ fontSize: 11, fill: chartPalette.axisTick }}
                         tickLine={false}
                         axisLine={false}
                         width={56}

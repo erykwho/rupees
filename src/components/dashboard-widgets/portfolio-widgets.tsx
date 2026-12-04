@@ -17,6 +17,7 @@ import {
   getAssetClassColor,
   type PortfolioSummary,
 } from "@/lib/domain/types";
+import { CopyableValue } from "@/components/copyable-value";
 import { maskBRL, maskSignedBRL } from "@/lib/privacy";
 import type { ThemeId } from "@/lib/themes";
 import { cn } from "@/lib/utils";
@@ -56,9 +57,13 @@ export function PortfolioSummaryWidget({
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Investido
             </p>
-            <p className="mt-0.5 truncate font-mono text-base font-bold text-slate-900 tabular-nums dark:text-slate-100">
-              {maskBRL(summary.totalInvestedValueBRL, isPrivate)}
-            </p>
+            <CopyableValue
+              value={summary.totalInvestedValueBRL}
+              display={maskBRL(summary.totalInvestedValueBRL, isPrivate)}
+              isPrivate={isPrivate}
+              label="Investido"
+              className="mt-0.5 truncate font-mono text-base font-bold text-slate-900 tabular-nums dark:text-slate-100"
+            />
           </div>
         );
       case "profitLoss":
@@ -68,16 +73,18 @@ export function PortfolioSummaryWidget({
               Lucro / Prejuízo
             </p>
             <div className="mt-0.5 flex flex-wrap items-baseline gap-1.5">
-              <p
+              <CopyableValue
+                value={summary.totalProfitLossBRL}
+                display={maskSignedBRL(summary.totalProfitLossBRL, isPrivate)}
+                isPrivate={isPrivate}
+                label="Lucro / Prejuízo"
                 className={cn(
                   "truncate font-mono text-sm font-bold tabular-nums",
                   isPositivePl
                     ? "text-emerald-700 dark:text-emerald-400"
                     : "text-rose-600 dark:text-rose-400"
                 )}
-              >
-                {maskSignedBRL(summary.totalProfitLossBRL, isPrivate)}
-              </p>
+              />
               <span
                 className={cn(
                   "rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums",
@@ -98,9 +105,13 @@ export function PortfolioSummaryWidget({
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Custo aplicado
             </p>
-            <p className="mt-0.5 truncate font-mono text-sm font-bold text-slate-900 tabular-nums dark:text-slate-100">
-              {maskBRL(summary.totalCostBasisBRL, isPrivate)}
-            </p>
+            <CopyableValue
+              value={summary.totalCostBasisBRL}
+              display={maskBRL(summary.totalCostBasisBRL, isPrivate)}
+              isPrivate={isPrivate}
+              label="Custo aplicado"
+              className="mt-0.5 truncate font-mono text-sm font-bold text-slate-900 tabular-nums dark:text-slate-100"
+            />
           </div>
         );
       case "counts":
@@ -231,9 +242,13 @@ export function RebalanceNextWidget({
                 </div>
               </div>
 
-              <span className="shrink-0 font-mono text-sm font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
-                +{maskBRL(asset.balanceNeededBRL, isPrivate)}
-              </span>
+              <CopyableValue
+                value={asset.balanceNeededBRL}
+                display={`+${maskBRL(asset.balanceNeededBRL, isPrivate)}`}
+                isPrivate={isPrivate}
+                label={`Aporte ${asset.ticker}`}
+                className="shrink-0 font-mono text-sm font-bold text-emerald-700 tabular-nums dark:text-emerald-400"
+              />
             </div>
           ))}
         </div>
@@ -537,9 +552,13 @@ export function DividendsSummaryWidget({
           <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
             Média/mês (12M)
           </p>
-          <p className="mt-0.5 truncate font-mono text-base font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
-            {maskBRL(estMonthly, isPrivate)}
-          </p>
+          <CopyableValue
+            value={estMonthly}
+            display={maskBRL(estMonthly, isPrivate)}
+            isPrivate={isPrivate}
+            label="Média Mensal de Proventos"
+            className="mt-0.5 truncate font-mono text-base font-bold text-emerald-700 tabular-nums dark:text-emerald-400"
+          />
           <p className="truncate font-mono text-[10px] text-slate-400 tabular-nums dark:text-slate-500">
             {maskBRL(estAnnual, isPrivate)}/ano
           </p>

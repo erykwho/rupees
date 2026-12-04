@@ -23,9 +23,16 @@ import { formatPct } from "@/lib/domain/types";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
 import { PrivacyMaskedField } from "@/components/privacy-masked-field";
 import { useTheme } from "@/components/theme-provider";
+import {
+  ZoomableChartContainer,
+  useChartZoom,
+} from "@/components/zoomable-chart";
 import { MASKED_COMPACT, maskBRL } from "@/lib/privacy";
 import { getThemeDefinition } from "@/lib/themes";
 import { cn } from "@/lib/utils";
+
+const getSimRangeLabel = (pt: PensionProjectionYearPoint) =>
+  String(pt.calendarYear);
 
 interface PensionSimulatorTabProps {
   initialBalanceBRL: number;
@@ -173,6 +180,10 @@ export function PensionSimulatorTab({
   );
 
   const { summary, points } = result;
+  const simZoom = useChartZoom(points, {
+    resetKey: `${horizonYears}-${valueBasis}`,
+    getRangeLabel: getSimRangeLabel,
+  });
   const totalRealComposition = Math.max(
     1,
     summary.totalEmployeeRealBRL +
@@ -211,6 +222,10 @@ export function PensionSimulatorTab({
                 : summary.finalNominalNetBRL,
               isPrivate
             ),
+            copyValue:
+              valueBasis === "REAL"
+                ? summary.finalRealNetBRL
+                : summary.finalNominalNetBRL,
             icon: <Sparkles className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />,
             subtext: `Bruto: ${maskBRL(
               valueBasis === "REAL"
@@ -230,6 +245,10 @@ export function PensionSimulatorTab({
                 : summary.estimatedMonthlyNetIncomeNominalBRL,
               isPrivate
             ),
+            copyValue:
+              valueBasis === "REAL"
+                ? summary.estimatedMonthlyNetIncomeRealBRL
+                : summary.estimatedMonthlyNetIncomeNominalBRL,
             icon: <Coins className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />,
             subtext:
               valueBasis === "REAL"
@@ -464,10 +483,35 @@ export function PensionSimulatorTab({
           </div>
         </div>
 
-        <div className="h-64 w-full sm:h-72">
+        <ZoomableChartContainer
+          containerRef={simZoom.containerRef}
+          isZoomed={simZoom.isZoomed}
+          isInteracting={simZoom.isInteracting}
+          rangeLabel={simZoom.rangeLabel}
+          onResetZoom={simZoom.resetZoom}
+          mobileReadout={
+            points.length > 0 ? (
+              <div className="mb-2 flex items-center justify-between rounded-xl border border-slate-200/70 bg-slate-50/70 px-3 py-1.5 text-[11px] dark:border-slate-800 dark:bg-slate-800/40">
+                <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
+                  {points[points.length - 1].calendarYear}
+                </span>
+                <span className="font-mono font-bold text-slate-900 tabular-nums dark:text-slate-100">
+                  Líq.{" "}
+                  {maskBRL(
+                    valueBasis === "REAL"
+                      ? points[points.length - 1].realNetBalanceBRL
+                      : points[points.length - 1].nominalNetBalanceBRL,
+                    isPrivate
+                  )}
+                </span>
+              </div>
+            ) : null
+          }
+          className="h-64 w-full sm:h-72"
+        >
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart
-              data={points}
+              data={simZoom.visibleData}
               margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
             >
               <defs>
@@ -541,7 +585,7 @@ export function PensionSimulatorTab({
               />
             </AreaChart>
           </ResponsiveContainer>
-        </div>
+        </ZoomableChartContainer>
 
         {/* Composition Bar */}
         <div className="mt-4 border-t border-slate-100 pt-3.5 dark:border-slate-800">

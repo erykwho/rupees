@@ -843,12 +843,12 @@ export function DividendSimulatorTab({
                 />
                 <XAxis
                   dataKey="label"
-                  tick={{ fontSize: 10, fill: chartPalette.axisTick }}
+                  tick={{ fontSize: 11, fill: chartPalette.axisTick }}
                   tickLine={false}
                   axisLine={false}
                 />
                 <YAxis
-                  tick={{ fontSize: 10, fill: chartPalette.axisTick }}
+                  tick={{ fontSize: 11, fill: chartPalette.axisTick }}
                   tickLine={false}
                   axisLine={false}
                   width={58}
@@ -880,7 +880,7 @@ export function DividendSimulatorTab({
                         : `Meta ${formatCompactBRL(parsedGoal)}`,
                       position: "insideTopRight",
                       fill: chartPalette.axisTick,
-                      fontSize: 10,
+                      fontSize: 11,
                     }}
                   />
                 )}

@@ -47,6 +47,7 @@ import {
   normalizeTicker,
 } from "@/lib/domain/ticker-validation";
 import { getTodayLocalDateISO } from "@/lib/formatters";
+import { CopyableValue } from "@/components/copyable-value";
 import { usePrivacy } from "@/components/privacy-provider";
 import { maskBRL, maskCurrency, maskQty } from "@/lib/privacy";
 import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
@@ -1629,7 +1630,12 @@ export function PortfolioManager({
 
                       <td className="whitespace-nowrap px-2 py-3.5 text-right font-mono tabular-nums xl:px-3">
                         <div className="font-semibold text-slate-900 dark:text-slate-100">
-                          {maskBRL(a.currentValueBRL, isPrivate)}
+                          <CopyableValue
+                            value={a.currentValueBRL}
+                            display={maskBRL(a.currentValueBRL, isPrivate)}
+                            isPrivate={isPrivate}
+                            label={`Saldo ${a.ticker}`}
+                          />
                         </div>
                         {a.quantity > 0 && !isFixedOrReserve && (
                           <div

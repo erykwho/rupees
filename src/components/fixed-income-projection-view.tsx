@@ -48,6 +48,7 @@ import {
   resolvePropSyncedValue,
 } from "@/lib/formatters";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
+import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import {
@@ -232,6 +233,7 @@ export function FixedIncomeProjectionView({
 }: FixedIncomeProjectionViewProps) {
   const router = useRouter();
   const { isPrivate } = usePrivacy();
+  const { isOffline } = useNetworkStatus();
   const { themeDefinition } = useTheme();
   const { chartPalette } = themeDefinition;
 
@@ -527,7 +529,7 @@ export function FixedIncomeProjectionView({
             <button
               type="button"
               onClick={() => reloadFixedIncome(true)}
-              disabled={refreshingBcb}
+              disabled={refreshingBcb || isOffline}
               title="Atualizar taxas do Banco Central"
               aria-label="Atualizar taxas do Banco Central"
               className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
@@ -686,6 +688,7 @@ export function FixedIncomeProjectionView({
             id: "fi-balance",
             label: "Saldo Atual",
             value: maskBRL(activeTotals.totalValueBRL, isPrivate),
+            copyValue: activeTotals.totalValueBRL,
             icon: (
               <Wallet className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
             ),
@@ -698,6 +701,7 @@ export function FixedIncomeProjectionView({
             id: "fi-monthly",
             label: "Líquido / mês",
             value: `+${maskBRL(activeTotals.monthlyNetBRL, isPrivate)}`,
+            copyValue: activeTotals.monthlyNetBRL,
             icon: (
               <Coins className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
             ),
@@ -707,6 +711,7 @@ export function FixedIncomeProjectionView({
             id: "fi-annual",
             label: "Líquido / ano",
             value: `+${maskBRL(activeTotals.annualNetBRL, isPrivate)}`,
+            copyValue: activeTotals.annualNetBRL,
             icon: (
               <TrendingUp className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
             ),
@@ -716,6 +721,7 @@ export function FixedIncomeProjectionView({
             id: "fi-final",
             label: `Final (${projection.horizonMonths}m)`,
             value: maskBRL(projection.finalPoint.netValueBRL, isPrivate),
+            copyValue: projection.finalPoint.netValueBRL,
             icon: (
               <Landmark className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
             ),

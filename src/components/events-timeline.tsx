@@ -219,9 +219,15 @@ export function EventsTimeline({
     return () => window.clearTimeout(timer);
   }, [query]);
 
+  const activeAbortRef = useRef<AbortController | null>(null);
+
   const fetchEvents = useCallback(
     async (options?: { cursor?: string | null; append?: boolean }) => {
       const append = options?.append ?? false;
+      activeAbortRef.current?.abort();
+      const controller = new AbortController();
+      activeAbortRef.current = controller;
+
       if (append) {
         setLoadingMore(true);
       } else {
@@ -239,11 +245,13 @@ export function EventsTimeline({
 
         const res = await fetch(`/api/events?${params.toString()}`, {
           cache: "no-store",
+          signal: controller.signal,
         });
         const data = await res.json();
         if (!res.ok) {
           throw new Error(data.error ?? "Erro ao carregar eventos");
         }
+        if (controller.signal.aborted) return;
 
         setEvents((prev) =>
           append ? [...prev, ...(data.events as AuditEventDTO[])] : data.events
@@ -251,14 +259,19 @@ export function EventsTimeline({
         setNextCursor(data.nextCursor ?? null);
         setTotalCount(data.totalCount ?? 0);
       } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
         setFeedback({
           type: "error",
           message:
             err instanceof Error ? err.message : "Erro ao carregar eventos.",
         });
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     [pillarFilter, entityFilter, actionFilter, debouncedQuery]
@@ -270,6 +283,9 @@ export function EventsTimeline({
       return;
     }
     void fetchEvents({ append: false });
+    return () => {
+      activeAbortRef.current?.abort();
+    };
   }, [fetchEvents]);
 
   useEffect(() => {

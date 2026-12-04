@@ -44,6 +44,7 @@ import {
 } from "@/lib/domain/pension";
 import { formatPct } from "@/lib/domain/types";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
+import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import {
@@ -248,6 +249,7 @@ export function PensionView({
 }) {
   const router = useRouter();
   const { isPrivate } = usePrivacy();
+  const { isOffline } = useNetworkStatus();
   const { theme } = useTheme();
   const themeCfg = getThemeDefinition(theme);
 
@@ -506,7 +508,7 @@ export function PensionView({
           <button
             type="button"
             onClick={() => reloadData(true)}
-            disabled={refreshing}
+            disabled={refreshing || isOffline}
             title="Atualizar cotas da CVM"
             aria-label="Atualizar cotas da CVM"
             className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-2xs transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
@@ -615,7 +617,7 @@ export function PensionView({
               </span>
               <button
                 type="button"
-                disabled={refreshing}
+                disabled={refreshing || isOffline}
                 onClick={() => reloadData(true)}
                 className="shrink-0 font-semibold text-cyan-700 hover:underline disabled:opacity-50 dark:text-cyan-300"
               >
@@ -632,6 +634,7 @@ export function PensionView({
                 id: "gross",
                 label: "Saldo Bruto",
                 value: maskBRL(totals.grossBalanceBRL, isPrivate),
+                copyValue: totals.grossBalanceBRL,
                 icon: (
                   <Landmark className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />
                 ),
@@ -642,6 +645,7 @@ export function PensionView({
                 id: "pocket",
                 label: "Seu Bolso",
                 value: maskBRL(totals.employeeContributedBRL, isPrivate),
+                copyValue: totals.employeeContributedBRL,
                 icon: (
                   <Wallet className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400" />
                 ),
@@ -654,6 +658,7 @@ export function PensionView({
                 id: "employer",
                 label: "Match Empresa",
                 value: maskBRL(totals.employerContributedBRL, isPrivate),
+                copyValue: totals.employerContributedBRL,
                 icon: (
                   <Building2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                 ),
@@ -672,6 +677,7 @@ export function PensionView({
                 id: "return",
                 label: "Rendimento",
                 value: maskSignedBRL(totals.fundReturnBRL, isPrivate),
+                copyValue: totals.fundReturnBRL,
                 icon:
                   totals.fundReturnBRL >= 0 ? (
                     <TrendingUp className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />

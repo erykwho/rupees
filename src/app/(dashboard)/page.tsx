@@ -211,6 +211,8 @@ export default async function DashboardPage() {
       <DashboardHeaderClient
         showQuickTransactionButton={config.showQuickTransactionButton}
         hasLongTerm={required.longTerm}
+        hasDividends={required.dividends}
+        hasPension={required.pension}
         usdSlot={
           required.longTerm ? (
             <Suspense fallback={null}>

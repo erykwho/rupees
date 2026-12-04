@@ -45,10 +45,14 @@ import { cn } from "@/lib/utils";
 export function DashboardHeaderClient({
   showQuickTransactionButton,
   hasLongTerm,
+  hasDividends = false,
+  hasPension = false,
   usdSlot,
 }: {
   showQuickTransactionButton: boolean;
   hasLongTerm: boolean;
+  hasDividends?: boolean;
+  hasPension?: boolean;
   usdSlot?: React.ReactNode;
 }) {
   const router = useRouter();
@@ -62,8 +66,12 @@ export function DashboardHeaderClient({
     if (isOffline) return;
     setFetching(true);
     try {
-      if (hasLongTerm) {
-        await resilientFetch("/api/portfolio?refresh=1");
+      const jobs: Promise<unknown>[] = [];
+      if (hasLongTerm) jobs.push(resilientFetch("/api/portfolio?refresh=1"));
+      if (hasDividends) jobs.push(resilientFetch("/api/dividends?refresh=1"));
+      if (hasPension) jobs.push(resilientFetch("/api/pension?refresh=1"));
+      if (jobs.length > 0) {
+        await Promise.allSettled(jobs);
       }
       startRefreshTransition(() => {
         router.refresh();

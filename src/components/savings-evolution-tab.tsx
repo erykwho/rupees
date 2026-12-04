@@ -1025,7 +1025,7 @@ export function SavingsEvolutionTab({
                           : `Meta ${formatCompactBRL(singleGoalTargetToPlot)}`,
                         position: "insideTopRight",
                         fill: axisTickFill,
-                        fontSize: 10,
+                        fontSize: 11,
                       }}
                     />
                   )}

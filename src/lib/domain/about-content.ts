@@ -717,7 +717,7 @@ export function getAboutResourcesCatalog(): AboutResourceDoc[] {
       bullets: [
         `${themeCount} temas salvos localmente no dispositivo: ${themeNames}.`,
         "Cores semânticas consistentes em gráficos, classes de ativos e barra do navegador PWA.",
-        "Toque em valores no Controle do Mês, Caixinhas e seus widgets da Home para copiar o número limpo (ex.: 1234,56) sem interferir na ordenação por arraste.",
+        "Toque em valores no Controle do Mês, Caixinhas, Longo Prazo e widgets da Home para copiar o número limpo (ex.: 1234,56) sem interferir na ordenação por arraste.",
         "Modo Privacidade mascara valores monetários em todas as telas e bloqueia a cópia rápida enquanto ativo (os exemplos didáticos desta página usam apenas valores fictícios).",
       ],
       routes: [

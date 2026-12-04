@@ -63,6 +63,7 @@ import {
   EvolutionTooltip,
   formatCompactBRL,
 } from "@/components/evolution/evolution-chart-tooltips";
+import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import {
@@ -147,6 +148,7 @@ export function EvolutionView({
 }: EvolutionViewProps) {
   const { theme, themeDefinition } = useTheme();
   const { isPrivate } = usePrivacy();
+  const { isOffline } = useNetworkStatus();
   const { chartPalette } = themeDefinition;
 
   const [activeTab, setActiveTab] = useState<
@@ -417,7 +419,7 @@ export function EvolutionView({
           <button
             type="button"
             onClick={handleRefresh}
-            disabled={refreshing}
+            disabled={refreshing || isOffline}
             title="Atualizar dados históricos"
             aria-label="Atualizar dados históricos"
             className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-2xs transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
@@ -806,6 +808,7 @@ export function EvolutionView({
                 id: "market-value",
                 label: "Patrimônio Atual",
                 value: maskBRL(kpis.currentMarketValueBRL, isPrivate),
+                copyValue: kpis.currentMarketValueBRL,
                 icon: (
                   <Wallet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                 ),
@@ -822,6 +825,9 @@ export function EvolutionView({
                     : kpis.totalInvestedCostBRL,
                   isPrivate
                 ),
+                copyValue: kpis.isSubPeriod
+                  ? kpis.periodContributionBRL
+                  : kpis.totalInvestedCostBRL,
                 icon: (
                   <Coins className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
                 ),
@@ -835,6 +841,7 @@ export function EvolutionView({
                   ? "Rendimento no Período"
                   : "Rendimento Acumulado",
                 value: maskSignedBRL(gainValue, isPrivate),
+                copyValue: gainValue,
                 icon: isGainPositive ? (
                   <TrendingUp className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                 ) : (

@@ -47,6 +47,7 @@ import {
 } from "@/lib/domain/types";
 import { getTodayLocalDateISO } from "@/lib/formatters";
 import { useNetworkStatus } from "@/components/network-status-provider";
+import { CopyableValue } from "@/components/copyable-value";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import {
@@ -656,9 +657,13 @@ export function ContributionPlanner({
           </div>
 
           <div className="flex shrink-0 items-center gap-2.5">
-            <span className="font-mono text-sm font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
-              {maskBRL(s.investBRL, isPrivate)}
-            </span>
+            <CopyableValue
+              value={s.investBRL}
+              display={maskBRL(s.investBRL, isPrivate)}
+              isPrivate={isPrivate}
+              label={`Aporte ${s.ticker}`}
+              className="font-mono text-sm font-bold text-emerald-700 tabular-nums dark:text-emerald-400"
+            />
             <button
               type="button"
               disabled={isRecording || isRecorded}
@@ -1232,17 +1237,25 @@ export function ContributionPlanner({
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Alocado
             </p>
-            <p className="mt-0.5 truncate font-mono text-sm font-bold text-emerald-700 tabular-nums sm:text-base dark:text-emerald-400">
-              {maskBRL(buyPlan.totalAllocatedBRL, isPrivate)}
-            </p>
+            <CopyableValue
+              value={buyPlan.totalAllocatedBRL}
+              display={maskBRL(buyPlan.totalAllocatedBRL, isPrivate)}
+              isPrivate={isPrivate}
+              label="Total alocado"
+              className="mt-0.5 truncate font-mono text-sm font-bold text-emerald-700 tabular-nums sm:text-base dark:text-emerald-400"
+            />
           </div>
           <div className="min-w-0 px-3 py-2.5 sm:px-4">
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Sobra
             </p>
-            <p className="mt-0.5 truncate font-mono text-sm font-bold text-slate-700 tabular-nums sm:text-base dark:text-slate-200">
-              {maskBRL(buyPlan.remainingBRL, isPrivate)}
-            </p>
+            <CopyableValue
+              value={buyPlan.remainingBRL}
+              display={maskBRL(buyPlan.remainingBRL, isPrivate)}
+              isPrivate={isPrivate}
+              label="Sobra"
+              className="mt-0.5 truncate font-mono text-sm font-bold text-slate-700 tabular-nums sm:text-base dark:text-slate-200"
+            />
           </div>
           <div className="min-w-0 px-3 py-2.5 sm:px-4">
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -1268,9 +1281,13 @@ export function ContributionPlanner({
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Vendas
             </p>
-            <p className="mt-0.5 truncate font-mono text-sm font-bold text-rose-600 tabular-nums sm:text-base dark:text-rose-400">
-              {maskBRL(taxPlan.totalGrossSellBRL, isPrivate)}
-            </p>
+            <CopyableValue
+              value={taxPlan.totalGrossSellBRL}
+              display={maskBRL(taxPlan.totalGrossSellBRL, isPrivate)}
+              isPrivate={isPrivate}
+              label="Vendas brutas"
+              className="mt-0.5 truncate font-mono text-sm font-bold text-rose-600 tabular-nums sm:text-base dark:text-rose-400"
+            />
           </div>
           <div className="min-w-0 px-3 py-2.5 sm:px-4">
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -1291,9 +1308,13 @@ export function ContributionPlanner({
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Compras
             </p>
-            <p className="mt-0.5 truncate font-mono text-sm font-bold text-emerald-700 tabular-nums sm:text-base dark:text-emerald-400">
-              {maskBRL(taxPlan.totalBoughtBRL, isPrivate)}
-            </p>
+            <CopyableValue
+              value={taxPlan.totalBoughtBRL}
+              display={maskBRL(taxPlan.totalBoughtBRL, isPrivate)}
+              isPrivate={isPrivate}
+              label="Compras"
+              className="mt-0.5 truncate font-mono text-sm font-bold text-emerald-700 tabular-nums sm:text-base dark:text-emerald-400"
+            />
           </div>
           <div className="min-w-0 px-3 py-2.5 sm:px-4">
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -1622,9 +1643,13 @@ export function ContributionPlanner({
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2">
-                      <span className="font-mono text-sm font-bold text-rose-600 tabular-nums dark:text-rose-400">
-                        -{maskBRL(s.grossSellBRL, isPrivate)}
-                      </span>
+                      <CopyableValue
+                        value={s.grossSellBRL}
+                        display={`-${maskBRL(s.grossSellBRL, isPrivate)}`}
+                        isPrivate={isPrivate}
+                        label={`Venda ${s.ticker}`}
+                        className="font-mono text-sm font-bold text-rose-600 tabular-nums dark:text-rose-400"
+                      />
                       {isRecorded ? (
                         <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                           <CheckCircle2 className="h-3.5 w-3.5" />

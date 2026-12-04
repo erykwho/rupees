@@ -24,6 +24,7 @@ import {
 } from "@/lib/domain/types";
 import { getTodayLocalDateISO } from "@/lib/formatters";
 import { useNetworkStatus } from "@/components/network-status-provider";
+import { CopyableValue } from "@/components/copyable-value";
 import { usePrivacy } from "@/components/privacy-provider";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Modal } from "@/components/ui/modal";
@@ -766,11 +767,12 @@ export function TransactionsManager({
                         </td>
 
                         <td className="whitespace-nowrap py-3 pl-1.5 pr-3 text-right align-top font-mono font-semibold text-slate-900 tabular-nums dark:text-slate-100">
-                          {maskCurrency(
-                            tx.totalAmount,
-                            tx.asset.currency,
-                            isPrivate
-                          )}
+                          <CopyableValue
+                            value={tx.totalAmount}
+                            currency={tx.asset.currency}
+                            isPrivate={isPrivate}
+                            label={`Total ${tx.asset.ticker}`}
+                          />
                         </td>
                       </tr>
 
@@ -957,11 +959,12 @@ export function TransactionsManager({
                         )}
                       </td>
                       <td className="whitespace-nowrap px-2 py-3.5 text-right font-mono font-semibold text-slate-900 tabular-nums dark:text-slate-100 xl:px-3">
-                        {maskCurrency(
-                          tx.totalAmount,
-                          tx.asset.currency,
-                          isPrivate
-                        )}
+                        <CopyableValue
+                          value={tx.totalAmount}
+                          currency={tx.asset.currency}
+                          isPrivate={isPrivate}
+                          label={`Total ${tx.asset.ticker}`}
+                        />
                       </td>
                       <td className="whitespace-nowrap py-3.5 pl-2 pr-4 text-right xl:pl-3 xl:pr-5">
                         <div className="inline-flex items-center gap-0.5 xl:gap-1">

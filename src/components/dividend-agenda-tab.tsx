@@ -468,12 +468,12 @@ export function DividendAgendaTab({ data, taxMode }: DividendAgendaTabProps) {
                   />
                   <XAxis
                     dataKey="label"
-                    tick={{ fontSize: 10, fill: chartPalette.axisTick }}
+                    tick={{ fontSize: 11, fill: chartPalette.axisTick }}
                     tickLine={false}
                     axisLine={false}
                   />
                   <YAxis
-                    tick={{ fontSize: 10, fill: chartPalette.axisTick }}
+                    tick={{ fontSize: 11, fill: chartPalette.axisTick }}
                     tickLine={false}
                     axisLine={false}
                     width={56}
