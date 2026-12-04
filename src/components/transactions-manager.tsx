@@ -35,7 +35,6 @@ import {
   isNetworkUnavailableError,
   resilientFetch,
 } from "@/lib/offline/resilient-fetch";
-import { usePersistOfflineSnapshot } from "@/lib/offline/snapshot-hooks";
 import { maskCurrency, maskQty } from "@/lib/privacy";
 import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
 import { cn } from "@/lib/utils";
@@ -97,7 +96,7 @@ export function TransactionsManager({
 }: TransactionsManagerProps) {
   const router = useRouter();
   const { isPrivate } = usePrivacy();
-  const { userId, isOffline, enqueueOfflineMutation } = useNetworkStatus();
+  const { isOffline, enqueueOfflineMutation } = useNetworkStatus();
   const [overrideTransactions, setOverrideTransactions] = useState<{
     base: TransactionRow[];
     value: TransactionRow[];
@@ -106,8 +105,6 @@ export function TransactionsManager({
     overrideTransactions && overrideTransactions.base === initialTransactions
       ? overrideTransactions.value
       : initialTransactions;
-
-  usePersistOfflineSnapshot(userId, "transactions", transactions);
 
   useEffect(() => {
     return subscribeOutboxSynced((detail) => {

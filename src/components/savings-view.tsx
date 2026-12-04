@@ -61,7 +61,6 @@ import {
   isNetworkUnavailableError,
   resilientFetch,
 } from "@/lib/offline/resilient-fetch";
-import { usePersistOfflineSnapshot } from "@/lib/offline/snapshot-hooks";
 import { maskBRL, maskSignedBRL } from "@/lib/privacy";
 import {
   SAVINGS_SHOW_CLOSED_STORAGE_KEY,
@@ -167,7 +166,7 @@ function getMovementBadgeClass(type: SavingsMovementTypeKey): string {
 export function SavingsView({ initialSummary }: SavingsViewProps) {
   const router = useRouter();
   const { isPrivate } = usePrivacy();
-  const { userId, isOffline, enqueueOfflineMutation } = useNetworkStatus();
+  const { isOffline, enqueueOfflineMutation } = useNetworkStatus();
 
   const [overrideSummary, setOverrideSummary] = useState<{
     base: SavingsSummary;
@@ -177,8 +176,6 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     overrideSummary && overrideSummary.base === initialSummary
       ? overrideSummary.value
       : initialSummary;
-
-  usePersistOfflineSnapshot(userId, "savings", summary);
 
   const setSummary = useCallback(
     (next: SavingsSummary) => {

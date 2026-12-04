@@ -50,7 +50,6 @@ import {
   isNetworkUnavailableError,
   resilientFetch,
 } from "@/lib/offline/resilient-fetch";
-import { usePersistOfflineSnapshot } from "@/lib/offline/snapshot-hooks";
 import { maskBRL, maskQty, maskUSD } from "@/lib/privacy";
 import {
   emitAuditHistoryChanged,
@@ -147,7 +146,7 @@ export function ContributionPlanner({
   const router = useRouter();
   const { isPrivate } = usePrivacy();
   const { theme } = useTheme();
-  const { userId, isOffline, enqueueOfflineMutation } = useNetworkStatus();
+  const { isOffline, enqueueOfflineMutation } = useNetworkStatus();
 
   const [overrideSummary, setOverrideSummary] = useState<{
     base: PortfolioSummary;
@@ -157,8 +156,6 @@ export function ContributionPlanner({
     overrideSummary && overrideSummary.base === initialSummary
       ? overrideSummary.value
       : initialSummary;
-
-  usePersistOfflineSnapshot(userId, "portfolio", summary);
 
   const normalizedInitialTaxContext = useMemo(
     () => normalizePortfolioTaxContext(initialTaxContext),

@@ -43,7 +43,6 @@ import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import { resilientFetch } from "@/lib/offline/resilient-fetch";
-import { usePersistOfflineSnapshot } from "@/lib/offline/snapshot-hooks";
 import { cn } from "@/lib/utils";
 
 interface DashboardViewProps {
@@ -66,7 +65,7 @@ export function DashboardView({
   const router = useRouter();
   const { theme } = useTheme();
   const { isPrivate } = usePrivacy();
-  const { userId, isOffline } = useNetworkStatus();
+  const { isOffline } = useNetworkStatus();
 
   const [overridePortfolio, setOverridePortfolio] = useState<{
     base: PortfolioSummary | null;
@@ -78,14 +77,6 @@ export function DashboardView({
     overridePortfolio && overridePortfolio.base === initialPortfolioSummary
       ? overridePortfolio.value
       : initialPortfolioSummary;
-
-  usePersistOfflineSnapshot(userId, "home-summary", {
-    portfolioSummary,
-    savingsSummary,
-    monthlySummary,
-    dividendsSummary,
-    pensionSummary,
-  });
 
   const activeWidgets = useMemo(
     () => config.widgets.filter((widget) => widget.enabled),
