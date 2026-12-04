@@ -11,7 +11,6 @@ import {
   Search,
   SlidersHorizontal,
   Trash2,
-  X,
 } from "lucide-react";
 import {
   ALL_ASSET_CLASSES,
@@ -26,6 +25,9 @@ import {
 import { getTodayLocalDateISO } from "@/lib/formatters";
 import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Modal } from "@/components/ui/modal";
+import { useToast } from "@/components/ui/toast-provider";
 import {
   generateOfflineId,
   subscribeOutboxSynced,
@@ -399,18 +401,27 @@ export function TransactionsManager({
     }
   }
 
-  async function handleDelete(tx: TransactionRow) {
+  const { showToast } = useToast();
+  const [confirmDeleteTx, setConfirmDeleteTx] = useState<TransactionRow | null>(
+    null
+  );
+  const [deletingTx, setDeletingTx] = useState(false);
+
+  function handleDelete(tx: TransactionRow) {
     if (isOffline || tx.id.startsWith("off_")) {
-      window.alert(
-        "Remover lançamentos requer internet (para itens criados offline, descarte pela fila offline)."
-      );
+      showToast({
+        channel: "mutation",
+        kind: "info",
+        title: "Remover lançamentos requer internet",
+        detail: "Para itens criados offline, descarte pela fila offline.",
+      });
       return;
     }
-    const confirmed = window.confirm(
-      `Remover lançamento de ${tx.asset.ticker} em ${new Date(tx.date).toLocaleDateString("pt-BR")}?`
-    );
-    if (!confirmed) return;
+    setConfirmDeleteTx(tx);
+  }
 
+  async function executeDelete(tx: TransactionRow) {
+    setDeletingTx(true);
     try {
       const res = await resilientFetch(`/api/transactions/${tx.id}`, {
         method: "DELETE",
@@ -420,11 +431,25 @@ export function TransactionsManager({
           base: initialTransactions,
           value: transactions.filter((item) => item.id !== tx.id),
         });
+        setConfirmDeleteTx(null);
         emitAuditHistoryChanged();
         router.refresh();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        showToast({
+          channel: "mutation",
+          kind: "error",
+          title: data.error || "Erro ao remover lançamento.",
+        });
       }
     } catch (err) {
-      window.alert(getFriendlyNetworkErrorMessage(err));
+      showToast({
+        channel: "mutation",
+        kind: "error",
+        title: getFriendlyNetworkErrorMessage(err),
+      });
+    } finally {
+      setDeletingTx(false);
     }
   }
 
@@ -833,29 +858,21 @@ export function TransactionsManager({
       </div>
 
       {/* Create / Edit Transaction Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs dark:bg-slate-950/70">
-          <div className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                {form.id ? "Editar lançamento" : "Novo lançamento"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:text-slate-500 dark:hover:bg-slate-800"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={form.id ? "Editar lançamento" : "Novo lançamento"}
+        size="md"
+        mobileVariant="sheet"
+        preventClose={saving}
+      >
+        {error && (
+          <div className="mb-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+            {error}
+          </div>
+        )}
 
-            {error && (
-              <div className="mb-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
-                {error}
-              </div>
-            )}
-
-            <form onSubmit={handleSave} className="space-y-4">
+        <form onSubmit={handleSave} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div className="min-w-0">
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -1062,9 +1079,26 @@ export function TransactionsManager({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteTx)}
+        onClose={() => setConfirmDeleteTx(null)}
+        onConfirm={() => {
+          if (confirmDeleteTx) {
+            void executeDelete(confirmDeleteTx);
+          }
+        }}
+        title="Remover lançamento?"
+        description={
+          confirmDeleteTx
+            ? `Remover lançamento de ${confirmDeleteTx.asset.ticker} em ${new Date(confirmDeleteTx.date).toLocaleDateString("pt-BR")}?`
+            : ""
+        }
+        confirmLabel="Remover"
+        tone="danger"
+        loading={deletingTx}
+      />
     </div>
   );
 }

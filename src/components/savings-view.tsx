@@ -68,6 +68,8 @@ import {
   writeShowClosedSavings,
 } from "@/lib/savings-preferences";
 import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 
 const EvolutionTabFallback = () => (
@@ -585,8 +587,16 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     }
   }
 
-  async function handleDeleteGoal(goal: SavingsGoalSummary) {
-    if (!window.confirm(`Excluir a caixinha "${goal.name}"?`)) return;
+  const [confirmDeleteGoal, setConfirmDeleteGoal] =
+    useState<SavingsGoalSummary | null>(null);
+  const [deletingGoal, setDeletingGoal] = useState(false);
+
+  function handleDeleteGoal(goal: SavingsGoalSummary) {
+    setConfirmDeleteGoal(goal);
+  }
+
+  async function executeDeleteGoal(goal: SavingsGoalSummary) {
+    setDeletingGoal(true);
     setFeedback(null);
     try {
       const res = await fetch(`/api/savings/goals/${goal.id}`, {
@@ -600,6 +610,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
         });
         return;
       }
+      setConfirmDeleteGoal(null);
       setGoalModalOpen(false);
       setFeedback({
         type: "success",
@@ -611,6 +622,8 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
         type: "error",
         message: "Erro de conexão ao excluir a caixinha.",
       });
+    } finally {
+      setDeletingGoal(false);
     }
   }
 
@@ -912,7 +925,10 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     }
   }
 
-  async function handleDeleteMovement(movement: SavingsMovementDTO) {
+  const [confirmDeleteMovement, setConfirmDeleteMovement] =
+    useState<SavingsMovementDTO | null>(null);
+
+  function handleDeleteMovement(movement: SavingsMovementDTO) {
     if (isOffline || movement.id.startsWith("off_")) {
       setFeedback({
         type: "error",
@@ -921,11 +937,10 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
       });
       return;
     }
-    const confirmMsg = movement.transferGroupId
-      ? "Esta movimentação faz parte de uma transferência. Excluir os dois lados da transferência?"
-      : `Excluir ${SAVINGS_MOVEMENT_TYPE_LABELS[movement.type].toLowerCase()} de ${movement.goalName}?`;
-    if (!window.confirm(confirmMsg)) return;
+    setConfirmDeleteMovement(movement);
+  }
 
+  async function executeDeleteMovement(movement: SavingsMovementDTO) {
     setDeletingMovementId(movement.id);
     setFeedback(null);
     try {
@@ -940,6 +955,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
         });
         return;
       }
+      setConfirmDeleteMovement(null);
       setFeedback({ type: "success", message: "Movimentação excluída." });
       await refreshSummary();
     } catch (err) {
@@ -2004,24 +2020,15 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
       )}
 
       {/* MODAL: CREATE / EDIT GOAL */}
-      {goalModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-          <div className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {editingGoal ? "Editar caixinha" : "Nova caixinha"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setGoalModalOpen(false)}
-                aria-label="Fechar"
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveGoal} className="mt-4 space-y-3.5">
+      <Modal
+        open={goalModalOpen}
+        onClose={() => setGoalModalOpen(false)}
+        title={editingGoal ? "Editar caixinha" : "Nova caixinha"}
+        size="md"
+        mobileVariant="sheet"
+        preventClose={savingGoal}
+      >
+            <form onSubmit={handleSaveGoal} className="space-y-3.5">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   Nome da caixinha
@@ -2117,30 +2124,19 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                 </div>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* MODAL: NEW MOVEMENT (DEPOSIT | WITHDRAWAL | TRANSFER | YIELD) */}
-      {movementModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-          <div className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                Movimentar caixinha
-              </h2>
-              <button
-                type="button"
-                onClick={() => setMovementModalOpen(false)}
-                aria-label="Fechar"
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
+      <Modal
+        open={movementModalOpen}
+        onClose={() => setMovementModalOpen(false)}
+        title="Movimentar caixinha"
+        size="md"
+        mobileVariant="sheet"
+        preventClose={savingMovement}
+      >
             {/* 4-mode single-row selector */}
-            <div className="mt-3 grid grid-cols-4 gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-950/60">
+            <div className="grid grid-cols-4 gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-950/60">
               {(
                 [
                   { id: "DEPOSIT", label: "Aporte" },
@@ -2346,29 +2342,18 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* MODAL: VEHICLE CREATE / EDIT */}
-      {vehicleModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-          <div className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {editingVehicle ? "Editar produto" : "Novo produto de custódia"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setVehicleModalOpen(false)}
-                aria-label="Fechar"
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveVehicle} className="mt-4 space-y-3.5">
+      <Modal
+        open={vehicleModalOpen}
+        onClose={() => setVehicleModalOpen(false)}
+        title={editingVehicle ? "Editar produto" : "Novo produto de custódia"}
+        size="md"
+        mobileVariant="sheet"
+        preventClose={savingVehicle}
+      >
+            <form onSubmit={handleSaveVehicle} className="space-y-3.5">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   Nome do título / CDB
@@ -2425,32 +2410,19 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* MODAL: EMERGENCY RESERVE CALCULATOR */}
-      {calcModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-          <div className="max-h-[92vh] w-full max-w-lg overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Shield className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                  Calculadora da Reserva de Emergência
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCalcModalOpen(false)}
-                aria-label="Fechar"
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-4 space-y-4">
+      <Modal
+        open={calcModalOpen}
+        onClose={() => setCalcModalOpen(false)}
+        title="Calculadora da Reserva de Emergência"
+        icon={<Shield className="h-4 w-4 text-teal-600 dark:text-teal-400" />}
+        size="lg"
+        mobileVariant="sheet"
+        preventClose={savingCalc}
+      >
+            <div className="space-y-4">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   Gasto mensal médio (R$)
@@ -2641,9 +2613,50 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                 )}
               </div>
             </div>
-          </div>
-        </div>
-      )}
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteGoal)}
+        onClose={() => setConfirmDeleteGoal(null)}
+        onConfirm={() => {
+          if (confirmDeleteGoal) {
+            void executeDeleteGoal(confirmDeleteGoal);
+          }
+        }}
+        title="Excluir caixinha?"
+        description={
+          confirmDeleteGoal
+            ? `Excluir a caixinha "${confirmDeleteGoal.name}"?`
+            : ""
+        }
+        confirmLabel="Excluir"
+        tone="danger"
+        loading={deletingGoal}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteMovement)}
+        onClose={() => setConfirmDeleteMovement(null)}
+        onConfirm={() => {
+          if (confirmDeleteMovement) {
+            void executeDeleteMovement(confirmDeleteMovement);
+          }
+        }}
+        title="Excluir movimentação?"
+        description={
+          confirmDeleteMovement
+            ? confirmDeleteMovement.transferGroupId
+              ? "Esta movimentação faz parte de uma transferência. Excluir os dois lados da transferência?"
+              : `Excluir ${SAVINGS_MOVEMENT_TYPE_LABELS[confirmDeleteMovement.type].toLowerCase()} de ${confirmDeleteMovement.goalName}?`
+            : ""
+        }
+        confirmLabel="Excluir"
+        tone="danger"
+        loading={
+          Boolean(confirmDeleteMovement) &&
+          deletingMovementId === confirmDeleteMovement?.id
+        }
+      />
     </div>
   );
 }

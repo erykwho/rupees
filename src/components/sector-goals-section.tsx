@@ -22,6 +22,7 @@ import {
   getAssetClassColor,
 } from "@/lib/domain/types";
 import { useTheme } from "@/components/theme-provider";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
 import { cn } from "@/lib/utils";
 
@@ -214,7 +215,10 @@ export function SectorGoalsSection({
     }
   }
 
-  async function handleDelete(sector: SectorSummary) {
+  const [confirmDeleteSector, setConfirmDeleteSector] =
+    useState<SectorSummary | null>(null);
+
+  function handleDelete(sector: SectorSummary) {
     if (!sector.id) return;
     setError(null);
     setFeedback(null);
@@ -230,10 +234,11 @@ export function SectorGoalsSection({
       return;
     }
 
-    if (!window.confirm(`Excluir o objetivo do setor "${sector.sector}"?`)) {
-      return;
-    }
+    setConfirmDeleteSector(sector);
+  }
 
+  async function executeDeleteSector(sector: SectorSummary) {
+    if (!sector.id) return;
     setDeletingId(sector.id);
     try {
       const res = await fetch(`/api/sector-goals/${sector.id}`, {
@@ -245,6 +250,7 @@ export function SectorGoalsSection({
         return;
       }
 
+      setConfirmDeleteSector(null);
       setFeedback(`Setor "${sector.sector}" removido.`);
       await reloadSummary();
     } catch {
@@ -563,6 +569,28 @@ export function SectorGoalsSection({
           </div>
         </form>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteSector)}
+        onClose={() => setConfirmDeleteSector(null)}
+        onConfirm={() => {
+          if (confirmDeleteSector) {
+            void executeDeleteSector(confirmDeleteSector);
+          }
+        }}
+        title="Excluir objetivo de setor?"
+        description={
+          confirmDeleteSector
+            ? `Excluir o objetivo do setor "${confirmDeleteSector.sector}"?`
+            : ""
+        }
+        confirmLabel="Excluir"
+        tone="danger"
+        loading={
+          Boolean(confirmDeleteSector) &&
+          deletingId === confirmDeleteSector?.id
+        }
+      />
     </section>
   );
 }

@@ -72,6 +72,8 @@ import {
   emitAuditHistoryChanged,
   subscribeAuditHistoryApplied,
 } from "@/lib/undo-history-bus";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 
 interface MonthlyBudgetViewProps {
@@ -1037,7 +1039,48 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     setPendingBalanceConfirm(target);
   }
 
-  async function handleDeleteIncome(item: MonthlyIncomeItem) {
+  const [confirmDeleteItem, setConfirmDeleteItem] = useState<{
+    kind: "income" | "expense" | "allocation";
+    id: string;
+    name: string;
+  } | null>(null);
+  const [deletingMonthlyItem, setDeletingMonthlyItem] = useState(false);
+
+  async function executeDeleteMonthlyItem(target: {
+    kind: "income" | "expense" | "allocation";
+    id: string;
+    name: string;
+  }) {
+    setDeletingMonthlyItem(true);
+    try {
+      const endpoint =
+        target.kind === "income"
+          ? `/api/monthly-budget/incomes/${target.id}`
+          : target.kind === "expense"
+            ? `/api/monthly-budget/expenses/${target.id}`
+            : `/api/monthly-budget/allocations/${target.id}`;
+      const res = await resilientFetch(endpoint, { method: "DELETE" });
+      if (res.ok) {
+        setConfirmDeleteItem(null);
+        await reloadCurrentMonth();
+      } else {
+        const payload = await res.json().catch(() => ({}));
+        setFeedback({
+          type: "error",
+          message: payload.error ?? "Erro ao excluir item.",
+        });
+      }
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message: getFriendlyNetworkErrorMessage(err),
+      });
+    } finally {
+      setDeletingMonthlyItem(false);
+    }
+  }
+
+  function handleDeleteIncome(item: MonthlyIncomeItem) {
     if (isOffline || item.id.startsWith("off_")) {
       setFeedback({
         type: "error",
@@ -1045,20 +1088,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       });
       return;
     }
-    if (!window.confirm(`Excluir a receita "${item.name}"?`)) return;
-    try {
-      const res = await resilientFetch(`/api/monthly-budget/incomes/${item.id}`, {
-        method: "DELETE",
-      });
-      if (res.ok) {
-        await reloadCurrentMonth();
-      }
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        message: getFriendlyNetworkErrorMessage(err),
-      });
-    }
+    setConfirmDeleteItem({ kind: "income", id: item.id, name: item.name });
   }
 
   // --- EXPENSES ---
@@ -1215,7 +1245,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     setPendingBalanceConfirm(target);
   }
 
-  async function handleDeleteExpense(item: MonthlyExpenseWithShare) {
+  function handleDeleteExpense(item: MonthlyExpenseWithShare) {
     if (isOffline || item.id.startsWith("off_")) {
       setFeedback({
         type: "error",
@@ -1223,20 +1253,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       });
       return;
     }
-    if (!window.confirm(`Excluir a despesa "${item.name}"?`)) return;
-    try {
-      const res = await resilientFetch(`/api/monthly-budget/expenses/${item.id}`, {
-        method: "DELETE",
-      });
-      if (res.ok) {
-        await reloadCurrentMonth();
-      }
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        message: getFriendlyNetworkErrorMessage(err),
-      });
-    }
+    setConfirmDeleteItem({ kind: "expense", id: item.id, name: item.name });
   }
 
   // --- ALLOCATIONS ---
@@ -1413,7 +1430,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     setPendingBalanceConfirm(target);
   }
 
-  async function handleDeleteAllocation(item: MonthlyAllocationItem) {
+  function handleDeleteAllocation(item: MonthlyAllocationItem) {
     if (isOffline || item.id.startsWith("off_")) {
       setFeedback({
         type: "error",
@@ -1421,23 +1438,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       });
       return;
     }
-    if (!window.confirm(`Excluir "${item.name}" do plano do mês?`)) return;
-    try {
-      const res = await resilientFetch(
-        `/api/monthly-budget/allocations/${item.id}`,
-        {
-          method: "DELETE",
-        }
-      );
-      if (res.ok) {
-        await reloadCurrentMonth();
-      }
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        message: getFriendlyNetworkErrorMessage(err),
-      });
-    }
+    setConfirmDeleteItem({ kind: "allocation", id: item.id, name: item.name });
   }
 
   function openAssistedExecuteModal(item: MonthlyAllocationItem) {
@@ -3114,22 +3115,15 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       )}
 
       {/* MODAL: INCOME */}
-      {incomeModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-          <div className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {editingIncome ? "Editar receita" : "Nova receita"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setIncomeModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveIncome} className="mt-4 space-y-3.5">
+      <Modal
+        open={incomeModalOpen}
+        onClose={() => setIncomeModalOpen(false)}
+        title={editingIncome ? "Editar receita" : "Nova receita"}
+        size="md"
+        mobileVariant="sheet"
+        preventClose={savingIncome}
+      >
+            <form onSubmit={handleSaveIncome} className="space-y-3.5">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   Descrição
@@ -3183,27 +3177,18 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* MODAL: EXPENSE */}
-      {expenseModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-          <div className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {editingExpense ? "Editar despesa" : "Nova despesa"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setExpenseModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveExpense} className="mt-4 space-y-3.5">
+      <Modal
+        open={expenseModalOpen}
+        onClose={() => setExpenseModalOpen(false)}
+        title={editingExpense ? "Editar despesa" : "Nova despesa"}
+        size="md"
+        mobileVariant="sheet"
+        preventClose={savingExpense}
+      >
+            <form onSubmit={handleSaveExpense} className="space-y-3.5">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   Descrição
@@ -3295,27 +3280,18 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* MODAL: ALLOCATION */}
-      {allocModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-          <div className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {editingAlloc ? "Editar aporte / saque" : "Novo aporte / saque"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setAllocModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveAlloc} className="mt-4 space-y-3.5">
+      <Modal
+        open={allocModalOpen}
+        onClose={() => setAllocModalOpen(false)}
+        title={editingAlloc ? "Editar aporte / saque" : "Novo aporte / saque"}
+        size="md"
+        mobileVariant="sheet"
+        preventClose={savingAlloc}
+      >
+            <form onSubmit={handleSaveAlloc} className="space-y-3.5">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   Tipo
@@ -3429,35 +3405,26 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* MODAL: ASSISTED 1-CLICK EXECUTE TO CAIXINHAS */}
-      {executeAlloc && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-          <div className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <PiggyBank className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                  {executeAlloc.kind === "SAVINGS_WITHDRAWAL"
-                    ? "Lançar saque na Caixinha"
-                    : "Lançar aporte na Caixinha"}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setExecuteAlloc(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
+      <Modal
+        open={Boolean(executeAlloc)}
+        onClose={() => setExecuteAlloc(null)}
+        title={
+          executeAlloc?.kind === "SAVINGS_WITHDRAWAL"
+            ? "Lançar saque na Caixinha"
+            : "Lançar aporte na Caixinha"
+        }
+        icon={<PiggyBank className="h-4 w-4 text-teal-600 dark:text-teal-400" />}
+        size="md"
+        mobileVariant="sheet"
+        preventClose={executingAlloc}
+      >
+        {executeAlloc && (
             <form
               onSubmit={handleConfirmExecuteToSavings}
-              className="mt-4 space-y-3"
+              className="space-y-3"
             >
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -3663,43 +3630,28 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+        )}
+      </Modal>
 
       {/* MODAL: CONFIRM CHECKING BALANCE ADJUSTMENT */}
-      {pendingBalanceConfirm && budget && balanceConfirmPreview && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="balance-confirm-title"
-            className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <Banknote className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <h2
-                  id="balance-confirm-title"
-                  className="truncate text-base font-bold text-slate-900 dark:text-slate-100"
-                >
-                  {pendingBalanceConfirm.nextCompleted
-                    ? "Ajustar dinheiro atual?"
-                    : "Reverter ajuste no saldo?"}
-                </h2>
-              </div>
-              <button
-                type="button"
-                disabled={confirmingBalanceAction}
-                onClick={() => setPendingBalanceConfirm(null)}
-                aria-label="Fechar"
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950/40">
+      <Modal
+        open={Boolean(pendingBalanceConfirm && budget && balanceConfirmPreview)}
+        onClose={() => setPendingBalanceConfirm(null)}
+        title={
+          pendingBalanceConfirm?.nextCompleted
+            ? "Ajustar dinheiro atual?"
+            : "Reverter ajuste no saldo?"
+        }
+        icon={
+          <Banknote className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+        }
+        size="md"
+        mobileVariant="sheet"
+        preventClose={confirmingBalanceAction}
+      >
+        {pendingBalanceConfirm && budget && balanceConfirmPreview && (
+          <>
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950/40">
               <div className="min-w-0">
                 <span className="inline-block rounded-md bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                   {getBalanceConfirmKindLabel(pendingBalanceConfirm.kind)}
@@ -3802,9 +3754,38 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 Cancelar
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteItem)}
+        onClose={() => setConfirmDeleteItem(null)}
+        onConfirm={() => {
+          if (confirmDeleteItem) {
+            void executeDeleteMonthlyItem(confirmDeleteItem);
+          }
+        }}
+        title={
+          confirmDeleteItem?.kind === "income"
+            ? "Excluir receita?"
+            : confirmDeleteItem?.kind === "expense"
+              ? "Excluir despesa?"
+              : "Excluir item do plano?"
+        }
+        description={
+          confirmDeleteItem
+            ? confirmDeleteItem.kind === "income"
+              ? `Excluir a receita "${confirmDeleteItem.name}"?`
+              : confirmDeleteItem.kind === "expense"
+                ? `Excluir a despesa "${confirmDeleteItem.name}"?`
+                : `Excluir "${confirmDeleteItem.name}" do plano do mês?`
+            : ""
+        }
+        confirmLabel="Excluir"
+        tone="danger"
+        loading={deletingMonthlyItem}
+      />
     </div>
   );
 }

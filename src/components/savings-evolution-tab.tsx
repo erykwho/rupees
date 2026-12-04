@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Archive,
   ArrowDownRight,
@@ -16,7 +16,6 @@ import {
   Sparkles,
   TrendingDown,
   TrendingUp,
-  X,
 } from "lucide-react";
 import {
   Area,
@@ -50,6 +49,7 @@ import {
 } from "@/components/zoomable-chart";
 import { MASKED_COMPACT, maskBRL, maskSignedBRL } from "@/lib/privacy";
 import { getThemeDefinition } from "@/lib/themes";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 
 export interface SavingsEvolutionTabProps {
@@ -448,24 +448,6 @@ export function SavingsEvolutionTab({
     }
     return `${selectedGoalIds.length} caixinhas`;
   }, [isAllSelected, selectedGoalIds, eligibleGoals]);
-
-  useEffect(() => {
-    if (!goalsSheetOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setGoalsSheetOpen(false);
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [goalsSheetOpen]);
 
   function toggleGoalSelection(goalId: string) {
     const exists = selectedGoalIds.includes(goalId);
@@ -1339,33 +1321,24 @@ export function SavingsEvolutionTab({
       )}
 
       {/* Mobile Bottom Sheet for Caixinhas Multi-Select */}
-      {goalsSheetOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 backdrop-blur-[1px] md:hidden"
-          onClick={() => setGoalsSheetOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Filtrar caixinhas"
-            onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[82vh] w-full flex-col rounded-t-2xl border-t border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900"
+      <Modal
+        open={goalsSheetOpen}
+        onClose={() => setGoalsSheetOpen(false)}
+        title="Filtrar Caixinhas"
+        ariaLabel="Filtrar caixinhas"
+        size="md"
+        mobileVariant="sheet"
+        bodyClassName="space-y-2"
+        footer={
+          <button
+            type="button"
+            onClick={() => setGoalsSheetOpen(false)}
+            className="w-full rounded-xl bg-brand-600 py-2.5 text-xs font-semibold text-white hover:bg-brand-700"
           >
-            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-slate-800">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Filtrar Caixinhas
-              </h3>
-              <button
-                type="button"
-                onClick={() => setGoalsSheetOpen(false)}
-                aria-label="Fechar filtros"
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
+            Aplicar
+          </button>
+        }
+      >
               <button
                 type="button"
                 onClick={() => onSelectedGoalIdsChange([])}
@@ -1461,20 +1434,7 @@ export function SavingsEvolutionTab({
                   </button>
                 </div>
               )}
-            </div>
-
-            <div className="border-t border-slate-100 p-3 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => setGoalsSheetOpen(false)}
-                className="w-full rounded-xl bg-brand-600 py-2.5 text-xs font-semibold text-white hover:bg-brand-700"
-              >
-                Aplicar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      </Modal>
     </div>
   );
 }

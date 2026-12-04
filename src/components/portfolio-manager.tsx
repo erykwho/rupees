@@ -50,6 +50,8 @@ import { getTodayLocalDateISO } from "@/lib/formatters";
 import { usePrivacy } from "@/components/privacy-provider";
 import { maskBRL, maskCurrency, maskQty } from "@/lib/privacy";
 import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 
 interface PortfolioManagerProps {
@@ -551,12 +553,16 @@ export function PortfolioManager({
     await submitAsset(false);
   }
 
-  async function handleDeleteAsset(asset: AssetSummary) {
-    const confirmed = window.confirm(
-      `Excluir ${asset.ticker} e todos os seus lançamentos? Se preferir manter o histórico, edite o ativo e desmarque "Ativo na carteira".`
-    );
-    if (!confirmed) return;
+  const [confirmDeleteAsset, setConfirmDeleteAsset] =
+    useState<AssetSummary | null>(null);
+  const [deletingAsset, setDeletingAsset] = useState(false);
 
+  function handleDeleteAsset(asset: AssetSummary) {
+    setConfirmDeleteAsset(asset);
+  }
+
+  async function executeDeleteAsset(asset: AssetSummary) {
+    setDeletingAsset(true);
     setPageError(null);
     try {
       const res = await fetch(`/api/assets/${asset.id}`, { method: "DELETE" });
@@ -565,9 +571,12 @@ export function PortfolioManager({
         setPageError(data.error ?? "Erro ao excluir ativo.");
         return;
       }
+      setConfirmDeleteAsset(null);
       await reloadPortfolio();
     } catch {
       setPageError("Erro de conexão ao excluir ativo.");
+    } finally {
+      setDeletingAsset(false);
     }
   }
 
@@ -1636,27 +1645,19 @@ export function PortfolioManager({
       </div>
 
       {/* Create / Edit Asset Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs dark:bg-slate-950/70">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                {form.id ? `Editar ${form.ticker}` : "Adicionar ativo"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:text-slate-500 dark:hover:bg-slate-800"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {error && (
-              <div className="mb-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
-                {error}
-              </div>
-            )}
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={form.id ? `Editar ${form.ticker}` : "Adicionar ativo"}
+        size="md"
+        mobileVariant="sheet"
+        preventClose={saving}
+      >
+        {error && (
+          <div className="mb-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+            {error}
+          </div>
+        )}
 
             {yahooUnavailableError && (
               <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
@@ -2197,32 +2198,25 @@ export function PortfolioManager({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* Quick Balance Update Modal (Fixed Income / Reserve) */}
-      {balanceModalAsset && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs dark:bg-slate-950/70">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900">
-            <div className="mb-3 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <SlidersHorizontal className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                  Saldo — {balanceModalAsset.ticker}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setBalanceModalAsset(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:text-slate-500 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      <Modal
+        open={Boolean(balanceModalAsset)}
+        onClose={() => setBalanceModalAsset(null)}
+        title={balanceModalAsset ? `Saldo — ${balanceModalAsset.ticker}` : ""}
+        icon={
+          <SlidersHorizontal className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+        }
+        size="sm"
+        mobileVariant="sheet"
+        preventClose={savingBalance}
+      >
+        {balanceModalAsset && (
+          <>
             <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
               Atual:{" "}
-              <strong className="font-mono text-slate-800 dark:text-slate-200">
+              <strong className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
                 {maskBRL(balanceModalAsset.currentValueBRL, isPrivate)}
               </strong>
             </p>
@@ -2270,9 +2264,30 @@ export function PortfolioManager({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteAsset)}
+        onClose={() => setConfirmDeleteAsset(null)}
+        onConfirm={() => {
+          if (confirmDeleteAsset) {
+            void executeDeleteAsset(confirmDeleteAsset);
+          }
+        }}
+        title={
+          confirmDeleteAsset ? `Excluir ${confirmDeleteAsset.ticker}?` : ""
+        }
+        description={
+          confirmDeleteAsset
+            ? `Excluir ${confirmDeleteAsset.ticker} e todos os seus lançamentos? Se preferir manter o histórico, edite o ativo e desmarque "Ativo na carteira".`
+            : ""
+        }
+        confirmLabel="Excluir ativo"
+        tone="danger"
+        loading={deletingAsset}
+      />
     </div>
   );
 }

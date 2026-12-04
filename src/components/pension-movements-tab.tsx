@@ -8,7 +8,6 @@ import {
   Scale,
   Trash2,
   Upload,
-  X,
 } from "lucide-react";
 import {
   PENSION_MOVEMENT_TYPE_LABELS,
@@ -17,6 +16,8 @@ import {
   type PensionPlanSummary,
 } from "@/lib/domain/pension";
 import { maskBRL, maskSignedBRL } from "@/lib/privacy";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 
 interface PensionMovementsTabProps {
@@ -399,51 +400,38 @@ export function PensionMovementsTab({
       )}
 
       {/* Delete Confirm Modal */}
-      {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              Excluir lançamento?
-            </h3>
-            <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          setDeleteError(null);
+          setDeleteTarget(null);
+        }}
+        onConfirm={() => void handleDelete()}
+        title="Excluir lançamento?"
+        description={
+          deleteTarget ? (
+            <>
               Esta ação removerá{" "}
               <strong>{PENSION_MOVEMENT_TYPE_LABELS[deleteTarget.type]}</strong>{" "}
               em <strong>{deleteTarget.planName}</strong> (
               {formatDateBR(deleteTarget.date)}). Você poderá reverter pela tela
               de Eventos.
+            </>
+          ) : (
+            ""
+          )
+        }
+        details={
+          deleteError ? (
+            <p className="text-xs font-medium text-rose-700 dark:text-rose-300">
+              {deleteError}
             </p>
-            {deleteError && (
-              <div
-                role="alert"
-                className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
-              >
-                {deleteError}
-              </div>
-            )}
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setDeleteError(null);
-                  setDeleteTarget(null);
-                }}
-                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={handleDelete}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
-              >
-                {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Excluir
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          ) : undefined
+        }
+        confirmLabel="Excluir"
+        tone="danger"
+        loading={deleting}
+      />
     </div>
   );
 }
@@ -649,35 +637,50 @@ function PensionMovementModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-xs sm:items-center sm:p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={isEdit ? "Editar lançamento" : "Novo lançamento"}
-        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-900"
-      >
-        <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">
-          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            {isEdit
-              ? "Editar Lançamento"
-              : isReconcile
-                ? "Conciliar com Extrato"
-                : "Novo Lançamento"}
-          </h2>
+    <Modal
+      open
+      onClose={onClose}
+      title={
+        isEdit
+          ? "Editar Lançamento"
+          : isReconcile
+            ? "Conciliar com Extrato"
+            : "Novo Lançamento"
+      }
+      ariaLabel={isEdit ? "Editar lançamento" : "Novo lançamento"}
+      size="lg"
+      mobileVariant="sheet"
+      preventClose={submitting}
+      footer={
+        <div className="flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fechar modal"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            disabled={submitting}
+            className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
-            <X className="h-4 w-4" />
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="pension-movement-form"
+            disabled={submitting}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-brand-700 disabled:opacity-60"
+          >
+            {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {isEdit
+              ? "Salvar alterações"
+              : isReconcile
+                ? "Aplicar conciliação"
+                : "Registrar"}
           </button>
         </div>
-
+      }
+    >
         <form
           id="pension-movement-form"
           onSubmit={handleSubmit}
-          className="flex-1 space-y-3.5 overflow-y-auto px-4 py-4 sm:px-5"
+          className="space-y-3.5"
         >
           {!isEdit && (
             <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100/70 p-1 dark:border-slate-800 dark:bg-slate-950">
@@ -964,30 +967,6 @@ function PensionMovementModal({
             />
           </div>
         </form>
-
-        <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-4 py-3 sm:px-5 dark:border-slate-800">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-          >
-            Cancelar
-          </button>
-          <button
-            type="submit"
-            form="pension-movement-form"
-            disabled={submitting}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-brand-700 disabled:opacity-60"
-          >
-            {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {isEdit
-              ? "Salvar alterações"
-              : isReconcile
-                ? "Aplicar conciliação"
-                : "Registrar"}
-          </button>
-        </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

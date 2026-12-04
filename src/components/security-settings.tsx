@@ -23,6 +23,7 @@ import {
   APP_LOCK_TIMEOUT_OPTIONS,
   type AppLockTimeoutMinutes,
 } from "@/lib/domain/security";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { cn } from "@/lib/utils";
 
 interface CredentialItem {
@@ -400,6 +401,9 @@ export function SecuritySettings({
     }
   }
 
+  const [confirmDeleteCred, setConfirmDeleteCred] =
+    useState<CredentialItem | null>(null);
+
   async function handleDeleteCredential(id: string) {
     setFeedback(null);
     setBusyAction(`delete:${id}`);
@@ -416,6 +420,7 @@ export function SecuritySettings({
         return;
       }
       setCredentials((prev) => prev.filter((item) => item.id !== id));
+      setConfirmDeleteCred(null);
       setFeedback({
         type: "success",
         text: "Dispositivo removido.",
@@ -836,7 +841,7 @@ export function SecuritySettings({
                       <button
                         type="button"
                         disabled={busyAction !== null}
-                        onClick={() => void handleDeleteCredential(cred.id)}
+                        onClick={() => setConfirmDeleteCred(cred)}
                         title="Remover dispositivo"
                         aria-label={`Remover ${cred.deviceName}`}
                         className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
@@ -855,6 +860,28 @@ export function SecuritySettings({
           </>
         )}
       </section>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteCred)}
+        onClose={() => setConfirmDeleteCred(null)}
+        onConfirm={() => {
+          if (confirmDeleteCred) {
+            void handleDeleteCredential(confirmDeleteCred.id);
+          }
+        }}
+        title="Remover dispositivo biométrico?"
+        description={
+          confirmDeleteCred
+            ? `Tem certeza que deseja remover "${confirmDeleteCred.deviceName}"? Você precisará usar o PIN ou cadastrar novamente a biometria neste aparelho.`
+            : ""
+        }
+        confirmLabel="Remover dispositivo"
+        tone="danger"
+        loading={
+          Boolean(confirmDeleteCred) &&
+          busyAction === `delete:${confirmDeleteCred?.id}`
+        }
+      />
     </div>
   );
 }

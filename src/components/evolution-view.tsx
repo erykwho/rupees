@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -21,7 +21,6 @@ import {
   TrendingDown,
   TrendingUp,
   Wallet,
-  X,
 } from "lucide-react";
 import {
   Area,
@@ -67,6 +66,7 @@ import {
 } from "@/components/zoomable-chart";
 import { MASKED_COMPACT, maskBRL, maskSignedBRL } from "@/lib/privacy";
 import type { ThemeId } from "@/lib/themes";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 
 const TabLoadingFallback = () => (
@@ -552,25 +552,6 @@ export function EvolutionView({
     }
     return `${selectedClasses.length} classes`;
   }, [isTotalSelected, selectedClasses]);
-
-  useEffect(() => {
-    if (!classesSheetOpen) return;
-
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setClassesSheetOpen(false);
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [classesSheetOpen]);
 
   function toggleClass(cls: EvolutionSeriesKey) {
     setSelectedClasses((prev) => {
@@ -1667,43 +1648,26 @@ export function EvolutionView({
       </div>
 
       {/* Mobile Classes Bottom Sheet */}
-      {activeTab === "HISTORICO" && classesSheetOpen && (
-        <div className="fixed inset-0 z-50 md:hidden">
-          <div
+      <Modal
+        open={activeTab === "HISTORICO" && classesSheetOpen}
+        onClose={() => setClassesSheetOpen(false)}
+        title="Classes de Ativo"
+        subtitle={selectionDescription}
+        ariaLabel="Selecionar classes de ativo"
+        size="md"
+        mobileVariant="sheet"
+        bodyClassName="space-y-1.5"
+        footer={
+          <button
+            type="button"
             onClick={() => setClassesSheetOpen(false)}
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs dark:bg-slate-950/70"
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Selecionar classes de ativo"
-            className="pb-safe fixed inset-x-0 bottom-0 flex max-h-[82vh] flex-col rounded-t-2xl border-t border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+            className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200"
           >
-            <div className="flex justify-center pt-2.5 pb-1">
-              <span className="h-1 w-10 rounded-full bg-slate-200 dark:bg-slate-700" />
-            </div>
-
-            <div className="flex items-center justify-between border-b border-slate-100 px-4 pb-3 pt-1 dark:border-slate-800">
-              <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Classes de Ativo
-                </h2>
-                <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                  {selectionDescription}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setClassesSheetOpen(false)}
-                aria-label="Fechar filtro de classes"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 space-y-1.5 overflow-y-auto px-4 py-3">
-              {/* Total option */}
+            Concluir
+          </button>
+        }
+      >
+        {/* Total option */}
               <button
                 type="button"
                 onClick={() => setSelectedClasses([])}
@@ -1871,20 +1835,7 @@ export function EvolutionView({
                   </span>
                 </button>
               </div>
-            </div>
-
-            <div className="border-t border-slate-100 px-4 py-3 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => setClassesSheetOpen(false)}
-                className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200"
-              >
-                Concluir
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      </Modal>
     </>
   );
 }

@@ -56,6 +56,8 @@ import {
 import { MASKED_COMPACT, maskBRL, maskSignedBRL } from "@/lib/privacy";
 import { getThemeDefinition } from "@/lib/themes";
 import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 
 const SimulatorLoadingFallback = () => (
@@ -1092,108 +1094,87 @@ export function PensionView({
       )}
 
       {/* PGBL Annual Income Modal */}
-      {incomeModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Renda Bruta Tributável Anual
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIncomeModalOpen(false)}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Usada apenas para calcular o teto de dedução de 12% do PGBL (não
-              inclua 13º salário nem PLR, pois têm tributação exclusiva).
+      <Modal
+        open={incomeModalOpen}
+        onClose={() => setIncomeModalOpen(false)}
+        title="Renda Bruta Tributável Anual"
+        size="sm"
+        mobileVariant="sheet"
+        preventClose={savingIncome}
+      >
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Usada apenas para calcular o teto de dedução de 12% do PGBL (não
+          inclua 13º salário nem PLR, pois têm tributação exclusiva).
+        </p>
+        <form onSubmit={handleSaveIncome} className="mt-3 space-y-3">
+          {incomeError && (
+            <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+              {incomeError}
             </p>
-            <form onSubmit={handleSaveIncome} className="mt-3 space-y-3">
-              {incomeError && (
-                <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
-                  {incomeError}
-                </p>
-              )}
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Renda anual tributável (R$)
-                </label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={incomeInput}
-                  onChange={(e) => setIncomeInput(e.target.value)}
-                  placeholder="Ex.: 180000"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                />
-              </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIncomeModalOpen(false)}
-                  className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-300"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingIncome}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
-                >
-                  {savingIncome && (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  )}
-                  Salvar
-                </button>
-              </div>
-            </form>
+          )}
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Renda anual tributável (R$)
+            </label>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={incomeInput}
+              onChange={(e) => setIncomeInput(e.target.value)}
+              placeholder="Ex.: 180000"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            />
           </div>
-        </div>
-      )}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setIncomeModalOpen(false)}
+              className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-300"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={savingIncome}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
+            >
+              {savingIncome && (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              )}
+              Salvar
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Delete Plan Confirmation Modal */}
-      {deletePlanTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              Excluir fundo?
-            </h3>
-            <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+      <ConfirmDialog
+        open={Boolean(deletePlanTarget)}
+        onClose={() => setDeletePlanTarget(null)}
+        onConfirm={() => void handleDeletePlan()}
+        title="Excluir fundo?"
+        description={
+          deletePlanTarget ? (
+            <>
               Deseja excluir <strong>{deletePlanTarget.name}</strong>? Fundos
               que já possuem lançamentos devem ser arquivados para preservar o
               histórico.
+            </>
+          ) : (
+            ""
+          )
+        }
+        details={
+          deletePlanError ? (
+            <p className="text-xs font-medium text-rose-700 dark:text-rose-300">
+              {deletePlanError}
             </p>
-            {deletePlanError && (
-              <p className="mt-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
-                {deletePlanError}
-              </p>
-            )}
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeletePlanTarget(null)}
-                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-300"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={deletingPlan}
-                onClick={handleDeletePlan}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
-              >
-                {deletingPlan && (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                )}
-                Excluir
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          ) : undefined
+        }
+        confirmLabel="Excluir"
+        tone="danger"
+        loading={deletingPlan}
+      />
     </div>
   );
 }

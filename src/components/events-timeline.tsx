@@ -33,6 +33,8 @@ import {
   computeAuditDiffs,
 } from "@/lib/domain/audit";
 import { usePrivacy } from "@/components/privacy-provider";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { PILLAR_STYLES } from "@/lib/pillar-styles";
 import {
   emitAuditHistoryChanged,
   subscribeAuditHistoryApplied,
@@ -112,23 +114,21 @@ function getActionBadgeClass(action: AuditActionKey): string {
 function getEntityIconBoxClass(entityType: AuditEntityTypeKey): string {
   switch (entityType) {
     case "ASSET":
-      return "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400";
+      return PILLAR_STYLES.LONG_TERM.iconBox;
     case "TRANSACTION":
       return "bg-violet-50 text-violet-600 dark:bg-violet-950/60 dark:text-violet-400";
     case "GOAL":
       return "bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400";
     case "SECTOR_GOAL":
-      return "bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400";
-    case "SAVINGS_GOAL":
-      return "bg-teal-50 text-teal-600 dark:bg-teal-950/60 dark:text-teal-400";
-    case "SAVINGS_MOVEMENT":
       return "bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400";
+    case "SAVINGS_GOAL":
+    case "SAVINGS_MOVEMENT":
+      return PILLAR_STYLES.TOMORROW.iconBox;
     case "PENSION_PLAN":
-      return "bg-cyan-50 text-cyan-600 dark:bg-cyan-950/60 dark:text-cyan-400";
     case "PENSION_MOVEMENT":
-      return "bg-cyan-50 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300";
+      return PILLAR_STYLES.PENSION.iconBox;
     case "MONTHLY_BUDGET":
-      return "bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400";
+      return PILLAR_STYLES.TODAY.iconBox;
   }
 }
 
@@ -712,112 +712,68 @@ export function EventsTimeline({
       )}
 
       {/* Revert Confirmation Modal */}
-      {confirmEvent && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-4 backdrop-blur-xs sm:items-center"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="revert-modal-title"
-        >
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3
-                  id="revert-modal-title"
-                  className="text-base font-bold text-slate-900 dark:text-slate-100"
-                >
-                  Reverter {confirmEvent.entityLabel}?
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {AUDIT_ENTITY_LABELS[confirmEvent.entityType]}
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={reverting}
-                onClick={() => setConfirmEvent(null)}
-                aria-label="Fechar modal"
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
+      <ConfirmDialog
+        open={Boolean(confirmEvent)}
+        onClose={() => setConfirmEvent(null)}
+        onConfirm={() => void handleConfirmRevert()}
+        title={confirmEvent ? `Reverter ${confirmEvent.entityLabel}?` : ""}
+        description={
+          confirmEvent ? (
+            <div className="space-y-1">
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                {AUDIT_ENTITY_LABELS[confirmEvent.entityType]}
+              </p>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                {buildRevertDescription(
+                  confirmEvent.entityType,
+                  confirmEvent.beforeState,
+                  confirmEvent.afterState
+                )}
+              </p>
             </div>
-
-            <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">
-              {buildRevertDescription(
-                confirmEvent.entityType,
-                confirmEvent.beforeState,
-                confirmEvent.afterState
-              )}
-            </p>
-
-            {confirmDiffs.length > 0 && (
-              <div className="mt-3 max-h-52 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
-                {confirmDiffs.map((field) => (
-                  <div
-                    key={field.key}
-                    className="flex flex-wrap items-center justify-between gap-2 text-xs"
-                  >
-                    <span className="font-medium text-slate-500 dark:text-slate-400">
-                      {field.label}
-                    </span>
-                    <span className="flex items-center gap-1.5 font-mono text-[11px] font-medium">
-                      {field.before !== null && field.after !== null ? (
-                        <>
-                          <span className="text-slate-500 line-through">
-                            {field.before}
-                          </span>
-                          <ArrowRight className="h-3 w-3 text-slate-400" />
-                          <span className="text-emerald-700 dark:text-emerald-400">
-                            {field.after}
-                          </span>
-                        </>
-                      ) : field.after !== null ? (
+          ) : null
+        }
+        details={
+          confirmDiffs.length > 0 ? (
+            <div className="max-h-52 space-y-1.5 overflow-y-auto">
+              {confirmDiffs.map((field) => (
+                <div
+                  key={field.key}
+                  className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <span className="font-medium text-slate-500 dark:text-slate-400">
+                    {field.label}
+                  </span>
+                  <span className="flex items-center gap-1.5 font-mono text-[11px] font-medium tabular-nums">
+                    {field.before !== null && field.after !== null ? (
+                      <>
+                        <span className="text-slate-500 line-through">
+                          {field.before}
+                        </span>
+                        <ArrowRight className="h-3 w-3 text-slate-400" />
                         <span className="text-emerald-700 dark:text-emerald-400">
                           {field.after}
                         </span>
-                      ) : (
-                        <span className="text-rose-700 dark:text-rose-400">
-                          Remover: {field.before}
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="mt-4 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={reverting}
-                onClick={() => setConfirmEvent(null)}
-                className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={reverting}
-                onClick={() => void handleConfirmRevert()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-amber-700 disabled:opacity-60"
-              >
-                {reverting ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Revertendo...
-                  </>
-                ) : (
-                  <>
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Reverter
-                  </>
-                )}
-              </button>
+                      </>
+                    ) : field.after !== null ? (
+                      <span className="text-emerald-700 dark:text-emerald-400">
+                        {field.after}
+                      </span>
+                    ) : (
+                      <span className="text-rose-700 dark:text-rose-400">
+                        Remover: {field.before}
+                      </span>
+                    )}
+                  </span>
+                </div>
+              ))}
             </div>
-          </div>
-        </div>
-      )}
+          ) : undefined
+        }
+        confirmLabel={reverting ? "Revertendo..." : "Reverter"}
+        tone="warning"
+        loading={reverting}
+      />
     </div>
   );
 }
