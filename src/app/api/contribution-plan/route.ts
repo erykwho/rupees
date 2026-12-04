@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { authErrorResponse, requireUser } from "@/lib/auth";
-import { loadUserPortfolio } from "@/lib/portfolio-loader";
+import { loadCachedUserPortfolio } from "@/lib/portfolio-loader";
 import { computeContributionPlan } from "@/lib/domain/calculations";
 import type { InvestmentClassKey } from "@/lib/domain/types";
 
@@ -31,7 +31,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { summary } = await loadUserPortfolio(user.id);
+    const { summary } = await loadCachedUserPortfolio(user.id);
     const plan = computeContributionPlan({
       summary,
       amountBRL: parsed.data.amountBRL,

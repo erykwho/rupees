@@ -4,8 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const {
   requireUserMock,
   loadUserPortfolioMock,
+  loadCachedUserPortfolioMock,
   loadUserEvolutionMock,
+  loadCachedUserEvolutionMock,
   loadUserFixedIncomeMock,
+  loadCachedUserFixedIncomeMock,
   listAuditEventsMock,
   revertAuditEventMock,
   searchTickersForClassMock,
@@ -22,8 +25,11 @@ const {
   return {
     requireUserMock: vi.fn(),
     loadUserPortfolioMock: vi.fn(),
+    loadCachedUserPortfolioMock: vi.fn(),
     loadUserEvolutionMock: vi.fn(),
+    loadCachedUserEvolutionMock: vi.fn(),
     loadUserFixedIncomeMock: vi.fn(),
+    loadCachedUserFixedIncomeMock: vi.fn(),
     listAuditEventsMock: vi.fn(),
     revertAuditEventMock: vi.fn(),
     searchTickersForClassMock: vi.fn(),
@@ -50,12 +56,15 @@ vi.mock("@/lib/auth", () => ({
 
 vi.mock("@/lib/portfolio-loader", () => ({
   loadUserPortfolio: loadUserPortfolioMock,
+  loadCachedUserPortfolio: loadCachedUserPortfolioMock,
 }));
 vi.mock("@/lib/evolution-loader", () => ({
   loadUserEvolution: loadUserEvolutionMock,
+  loadCachedUserEvolution: loadCachedUserEvolutionMock,
 }));
 vi.mock("@/lib/fixed-income-loader", () => ({
   loadUserFixedIncome: loadUserFixedIncomeMock,
+  loadCachedUserFixedIncome: loadCachedUserFixedIncomeMock,
 }));
 vi.mock("@/lib/audit-service", () => ({
   listAuditEvents: listAuditEventsMock,
@@ -154,7 +163,25 @@ describe("API Analytics, Contribution Plan, Events & Tickers", () => {
     await getEvolution(new Request("http://localhost/api/evolution?refresh=1"));
     expect(loadUserEvolutionMock).toHaveBeenCalledWith(USER_A.id, {
       forceRefresh: true,
+      includePension: false,
     });
+
+    // Normal reads go through the per-user cache (Invariant #8)
+    loadCachedUserPortfolioMock.mockResolvedValue({ summary: {} });
+    loadCachedUserEvolutionMock.mockResolvedValue({ series: [] });
+    loadCachedUserFixedIncomeMock.mockResolvedValue({ items: [] });
+    await getPortfolio(new Request("http://localhost/api/portfolio"));
+    expect(loadCachedUserPortfolioMock).toHaveBeenCalledWith(USER_A.id);
+    await getEvolution(
+      new Request("http://localhost/api/evolution?includePension=1")
+    );
+    expect(loadCachedUserEvolutionMock).toHaveBeenCalledWith(USER_A.id, {
+      includePension: true,
+    });
+    await getFixedIncome(new Request("http://localhost/api/fixed-income"));
+    expect(loadCachedUserFixedIncomeMock).toHaveBeenCalledWith(USER_A.id);
+    expect(loadUserPortfolioMock).toHaveBeenCalledTimes(1);
+    expect(loadUserEvolutionMock).toHaveBeenCalledTimes(1);
 
     await getFixedIncome(
       new Request("http://localhost/api/fixed-income?refresh=true")
@@ -184,7 +211,7 @@ describe("API Analytics, Contribution Plan, Events & Tickers", () => {
       })
     );
     expect(res.status).toBe(400);
-    expect(loadUserPortfolioMock).not.toHaveBeenCalled();
+    expect(loadCachedUserPortfolioMock).not.toHaveBeenCalled();
 
     const invalidStrategyRes = await postContributionPlan(
       new Request("http://localhost/api/contribution-plan", {
@@ -194,12 +221,12 @@ describe("API Analytics, Contribution Plan, Events & Tickers", () => {
       })
     );
     expect(invalidStrategyRes.status).toBe(400);
-    expect(loadUserPortfolioMock).not.toHaveBeenCalled();
+    expect(loadCachedUserPortfolioMock).not.toHaveBeenCalled();
   });
 
   it("encaminha strategy padrão RELATIVE e opções explícitas em POST /api/contribution-plan", async () => {
     const mockSummary = { totalInvestedValueBRL: 10000 };
-    loadUserPortfolioMock.mockResolvedValue({ summary: mockSummary });
+    loadCachedUserPortfolioMock.mockResolvedValue({ summary: mockSummary });
     computeContributionPlanMock.mockReturnValue({
       amountBRL: 1000,
       totalAllocatedBRL: 1000,

@@ -1,14 +1,20 @@
 import { NextResponse } from "next/server";
 import { authErrorResponse, requireUser } from "@/lib/auth";
-import { loadUserPortfolio } from "@/lib/portfolio-loader";
+import {
+  loadCachedUserPortfolio,
+  loadUserPortfolio,
+} from "@/lib/portfolio-loader";
 
 export async function GET(request: Request) {
   try {
     const user = await requireUser();
     const { searchParams } = new URL(request.url);
-    const forceRefreshQuotes = searchParams.get("refresh") === "1";
+    const refreshParam = searchParams.get("refresh");
+    const forceRefreshQuotes = refreshParam === "1" || refreshParam === "true";
 
-    const data = await loadUserPortfolio(user.id, { forceRefreshQuotes });
+    const data = forceRefreshQuotes
+      ? await loadUserPortfolio(user.id, { forceRefreshQuotes: true })
+      : await loadCachedUserPortfolio(user.id);
     return NextResponse.json(data);
   } catch (err) {
     const authRes = authErrorResponse(err);

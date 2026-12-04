@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { authErrorResponse, requireUser } from "@/lib/auth";
-import { loadUserDividends } from "@/lib/dividends-loader";
+import {
+  loadCachedUserDividends,
+  loadUserDividends,
+} from "@/lib/dividends-loader";
 
 export async function GET(request: Request) {
   try {
@@ -10,7 +13,9 @@ export async function GET(request: Request) {
       searchParams.get("refresh") === "1" ||
       searchParams.get("refresh") === "true";
 
-    const result = await loadUserDividends(user.id, { forceRefresh });
+    const result = forceRefresh
+      ? await loadUserDividends(user.id, { forceRefresh: true })
+      : await loadCachedUserDividends(user.id);
     return NextResponse.json(result);
   } catch (err) {
     const authRes = authErrorResponse(err);

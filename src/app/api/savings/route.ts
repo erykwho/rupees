@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { authErrorResponse, requireUser } from "@/lib/auth";
-import { loadUserSavingsSummary } from "@/lib/savings-loader";
+import { loadCachedUserSavingsSummary } from "@/lib/savings-loader";
 
 export async function GET() {
   try {
     const user = await requireUser();
-    const summary = await loadUserSavingsSummary(user.id);
+    const summary = await loadCachedUserSavingsSummary(user.id);
     return NextResponse.json({ summary });
   } catch (err) {
     const authRes = authErrorResponse(err);

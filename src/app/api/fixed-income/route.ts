@@ -1,16 +1,20 @@
 import { NextResponse } from "next/server";
 import { authErrorResponse, requireUser } from "@/lib/auth";
-import { loadUserFixedIncome } from "@/lib/fixed-income-loader";
+import {
+  loadCachedUserFixedIncome,
+  loadUserFixedIncome,
+} from "@/lib/fixed-income-loader";
 
 export async function GET(request: Request) {
   try {
     const user = await requireUser();
     const { searchParams } = new URL(request.url);
-    const forceRefresh = searchParams.get("refresh") === "true";
+    const refreshParam = searchParams.get("refresh");
+    const forceRefresh = refreshParam === "true" || refreshParam === "1";
 
-    const data = await loadUserFixedIncome(user.id, {
-      forceRefreshBenchmarks: forceRefresh,
-    });
+    const data = forceRefresh
+      ? await loadUserFixedIncome(user.id, { forceRefreshBenchmarks: true })
+      : await loadCachedUserFixedIncome(user.id);
 
     return NextResponse.json(data);
   } catch (err) {

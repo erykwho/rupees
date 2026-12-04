@@ -104,6 +104,7 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/prisma", () => ({ prisma: prismaMock }));
 vi.mock("@/lib/monthly-budget-loader", () => ({
   loadUserMonthlyBudgetPageData: loadUserMonthlyBudgetPageDataMock,
+  loadCachedUserMonthlyBudgetPageData: loadUserMonthlyBudgetPageDataMock,
 }));
 vi.mock("@/lib/audit-service", () => ({
   recordAuditEvent: recordAuditEventMock,

@@ -75,6 +75,9 @@ export interface SimpleAssetOption {
 
 interface TransactionsManagerProps {
   initialTransactions: TransactionRow[];
+  initialTotalCount?: number;
+  initialHasMore?: boolean;
+  initialNextCursor?: string | null;
   assets: SimpleAssetOption[];
   openNewByDefault?: boolean;
 }
@@ -91,34 +94,137 @@ interface TxFormState {
   notes: string;
 }
 
+interface PaginatedOverrideState {
+  base: TransactionRow[];
+  value: TransactionRow[];
+  hasMore: boolean;
+  nextCursor: string | null;
+  totalCount: number | null;
+}
+
 export function TransactionsManager({
   initialTransactions,
+  initialTotalCount,
+  initialHasMore = false,
+  initialNextCursor = null,
   assets,
   openNewByDefault = false,
 }: TransactionsManagerProps) {
   const router = useRouter();
   const { isPrivate } = usePrivacy();
   const { isOffline, enqueueOfflineMutation } = useNetworkStatus();
-  const [overrideTransactions, setOverrideTransactions] = useState<{
-    base: TransactionRow[];
-    value: TransactionRow[];
+  const [overrideTransactions, setOverrideTransactions] =
+    useState<PaginatedOverrideState | null>(null);
+
+  const isOverrideActive =
+    overrideTransactions !== null &&
+    overrideTransactions.base === initialTransactions;
+  const transactions = isOverrideActive
+    ? overrideTransactions.value
+    : initialTransactions;
+  const hasMoreServer = isOverrideActive
+    ? overrideTransactions.hasMore
+    : initialHasMore;
+  const nextCursorServer = isOverrideActive
+    ? overrideTransactions.nextCursor
+    : initialNextCursor;
+  const totalCount =
+    isOverrideActive && overrideTransactions.totalCount !== null
+      ? overrideTransactions.totalCount
+      : (initialTotalCount ?? transactions.length);
+
+  const [query, setQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState<TransactionTypeKey | "ALL">(
+    "ALL"
+  );
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_COUNT);
+  const [expandedTxId, setExpandedTxId] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [serverFilterState, setServerFilterState] = useState<{
+    key: string;
+    items: TransactionRow[];
+    hasMore: boolean;
+    nextCursor: string | null;
   } | null>(null);
-  const transactions =
-    overrideTransactions && overrideTransactions.base === initialTransactions
-      ? overrideTransactions.value
-      : initialTransactions;
+  const [searchingServer, setSearchingServer] = useState(false);
+
+  const hasActiveFilter = query.trim().length > 0 || typeFilter !== "ALL";
+  const shouldUseServerFilter =
+    hasActiveFilter && initialHasMore && !isOffline;
+  const activeFilterKey = `${typeFilter}::${query.trim().toLowerCase()}`;
+
+  useEffect(() => {
+    if (!shouldUseServerFilter) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setSearchingServer(true);
+      const params = new URLSearchParams({
+        limit: String(INITIAL_VISIBLE_COUNT),
+      });
+      if (typeFilter !== "ALL") {
+        params.set("type", typeFilter);
+      }
+      if (query.trim()) {
+        params.set("q", query.trim());
+      }
+
+      void resilientFetch(`/api/transactions?${params.toString()}`, {
+        signal: controller.signal,
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const data = (await res.json()) as {
+            transactions: TransactionRow[];
+            hasMore?: boolean;
+            nextCursor?: string | null;
+          };
+          if (controller.signal.aborted) return;
+          setServerFilterState({
+            key: activeFilterKey,
+            items: data.transactions,
+            hasMore: Boolean(data.hasMore),
+            nextCursor: data.nextCursor ?? null,
+          });
+        })
+        .catch(() => {
+          // Ignore aborted or transient search errors; local filter stays visible
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setSearchingServer(false);
+          }
+        });
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [shouldUseServerFilter, typeFilter, query, activeFilterKey]);
 
   useEffect(() => {
     return subscribeOutboxSynced((detail) => {
       if (detail.pillars.includes("LONG_TERM")) {
         void (async () => {
           try {
-            const res = await resilientFetch("/api/transactions");
+            const res = await resilientFetch(
+              `/api/transactions?limit=${INITIAL_VISIBLE_COUNT}`
+            );
             if (res.ok) {
-              const data = await res.json();
+              const data = (await res.json()) as {
+                transactions: TransactionRow[];
+                hasMore?: boolean;
+                nextCursor?: string | null;
+              };
               setOverrideTransactions({
                 base: initialTransactions,
                 value: data.transactions,
+                hasMore: Boolean(data.hasMore),
+                nextCursor: data.nextCursor ?? null,
+                totalCount: null,
               });
             }
           } catch {
@@ -128,12 +234,6 @@ export function TransactionsManager({
       }
     });
   }, [initialTransactions]);
-  const [query, setQuery] = useState("");
-  const [typeFilter, setTypeFilter] = useState<TransactionTypeKey | "ALL">(
-    "ALL"
-  );
-  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_COUNT);
-  const [expandedTxId, setExpandedTxId] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(
     openNewByDefault && assets.length > 0
@@ -178,7 +278,15 @@ export function TransactionsManager({
     selectedAsset !== undefined &&
     isFixedIncomeClass(selectedAsset.assetClass);
 
+  const isServerFilterMatched =
+    shouldUseServerFilter &&
+    serverFilterState !== null &&
+    serverFilterState.key === activeFilterKey;
+
   const filtered = useMemo(() => {
+    if (isServerFilterMatched && serverFilterState) {
+      return serverFilterState.items;
+    }
     const q = query.trim().toLowerCase();
     return transactions.filter((t) => {
       if (typeFilter !== "ALL" && t.type !== typeFilter) return false;
@@ -191,24 +299,107 @@ export function TransactionsManager({
       }
       return true;
     });
-  }, [transactions, query, typeFilter]);
+  }, [
+    isServerFilterMatched,
+    serverFilterState,
+    transactions,
+    query,
+    typeFilter,
+  ]);
 
   const visibleTransactions = useMemo(
     () => filtered.slice(0, visibleCount),
     [filtered, visibleCount]
   );
-  const remainingCount = Math.max(
+  const localRemainingCount = Math.max(
     0,
     filtered.length - visibleTransactions.length
   );
+  const activeHasMoreServer = isServerFilterMatched
+    ? Boolean(serverFilterState?.hasMore)
+    : !hasActiveFilter && hasMoreServer;
+  const activeNextCursor = isServerFilterMatched
+    ? (serverFilterState?.nextCursor ?? null)
+    : nextCursorServer;
+  const canLoadMore =
+    localRemainingCount > 0 || (activeHasMoreServer && !isOffline);
+
+  async function handleLoadMore() {
+    if (localRemainingCount > 0) {
+      setVisibleCount((prev) => prev + INITIAL_VISIBLE_COUNT);
+      return;
+    }
+    if (!activeHasMoreServer || !activeNextCursor || loadingMore || isOffline) {
+      return;
+    }
+
+    setLoadingMore(true);
+    try {
+      const params = new URLSearchParams({
+        limit: String(INITIAL_VISIBLE_COUNT),
+        cursor: activeNextCursor,
+      });
+      if (isServerFilterMatched) {
+        if (typeFilter !== "ALL") params.set("type", typeFilter);
+        if (query.trim()) params.set("q", query.trim());
+      }
+      const res = await resilientFetch(`/api/transactions?${params.toString()}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        transactions: TransactionRow[];
+        hasMore?: boolean;
+        nextCursor?: string | null;
+      };
+      if (isServerFilterMatched && serverFilterState) {
+        const seenIds = new Set(serverFilterState.items.map((t) => t.id));
+        const merged = [
+          ...serverFilterState.items,
+          ...data.transactions.filter((t) => !seenIds.has(t.id)),
+        ];
+        setServerFilterState({
+          key: serverFilterState.key,
+          items: merged,
+          hasMore: Boolean(data.hasMore),
+          nextCursor: data.nextCursor ?? null,
+        });
+      } else {
+        const seenIds = new Set(transactions.map((t) => t.id));
+        const merged = [
+          ...transactions,
+          ...data.transactions.filter((t) => !seenIds.has(t.id)),
+        ];
+        setOverrideTransactions({
+          base: initialTransactions,
+          value: merged,
+          hasMore: Boolean(data.hasMore),
+          nextCursor: data.nextCursor ?? null,
+          totalCount: initialTotalCount ?? null,
+        });
+      }
+      setVisibleCount((prev) => prev + INITIAL_VISIBLE_COUNT);
+    } catch {
+      // Ignore transient pagination errors
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   async function reloadTransactions() {
-    const res = await fetch("/api/transactions");
+    const res = await fetch(
+      `/api/transactions?limit=${INITIAL_VISIBLE_COUNT}`
+    );
     if (res.ok) {
-      const data = await res.json();
+      const data = (await res.json()) as {
+        transactions: TransactionRow[];
+        hasMore?: boolean;
+        nextCursor?: string | null;
+      };
       setOverrideTransactions({
         base: initialTransactions,
         value: data.transactions,
+        hasMore: Boolean(data.hasMore),
+        nextCursor: data.nextCursor ?? null,
+        totalCount: null,
       });
     }
     emitAuditHistoryChanged();
@@ -354,6 +545,9 @@ export function TransactionsManager({
       setOverrideTransactions({
         base: initialTransactions,
         value: [optimisticRow, ...transactions],
+        hasMore: hasMoreServer,
+        nextCursor: nextCursorServer,
+        totalCount: totalCount + 1,
       });
       setModalOpen(false);
     };
@@ -430,6 +624,9 @@ export function TransactionsManager({
         setOverrideTransactions({
           base: initialTransactions,
           value: transactions.filter((item) => item.id !== tx.id),
+          hasMore: hasMoreServer,
+          nextCursor: nextCursorServer,
+          totalCount: Math.max(0, totalCount - 1),
         });
         setConfirmDeleteTx(null);
         emitAuditHistoryChanged();
@@ -462,7 +659,8 @@ export function TransactionsManager({
             Lançamentos
           </h1>
           <span className="font-mono text-xs font-medium text-slate-400 tabular-nums dark:text-slate-500">
-            {transactions.length}
+            {hasActiveFilter ? filtered.length : totalCount}
+            {searchingServer ? "…" : ""}
           </span>
         </div>
 
@@ -838,20 +1036,24 @@ export function TransactionsManager({
           </table>
         </div>
 
-        {remainingCount > 0 && (
+        {canLoadMore && (
           <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
             <span className="tabular-nums">
-              Exibindo {visibleTransactions.length} de {filtered.length}{" "}
-              lançamentos
+              {hasActiveFilter
+                ? `Exibindo ${visibleTransactions.length} lançamentos`
+                : `Exibindo ${visibleTransactions.length} de ${totalCount} lançamentos`}
             </span>
             <button
               type="button"
-              onClick={() =>
-                setVisibleCount((prev) => prev + INITIAL_VISIBLE_COUNT)
-              }
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              disabled={loadingMore}
+              onClick={() => void handleLoadMore()}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              Mostrar mais ({Math.min(INITIAL_VISIBLE_COUNT, remainingCount)})
+              {loadingMore
+                ? "Carregando..."
+                : localRemainingCount > 0
+                  ? `Mostrar mais (${Math.min(INITIAL_VISIBLE_COUNT, localRemainingCount)})`
+                  : "Mostrar mais"}
             </button>
           </div>
         )}
