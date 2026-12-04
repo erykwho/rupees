@@ -37,7 +37,10 @@ export default async function DashboardLayout({
       appLockEnabled={appLockEnabled}
       initialAppLockExpiresAtMs={appLockExpiresAtMs}
     >
-      <UndoRedoProvider userKey={dbUser.id}>
+      <UndoRedoProvider
+        userKey={dbUser.id}
+        serverNowIso={new Date().toISOString()}
+      >
         <AppShell
           user={{
             name: session.user.name,

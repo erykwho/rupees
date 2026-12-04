@@ -28,6 +28,8 @@ test.describe("Rupees Offline & Service Worker E2E Suite", () => {
     expect(body).toContain("rupees-offline-v1");
     expect(body).toContain("ignoreVary: true");
     expect(body).toContain("attachBackgroundTracker");
+    expect(body).toContain("writeSessionLockRevokedToIdb");
+    expect(body).toContain("isErrorFallbackHtml");
   });
 
   test("/offline and /offline?locked=1 render cleanly with saved theme and no runtime errors", async ({
@@ -193,6 +195,41 @@ test.describe("Rupees Offline & Service Worker E2E Suite", () => {
       // And /offline lists ONLY the genuinely cached /caixinhas route!
       await expect(page.getByRole("link", { name: "Caixinhas" })).toBeVisible();
       await expect(page.getByRole("link", { name: "Carteira" })).toHaveCount(0);
+
+      // 4) Persisted fail-closed App Lock revocation (appLockExpiresAtMs: 0) blocks cached HTML offline
+      await page.evaluate(async () => {
+        await new Promise<void>((resolve, reject) => {
+          const req = indexedDB.open("rupees-offline-v1", 1);
+          req.onsuccess = () => {
+            const db = req.result;
+            const tx = db.transaction("meta", "readwrite");
+            tx.objectStore("meta").put({
+              key: "session",
+              value: {
+                activeUserId: "e2e-offline-user",
+                appLockEnabled: true,
+                appLockExpiresAtMs: 0,
+                updatedAt: new Date().toISOString(),
+              },
+            });
+            tx.oncomplete = () => {
+              db.close();
+              resolve();
+            };
+            tx.onerror = () => reject(tx.error);
+          };
+          req.onerror = () => reject(req.error);
+        });
+      });
+
+      await page.goto("/caixinhas");
+      await expect(page).toHaveURL(/\/offline\?locked=1/);
+      await expect(
+        page.getByRole("heading", { name: "Aplicativo bloqueado offline" })
+      ).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "Caixinhas Offline OK" })
+      ).toHaveCount(0);
     } finally {
       await context.setOffline(false);
     }

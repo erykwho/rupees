@@ -20,8 +20,11 @@ import {
   buildUndoRedoEntrySummary,
 } from "@/lib/domain/audit";
 import {
+  UNDO_VISIBILITY_THROTTLE_MS,
+  areUndoStacksEqual,
   emitAuditHistoryApplied,
   readSessionWatermark,
+  resolveInitialSessionWatermark,
   shouldIgnoreUndoShortcut,
   subscribeAuditHistoryChanged,
   writeSessionWatermark,
@@ -75,10 +78,15 @@ const TOAST_DURATION_MS = 4500;
 
 interface UndoRedoProviderProps {
   userKey: string;
+  serverNowIso?: string;
   children: ReactNode;
 }
 
-export function UndoRedoProvider({ userKey, children }: UndoRedoProviderProps) {
+export function UndoRedoProvider({
+  userKey,
+  serverNowIso,
+  children,
+}: UndoRedoProviderProps) {
   const router = useRouter();
   const { isPrivate } = usePrivacy();
 
@@ -92,6 +100,8 @@ export function UndoRedoProvider({ userKey, children }: UndoRedoProviderProps) {
   const redoStackRef = useRef<UndoRedoEntryDTO[]>([]);
   const inFlightRef = useRef(false);
   const fetchSeqRef = useRef(0);
+  const lastVisibilitySyncAtRef = useRef(0);
+  const needsReconnectRefreshRef = useRef(false);
   const toastTimerRef = useRef<number | null>(null);
   const nextToastIdRef = useRef(1);
 
@@ -121,6 +131,11 @@ export function UndoRedoProvider({ userKey, children }: UndoRedoProviderProps) {
   );
 
   const refreshStack = useCallback(async () => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      needsReconnectRefreshRef.current = true;
+      return;
+    }
+
     const seq = ++fetchSeqRef.current;
 
     if (!watermarkRef.current) {
@@ -147,6 +162,9 @@ export function UndoRedoProvider({ userKey, children }: UndoRedoProviderProps) {
       const data = (await res.json()) as UndoRedoStackResponse;
       if (seq !== fetchSeqRef.current) return;
 
+      lastVisibilitySyncAtRef.current = Date.now();
+      needsReconnectRefreshRef.current = false;
+
       if (!watermarkRef.current && data.watermark) {
         watermarkRef.current = data.watermark;
         writeSessionWatermark(userKey, data.watermark);
@@ -154,10 +172,15 @@ export function UndoRedoProvider({ userKey, children }: UndoRedoProviderProps) {
 
       const nextUndoStack = Array.isArray(data.undoStack) ? data.undoStack : [];
       const nextRedoStack = Array.isArray(data.redoStack) ? data.redoStack : [];
-      undoStackRef.current = nextUndoStack;
-      redoStackRef.current = nextRedoStack;
-      setUndoStack(nextUndoStack);
-      setRedoStack(nextRedoStack);
+
+      if (!areUndoStacksEqual(undoStackRef.current, nextUndoStack)) {
+        undoStackRef.current = nextUndoStack;
+        setUndoStack(nextUndoStack);
+      }
+      if (!areUndoStacksEqual(redoStackRef.current, nextRedoStack)) {
+        redoStackRef.current = nextRedoStack;
+        setRedoStack(nextRedoStack);
+      }
     } catch {
       // Ignore transient network errors when syncing session stack
     }
@@ -249,13 +272,32 @@ export function UndoRedoProvider({ userKey, children }: UndoRedoProviderProps) {
   const undo = useCallback(() => executeStep("undo"), [executeStep]);
   const redo = useCallback(() => executeStep("redo"), [executeStep]);
 
-  // Initial watermark setup + bus subscription + visibility resync
+  // Initial watermark setup + bus subscription + throttled visibility & reconnect resync
   useEffect(() => {
     let cancelled = false;
     queueMicrotask(() => {
-      if (!cancelled) {
-        void refreshStack();
+      if (cancelled) return;
+      const stored = readSessionWatermark(userKey);
+      const isOnline =
+        typeof navigator !== "undefined" ? navigator.onLine !== false : true;
+      const resolved = resolveInitialSessionWatermark({
+        storedWatermark: stored,
+        serverNowIso,
+        isOnline,
+      });
+
+      watermarkRef.current = resolved.watermark;
+      if (resolved.shouldPersist) {
+        writeSessionWatermark(userKey, resolved.watermark);
       }
+      needsReconnectRefreshRef.current = resolved.needsReconnectRefresh;
+
+      if (resolved.shouldSkipMountFetch) {
+        lastVisibilitySyncAtRef.current = Date.now();
+        return;
+      }
+
+      void refreshStack();
     });
 
     const unsubscribe = subscribeAuditHistoryChanged(() => {
@@ -263,19 +305,36 @@ export function UndoRedoProvider({ userKey, children }: UndoRedoProviderProps) {
     });
 
     function handleVisibilityChange() {
-      if (document.visibilityState === "visible" && watermarkRef.current) {
+      if (document.visibilityState !== "visible") return;
+      if (!watermarkRef.current) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        return;
+      }
+      const now = Date.now();
+      if (now - lastVisibilitySyncAtRef.current < UNDO_VISIBILITY_THROTTLE_MS) {
+        return;
+      }
+      lastVisibilitySyncAtRef.current = now;
+      void refreshStack();
+    }
+
+    function handleOnline() {
+      if (needsReconnectRefreshRef.current) {
+        needsReconnectRefreshRef.current = false;
         void refreshStack();
       }
     }
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("online", handleOnline);
     return () => {
       cancelled = true;
       unsubscribe();
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("online", handleOnline);
       clearToastTimer();
     };
-  }, [clearToastTimer, refreshStack]);
+  }, [clearToastTimer, refreshStack, serverNowIso, userKey]);
 
   // Desktop keyboard shortcuts: Cmd/Ctrl+Z (Undo), Cmd/Ctrl+Shift+Z or Ctrl+Y (Redo)
   useEffect(() => {

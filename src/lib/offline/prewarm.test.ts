@@ -1,14 +1,21 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as offlineDb from "@/lib/offline/db";
 import {
   CORE_PREWARM_ROUTES,
   FULL_PREWARM_ROUTES,
   PREWARM_COOLDOWN_MS,
   computeRoutesToAutoPrewarm,
+  maybeRunBackgroundPrewarm,
   prewarmOfflineRoutes,
   shouldRunAutoPrewarm,
 } from "@/lib/offline/prewarm";
 
 describe("offline two-tier pre-warming guards and execution", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
   it("plans all 13 routes in Tier 1 -> Tier 2 order when outside cooldown or never prewarmed", () => {
     const now = Date.parse("2026-12-02T12:00:00.000Z");
 
@@ -170,5 +177,102 @@ describe("offline two-tier pre-warming guards and execution", () => {
 
     expect(visited).toHaveLength(CORE_PREWARM_ROUTES.length);
     expect(new Set(succeeded)).toEqual(new Set(CORE_PREWARM_ROUTES));
+  });
+
+  it("merges liveCachedRoutes when skipRoutes skips '/' so all 13 routes are recorded, lastPrewarmAt is written, and the 30-min cooldown holds", async () => {
+    let persistedMeta: offlineDb.OfflinePrewarmMeta = {
+      lastPrewarmAt: null,
+      cachedRoutes: [],
+    };
+    vi.spyOn(offlineDb, "readPrewarmMeta").mockImplementation(
+      async () => persistedMeta
+    );
+    const writeSpy = vi
+      .spyOn(offlineDb, "writePrewarmMeta")
+      .mockImplementation(async (next) => {
+        persistedMeta = next;
+      });
+
+    // Simulate Cache Storage initially containing only "/" (from the live initial navigation)
+    const liveCacheUrls = new Set<string>(["https://rupees.test/"]);
+    vi.stubGlobal("caches", {
+      keys: async () => ["rupees-pages-user-1-v1"],
+      open: async () => ({
+        keys: async () =>
+          Array.from(liveCacheUrls).map((href) => new Request(href)),
+      }),
+    });
+
+    const tier2Routes = new Set<string>(
+      FULL_PREWARM_ROUTES.slice(CORE_PREWARM_ROUTES.length)
+    );
+    let activeTier2InFlight = 0;
+    let maxTier2InFlight = 0;
+    const fetchedRoutes: string[] = [];
+
+    const mockFetch: typeof fetch = vi.fn(async (input) => {
+      const route = String(input);
+      fetchedRoutes.push(route);
+      if (tier2Routes.has(route)) {
+        activeTier2InFlight += 1;
+        maxTier2InFlight = Math.max(maxTier2InFlight, activeTier2InFlight);
+      }
+      await new Promise((r) => setTimeout(r, 5));
+      if (tier2Routes.has(route)) {
+        activeTier2InFlight -= 1;
+      }
+      liveCacheUrls.add(`https://rupees.test${route}`);
+      return new Response("<html></html>", { status: 200 });
+    });
+
+    const firstRun = await maybeRunBackgroundPrewarm({
+      userId: "user-1",
+      isOnline: true,
+      isLockedOffline: false,
+      connectionHint: { effectiveType: "4g", saveData: false },
+      skipRoutes: ["/"],
+      fetchImpl: mockFetch,
+      tier2YieldMs: 0,
+    });
+
+    // "/" was skipped (12 fetched), Tier 2 ran sequentially (concurrency 1)
+    expect(fetchedRoutes).not.toContain("/");
+    expect(firstRun).toHaveLength(FULL_PREWARM_ROUTES.length - 1);
+    expect(maxTier2InFlight).toBe(1);
+
+    // Merged metadata contains ALL 13 routes and stamps lastPrewarmAt!
+    expect(writeSpy).toHaveBeenCalledTimes(1);
+    expect(persistedMeta.lastPrewarmAt).not.toBeNull();
+    expect(new Set(persistedMeta.cachedRoutes)).toEqual(
+      new Set(FULL_PREWARM_ROUTES)
+    );
+
+    // Second run within 30-min cooldown performs 0 fetches
+    fetchedRoutes.length = 0;
+    const secondRun = await maybeRunBackgroundPrewarm({
+      userId: "user-1",
+      isOnline: true,
+      isLockedOffline: false,
+      connectionHint: { effectiveType: "4g", saveData: false },
+      skipRoutes: ["/"],
+      fetchImpl: mockFetch,
+      tier2YieldMs: 0,
+    });
+    expect(secondRun).toEqual([]);
+    expect(fetchedRoutes).toEqual([]);
+
+    // Missing-route backfill: remove "/eventos" from Cache Storage -> fills ONLY "/eventos" even within cooldown
+    liveCacheUrls.delete("https://rupees.test/eventos");
+    const backfillRun = await maybeRunBackgroundPrewarm({
+      userId: "user-1",
+      isOnline: true,
+      isLockedOffline: false,
+      connectionHint: { effectiveType: "4g", saveData: false },
+      skipRoutes: ["/"],
+      fetchImpl: mockFetch,
+      tier2YieldMs: 0,
+    });
+    expect(backfillRun).toEqual(["/eventos"]);
+    expect(fetchedRoutes).toEqual(["/eventos"]);
   });
 });
