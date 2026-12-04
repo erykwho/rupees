@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { CopyFeedbackProvider } from "@/components/copy-feedback-provider";
 import { PrivacyProvider } from "@/components/privacy-provider";
 import { ThemeProvider } from "@/components/theme-provider";
+import { ToastProvider } from "@/components/ui/toast-provider";
 import { buildThemeInitScript } from "@/lib/themes";
 import "./globals.css";
 
@@ -69,7 +70,9 @@ export default function RootLayout({
       <body className="min-h-dvh bg-[var(--background)] text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
         <ThemeProvider>
           <PrivacyProvider>
-            <CopyFeedbackProvider>{children}</CopyFeedbackProvider>
+            <ToastProvider>
+              <CopyFeedbackProvider>{children}</CopyFeedbackProvider>
+            </ToastProvider>
           </PrivacyProvider>
         </ThemeProvider>
       </body>

@@ -11,7 +11,8 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Lock, RefreshCw, X } from "lucide-react";
+import { Lock, RefreshCw } from "lucide-react";
+import { useToast } from "@/components/ui/toast-provider";
 import {
   clearAllUserOfflineRecords,
   enqueueMutation,
@@ -182,10 +183,9 @@ export function NetworkStatusProvider({
   const [lastPrewarmAt, setLastPrewarmAt] = useState<string | null>(null);
   const [prewarmProgress, setPrewarmProgress] =
     useState<PrewarmProgress | null>(null);
-  const [syncToast, setSyncToast] = useState<string | null>(null);
+  const { showToast, setSuppressed } = useToast();
 
   const probeInFlightRef = useRef(false);
-  const syncToastTimerRef = useRef<number | null>(null);
   const lastSyncedSessionKeyRef = useRef<string | null>(null);
   const lastWrittenIdbSessionKeyRef = useRef<string | null>(null);
   const sessionUpdatedAtMsRef = useRef<number>(0);
@@ -202,16 +202,26 @@ export function NetworkStatusProvider({
   });
   const isLockedOffline = lockState.isLockedOffline;
 
-  const showSyncToast = useCallback((message: string) => {
-    if (syncToastTimerRef.current !== null) {
-      window.clearTimeout(syncToastTimerRef.current);
-    }
-    setSyncToast(message);
-    syncToastTimerRef.current = window.setTimeout(() => {
-      setSyncToast(null);
-      syncToastTimerRef.current = null;
-    }, 4000);
-  }, []);
+  // Invariant #2 (fail-closed offline App Lock): suppress global toasts and
+  // clear active ARIA live announcements immediately while locked offline.
+  useEffect(() => {
+    setSuppressed(isLockedOffline);
+    return () => {
+      setSuppressed(false);
+    };
+  }, [isLockedOffline, setSuppressed]);
+
+  const showSyncToast = useCallback(
+    (message: string) => {
+      showToast({
+        channel: "sync",
+        kind: "success",
+        title: message,
+        durationMs: 3500,
+      });
+    },
+    [showToast]
+  );
 
   const refreshOutbox = useCallback(async () => {
     const items = await listMutationsForUser(userId);
@@ -713,14 +723,6 @@ export function NetworkStatusProvider({
     };
   }, [isLockedOffline, isOffline, isSlow, refreshCacheStats, swReady, userId]);
 
-  // Clean up toast timer on unmount
-  useEffect(() => {
-    return () => {
-      if (syncToastTimerRef.current !== null) {
-        window.clearTimeout(syncToastTimerRef.current);
-      }
-    };
-  }, []);
 
   const enqueueOfflineMutation = useCallback(
     async (input: EnqueueOfflineMutationInput): Promise<OfflineMutationItem> => {
@@ -917,28 +919,6 @@ export function NetworkStatusProvider({
         </div>
       ) : (
         children
-      )}
-
-      {/* Brief floating toast after offline outbox sync */}
-      {syncToast && !isLockedOffline && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-1/2 z-[62] flex w-full max-w-[calc(100vw-1.5rem)] -translate-x-1/2 justify-center lg:bottom-6"
-        >
-          <div className="pointer-events-auto inline-flex items-center gap-2 rounded-2xl border border-emerald-700/70 bg-slate-900/95 px-3.5 py-2 text-xs text-slate-100 shadow-lg backdrop-blur-md">
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-            <span className="font-medium">{syncToast}</span>
-            <button
-              type="button"
-              onClick={() => setSyncToast(null)}
-              aria-label="Fechar aviso de sincronização"
-              className="rounded-md p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
       )}
     </NetworkStatusContext.Provider>
   );

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatCompactBRL,
+  formatDateBR,
+  formatShortDateBR,
   getTodayLocalDateISO,
+  parseLocaleNumber,
   resolvePropSyncedValue,
   type PropSyncOverride,
 } from "./formatters";
@@ -65,5 +69,34 @@ describe("resolvePropSyncedValue", () => {
     expect(resolvePropSyncedValue(serverAfterUndo, override)).toBe(
       serverAfterUndo
     );
+  });
+});
+
+describe("formatCompactBRL", () => {
+  it("formats millions, thousands, small values, and negatives compactly", () => {
+    expect(formatCompactBRL(1_250_000)).toBe("R$ 1,3M");
+    expect(formatCompactBRL(45_200)).toBe("R$ 45,2k");
+    expect(formatCompactBRL(150_000)).toBe("R$ 150k");
+    expect(formatCompactBRL(50_000)).toBe("R$ 50k");
+    expect(formatCompactBRL(320)).toBe("R$ 320");
+    expect(formatCompactBRL(-12_500)).toBe("-R$ 12,5k");
+  });
+});
+
+describe("formatDateBR & formatShortDateBR", () => {
+  it("formats YYYY-MM-DD and full ISO strings without timezone shift", () => {
+    expect(formatDateBR("2026-06-15")).toBe("15/06/2026");
+    expect(formatDateBR("2026-06-15T23:45:00.000Z")).toBe("15/06/2026");
+    expect(formatShortDateBR("2026-06-15")).toBe("15/06");
+  });
+});
+
+describe("parseLocaleNumber", () => {
+  it("parses pt-BR, en-US, plain numbers, and invalid strings", () => {
+    expect(parseLocaleNumber("1.234,56")).toBeCloseTo(1234.56);
+    expect(parseLocaleNumber("1,234.56")).toBeCloseTo(1234.56);
+    expect(parseLocaleNumber("R$ 450,90")).toBeCloseTo(450.9);
+    expect(parseLocaleNumber("42.5")).toBeCloseTo(42.5);
+    expect(parseLocaleNumber("")).toBeNaN();
   });
 });
