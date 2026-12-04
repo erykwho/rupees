@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, useTransition } from "react";
+import { useCallback, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -460,33 +460,45 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     data.selectedMonth
   );
 
-  const regularExpenseSummary = computeMonthlySectionSummary(
-    budget?.regularExpenses ?? [],
-    (e) => e.amount,
-    (e) => e.isPaid
-  );
-  const unexpectedExpenseSummary = computeMonthlySectionSummary(
-    budget?.unexpectedExpenses ?? [],
-    (e) => e.amount,
-    (e) => e.isPaid
-  );
-  const incomeSummary = computeMonthlySectionSummary(
-    budget?.incomes ?? [],
-    (i) => i.amount,
-    (i) => i.isReceived
-  );
-  const depositAllocSummary = computeMonthlySectionSummary(
-    budget?.depositAllocations ?? [],
-    (a) => a.amount,
-    (a) => a.isExecuted
-  );
-  const depositBreakdown = computeDepositAllocationBreakdown(
-    budget?.depositAllocations ?? []
-  );
-  const withdrawalAllocSummary = computeMonthlySectionSummary(
-    budget?.withdrawalAllocations ?? [],
-    (a) => a.amount,
-    (a) => a.isExecuted
+  const {
+    regularExpenseSummary,
+    unexpectedExpenseSummary,
+    incomeSummary,
+    depositAllocSummary,
+    depositBreakdown,
+    withdrawalAllocSummary,
+  } = useMemo(
+    () => ({
+      regularExpenseSummary: computeMonthlySectionSummary(
+        budget?.regularExpenses ?? [],
+        (e) => e.amount,
+        (e) => e.isPaid
+      ),
+      unexpectedExpenseSummary: computeMonthlySectionSummary(
+        budget?.unexpectedExpenses ?? [],
+        (e) => e.amount,
+        (e) => e.isPaid
+      ),
+      incomeSummary: computeMonthlySectionSummary(
+        budget?.incomes ?? [],
+        (i) => i.amount,
+        (i) => i.isReceived
+      ),
+      depositAllocSummary: computeMonthlySectionSummary(
+        budget?.depositAllocations ?? [],
+        (a) => a.amount,
+        (a) => a.isExecuted
+      ),
+      depositBreakdown: computeDepositAllocationBreakdown(
+        budget?.depositAllocations ?? []
+      ),
+      withdrawalAllocSummary: computeMonthlySectionSummary(
+        budget?.withdrawalAllocations ?? [],
+        (a) => a.amount,
+        (a) => a.isExecuted
+      ),
+    }),
+    [budget]
   );
 
   function applyOptimisticBudgetUpdate(

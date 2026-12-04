@@ -44,9 +44,6 @@ import {
 } from "@/lib/domain/pension";
 import { formatPct } from "@/lib/domain/types";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
-import { PensionImportModal } from "@/components/pension-import-modal";
-import { PensionMovementsTab } from "@/components/pension-movements-tab";
-import { PensionPlanModal } from "@/components/pension-plan-modal";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import {
@@ -59,6 +56,8 @@ import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
+
+const getPensionChartRangeLabel = (pt: PensionAggregatedChartPoint) => pt.label;
 
 const SimulatorLoadingFallback = () => (
   <div className="space-y-4">
@@ -74,12 +73,43 @@ const SimulatorLoadingFallback = () => (
   </div>
 );
 
+const MovementsLoadingFallback = () => (
+  <div className="space-y-3">
+    <div className="h-14 animate-pulse rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900" />
+    <div className="h-64 animate-pulse rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900" />
+  </div>
+);
+
 const PensionSimulatorTab = dynamic(
   () =>
     import("@/components/pension-simulator-tab").then(
       (mod) => mod.PensionSimulatorTab
     ),
   { loading: SimulatorLoadingFallback }
+);
+
+const PensionMovementsTab = dynamic(
+  () =>
+    import("@/components/pension-movements-tab").then(
+      (mod) => mod.PensionMovementsTab
+    ),
+  { loading: MovementsLoadingFallback }
+);
+
+const PensionPlanModal = dynamic(
+  () =>
+    import("@/components/pension-plan-modal").then(
+      (mod) => mod.PensionPlanModal
+    ),
+  { ssr: false }
+);
+
+const PensionImportModal = dynamic(
+  () =>
+    import("@/components/pension-import-modal").then(
+      (mod) => mod.PensionImportModal
+    ),
+  { ssr: false }
 );
 
 type PensionTab = "OVERVIEW" | "MOVEMENTS" | "SIMULATOR";
@@ -278,7 +308,7 @@ export function PensionView({
 
   const chartZoom = useChartZoom(chartSeries, {
     resetKey: `${range}-${data.dailySeries.length}`,
-    getRangeLabel: (pt) => pt.label,
+    getRangeLabel: getPensionChartRangeLabel,
   });
 
   async function reloadData(

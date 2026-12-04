@@ -224,6 +224,7 @@ export function ContributionPlanner({
   );
 
   const liveBuyPlan = useMemo(() => {
+    if (mode !== "BUY_ONLY") return null;
     return computeContributionPlan({
       summary,
       amountBRL,
@@ -239,11 +240,13 @@ export function ContributionPlanner({
     maxAssets,
     ignoredClasses,
     ignoredTickers,
+    mode,
     strategy,
     respectSectorGoals,
   ]);
 
   const liveTaxPlan = useMemo(() => {
+    if (mode !== "TAX_AWARE") return null;
     return computeTaxAwareRebalancePlan({
       summary,
       taxContext,
@@ -277,6 +280,7 @@ export function ContributionPlanner({
     maxSellAssets,
     maxAssets,
     strategy,
+    mode,
     ignoredClasses,
     ignoredTickers,
   ]);
@@ -329,30 +333,22 @@ export function ContributionPlanner({
     return Math.max(0, round2(sessionBuyPlan.amountBRL - recordedBuyTotalBRL));
   }, [mode, sessionBuyPlan, recordedBuyTotalBRL]);
 
-  const activeDriftBefore =
-    mode === "TAX_AWARE"
-      ? taxPlan.totalDriftBeforePp
-      : buyPlan.totalDriftBeforePp;
-  const activeDriftAfter =
-    mode === "TAX_AWARE"
-      ? taxPlan.totalDriftAfterPp
-      : buyPlan.totalDriftAfterPp;
+  const activePlan = mode === "TAX_AWARE" ? taxPlan : buyPlan;
+  const activeDriftBefore = activePlan?.totalDriftBeforePp ?? 0;
+  const activeDriftAfter = activePlan?.totalDriftAfterPp ?? 0;
   const driftImproved = activeDriftAfter < activeDriftBefore - 0.05;
 
   const remainingOverBandAfterBuyOnly = useMemo(
     () =>
-      buyPlan.classImpacts.filter((c) => c.bandStatusAfter === "OVER_BAND"),
-    [buyPlan.classImpacts]
+      mode === "BUY_ONLY" && buyPlan
+        ? buyPlan.classImpacts.filter((c) => c.bandStatusAfter === "OVER_BAND")
+        : [],
+    [mode, buyPlan]
   );
 
-  const activeSectorImpacts =
-    mode === "TAX_AWARE" ? taxPlan.sectorImpacts : buyPlan.sectorImpacts;
-  const activeSectorWarnings =
-    mode === "TAX_AWARE" ? taxPlan.sectorWarnings : buyPlan.sectorWarnings;
-  const activeThesisBlockedTickers =
-    mode === "TAX_AWARE"
-      ? taxPlan.thesisBlockedTickers
-      : buyPlan.thesisBlockedTickers;
+  const activeSectorImpacts = activePlan?.sectorImpacts ?? [];
+  const activeSectorWarnings = activePlan?.sectorWarnings ?? [];
+  const activeThesisBlockedTickers = activePlan?.thesisBlockedTickers ?? [];
 
   function resetSession() {
     setSessionBuyPlan(null);
@@ -860,7 +856,7 @@ export function ContributionPlanner({
         {optionsOpen && (
           <div className="mt-4 space-y-4 border-t border-slate-100 pt-4 dark:border-slate-800">
             {/* Tax-Aware Specific Controls */}
-            {mode === "TAX_AWARE" && (
+            {mode === "TAX_AWARE" && taxPlan && (
               <div className="space-y-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
                 <div>
                   <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -1230,7 +1226,7 @@ export function ContributionPlanner({
       )}
 
       {/* Summary KPI Strip */}
-      {mode === "BUY_ONLY" ? (
+      {mode === "BUY_ONLY" && buyPlan ? (
         <div className="grid grid-cols-3 divide-x divide-slate-200/70 overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-2xs dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
           <div className="min-w-0 px-3 py-2.5 sm:px-4">
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -1266,7 +1262,7 @@ export function ContributionPlanner({
             </p>
           </div>
         </div>
-      ) : (
+      ) : taxPlan ? (
         <div className="grid grid-cols-2 divide-y divide-slate-200/70 overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-2xs sm:grid-cols-4 sm:divide-x sm:divide-y-0 dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
           <div className="min-w-0 border-r border-slate-200/70 px-3 py-2.5 sm:border-r-0 sm:px-4 dark:border-slate-800">
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -1316,10 +1312,10 @@ export function ContributionPlanner({
             </p>
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* Tax-Aware Warnings */}
-      {mode === "TAX_AWARE" && taxPlan.warnings.length > 0 && (
+      {mode === "TAX_AWARE" && taxPlan && taxPlan.warnings.length > 0 && (
         <div className="space-y-1.5">
           {taxPlan.warnings.map((w) => (
             <div
@@ -1343,8 +1339,9 @@ export function ContributionPlanner({
       )}
 
       {/* Collapsible Class & Sector Impact Preview */}
-      {((mode === "BUY_ONLY" && buyPlan.totalAllocatedBRL > 0) ||
+      {((mode === "BUY_ONLY" && buyPlan && buyPlan.totalAllocatedBRL > 0) ||
         (mode === "TAX_AWARE" &&
+          taxPlan &&
           (taxPlan.totalGrossSellBRL > 0 || taxPlan.totalBoughtBRL > 0))) && (
         <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <button
@@ -1369,7 +1366,7 @@ export function ContributionPlanner({
           {impactOpen && (
             <div className="space-y-4 border-t border-slate-100 px-4 py-3.5 dark:border-slate-800">
               <div className="space-y-2.5">
-                {(mode === "TAX_AWARE"
+                {(mode === "TAX_AWARE" && taxPlan
                   ? taxPlan.classImpacts.filter(
                       (c) =>
                         c.targetPct > 0 ||
@@ -1377,7 +1374,7 @@ export function ContributionPlanner({
                         c.soldBRL > 0 ||
                         c.boughtBRL > 0
                     )
-                  : buyPlan.classImpacts
+                  : (buyPlan?.classImpacts ?? [])
                       .filter(
                         (c) =>
                           c.targetPct > 0 ||
@@ -1537,7 +1534,7 @@ export function ContributionPlanner({
       )}
 
       {/* TAX-AWARE SELL SUGGESTIONS */}
-      {mode === "TAX_AWARE" && (
+      {mode === "TAX_AWARE" && taxPlan && (
         <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 dark:border-slate-800">
             <div className="flex items-center gap-2">
@@ -1729,11 +1726,11 @@ export function ContributionPlanner({
         )}
 
         {(mode === "TAX_AWARE"
-          ? taxPlan.buySuggestions
-          : buyPlan.suggestions
+          ? (taxPlan?.buySuggestions ?? [])
+          : (buyPlan?.suggestions ?? [])
         ).length === 0 ? (
           <div className="px-4 py-10 text-center text-sm text-slate-400 dark:text-slate-500">
-            {mode === "TAX_AWARE" && taxPlan.buyBudgetBRL <= 0
+            {mode === "TAX_AWARE" && taxPlan && taxPlan.buyBudgetBRL <= 0
               ? "Sem caixa de compra (sem vendas sugeridas e aporte novo zerado)."
               : amountBRL <= 0 && mode === "BUY_ONLY"
                 ? "Informe um valor para calcular as sugestões."
@@ -1742,8 +1739,8 @@ export function ContributionPlanner({
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {(mode === "TAX_AWARE"
-              ? taxPlan.buySuggestions
-              : buyPlan.suggestions
+              ? (taxPlan?.buySuggestions ?? [])
+              : (buyPlan?.suggestions ?? [])
             ).map((s) => renderBuySuggestionRow(s))}
           </div>
         )}

@@ -24,11 +24,9 @@ import {
   Plus,
   RotateCcw,
   Shield,
-  Sparkles,
   Target,
   Trash2,
   TrendingUp,
-  Wallet,
   X,
 } from "lucide-react";
 import {
@@ -39,7 +37,6 @@ import {
   type SavingsMovementTypeKey,
   type SavingsSummary,
   type SavingsVehicleSummary,
-  evaluateEmergencyReserveCalculator,
   roundMoney,
 } from "@/lib/domain/savings";
 import {
@@ -83,6 +80,16 @@ const EvolutionTabFallback = () => (
     <div className="h-72 animate-pulse rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900" />
   </div>
 );
+
+const SavingsReserveCalculatorModal = dynamic(
+  () =>
+    import("@/components/savings/savings-reserve-calculator-modal").then(
+      (mod) => mod.SavingsReserveCalculatorModal
+    ),
+  { ssr: false }
+);
+
+const INITIAL_VISIBLE_MOVEMENTS = 50;
 
 const SavingsEvolutionTab = dynamic(
   () =>
@@ -201,6 +208,9 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
   // Movement filters
   const [filterGoalId, setFilterGoalId] = useState<string>("ALL");
   const [filterVehicleId, setFilterVehicleId] = useState<string>("ALL");
+  const [visibleMovementsCount, setVisibleMovementsCount] = useState(
+    INITIAL_VISIBLE_MOVEMENTS
+  );
 
   // Feedback banner
   const [feedback, setFeedback] = useState<{
@@ -319,13 +329,14 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     });
   }, [summary.movements, effectiveFilterGoalId, effectiveFilterVehicleId]);
 
-  const liveCalcPreview = useMemo(() => {
-    const expense = parseBrDecimal(calcMonthlyExpense);
-    return evaluateEmergencyReserveCalculator({
-      monthlyExpenseBRL: Number.isFinite(expense) ? expense : 0,
-      scenarios: calcScenarios,
-    });
-  }, [calcMonthlyExpense, calcScenarios]);
+  const visibleMovements = useMemo(
+    () => filteredMovements.slice(0, visibleMovementsCount),
+    [filteredMovements, visibleMovementsCount]
+  );
+  const remainingMovementsCount = Math.max(
+    0,
+    filteredMovements.length - visibleMovements.length
+  );
 
   const nonZeroVehiclesForMatrix = useMemo(() => {
     return summary.vehicles.filter((v) => {
@@ -1039,19 +1050,6 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     setCalcModalOpen(true);
   }
 
-  function addCalculatorScenario() {
-    setCalcScenarios((prev) => [
-      ...prev,
-      {
-        id: `scenario-${Date.now()}`,
-        label: "Novo evento",
-        mode: "FIXED",
-        months: null,
-        fixedAmount: 0,
-      },
-    ]);
-  }
-
   async function handleSaveReserveCalculator(applyToReserveGoal: boolean) {
     setSavingCalc(true);
     setFeedback(null);
@@ -1616,7 +1614,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
               </div>
             ) : (
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredMovements.map((mov) => (
+                {visibleMovements.map((mov) => (
                   <div
                     key={mov.id}
                     className="flex items-center justify-between gap-3 px-4 py-3"
@@ -1667,6 +1665,26 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+            {remainingMovementsCount > 0 && (
+              <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                <span className="tabular-nums">
+                  Exibindo {visibleMovements.length} de{" "}
+                  {filteredMovements.length} movimentações
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVisibleMovementsCount(
+                      (prev) => prev + INITIAL_VISIBLE_MOVEMENTS
+                    )
+                  }
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  Mostrar mais (
+                  {Math.min(INITIAL_VISIBLE_MOVEMENTS, remainingMovementsCount)})
+                </button>
               </div>
             )}
           </section>
@@ -2390,208 +2408,21 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
             </form>
       </Modal>
 
-      {/* MODAL: EMERGENCY RESERVE CALCULATOR */}
-      <Modal
-        open={calcModalOpen}
-        onClose={() => setCalcModalOpen(false)}
-        title="Calculadora da Reserva de Emergência"
-        icon={<Shield className="h-4 w-4 text-teal-600 dark:text-teal-400" />}
-        size="lg"
-        mobileVariant="sheet"
-        preventClose={savingCalc}
-      >
-            <div className="space-y-4">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  Gasto mensal médio (R$)
-                </label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={calcMonthlyExpense}
-                  onChange={(e) => setCalcMonthlyExpense(e.target.value)}
-                  placeholder="20000"
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    Eventos para proteger (meta = maior cenário)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={addCalculatorScenario}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:underline dark:text-teal-400"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Cenário
-                  </button>
-                </div>
-
-                {calcScenarios.map((scenario, idx) => {
-                  const evaluated = liveCalcPreview.scenarios[idx];
-                  return (
-                    <div
-                      key={scenario.id}
-                      className="space-y-2 rounded-xl border border-slate-200/80 p-3 dark:border-slate-800"
-                    >
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          value={scenario.label}
-                          onChange={(e) =>
-                            setCalcScenarios((prev) =>
-                              prev.map((s, i) =>
-                                i === idx ? { ...s, label: e.target.value } : s
-                              )
-                            )
-                          }
-                          className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                        />
-                        {calcScenarios.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setCalcScenarios((prev) =>
-                                prev.filter((_, i) => i !== idx)
-                              )
-                            }
-                            aria-label="Remover cenário"
-                            className="rounded-lg p-1 text-slate-400 hover:text-rose-600"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <select
-                          value={scenario.mode}
-                          onChange={(e) => {
-                            const nextMode = e.target.value as "MONTHS" | "FIXED";
-                            setCalcScenarios((prev) =>
-                              prev.map((s, i) =>
-                                i === idx
-                                  ? {
-                                      ...s,
-                                      mode: nextMode,
-                                      months: nextMode === "MONTHS" ? (s.months ?? 6) : null,
-                                      fixedAmount:
-                                        nextMode === "FIXED"
-                                          ? (s.fixedAmount ?? 0)
-                                          : null,
-                                    }
-                                  : s
-                              )
-                            );
-                          }}
-                          className="h-8 min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                        >
-                          <option value="MONTHS">Meses de gasto</option>
-                          <option value="FIXED">Valor fixo (R$)</option>
-                        </select>
-
-                        {scenario.mode === "MONTHS" ? (
-                          <input
-                            type="number"
-                            min={0}
-                            max={120}
-                            value={scenario.months ?? 0}
-                            onChange={(e) =>
-                              setCalcScenarios((prev) =>
-                                prev.map((s, i) =>
-                                  i === idx
-                                    ? { ...s, months: Number(e.target.value) || 0 }
-                                    : s
-                                )
-                              )
-                            }
-                            className="h-8 w-20 min-w-0 rounded-lg border border-slate-200 bg-white px-2 font-mono text-xs text-slate-900 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                          />
-                        ) : (
-                          <input
-                            type="number"
-                            min={0}
-                            step="100"
-                            value={scenario.fixedAmount ?? 0}
-                            onChange={(e) =>
-                              setCalcScenarios((prev) =>
-                                prev.map((s, i) =>
-                                  i === idx
-                                    ? {
-                                        ...s,
-                                        fixedAmount: Number(e.target.value) || 0,
-                                      }
-                                    : s
-                                )
-                              )
-                            }
-                            className="h-8 w-28 min-w-0 rounded-lg border border-slate-200 bg-white px-2 font-mono text-xs text-slate-900 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                          />
-                        )}
-
-                        <CopyableValue
-                          value={evaluated?.computedAmountBRL ?? 0}
-                          display={maskBRL(
-                            evaluated?.computedAmountBRL ?? 0,
-                            isPrivate
-                          )}
-                          isPrivate={isPrivate}
-                          label={scenario.label || "Cenário da reserva"}
-                          className="ml-auto font-mono text-xs font-bold text-slate-800 tabular-nums dark:text-slate-200"
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="flex items-center justify-between rounded-xl border border-teal-200 bg-teal-50/70 px-3.5 py-3 dark:border-teal-900/60 dark:bg-teal-950/30">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-                  <span className="text-xs font-semibold text-teal-900 dark:text-teal-200">
-                    Valor máximo da reserva
-                  </span>
-                </div>
-                <CopyableValue
-                  value={liveCalcPreview.recommendedTargetBRL}
-                  display={maskBRL(
-                    liveCalcPreview.recommendedTargetBRL,
-                    isPrivate
-                  )}
-                  isPrivate={isPrivate}
-                  label="Valor máximo da reserva"
-                  className="font-mono text-base font-bold text-teal-800 tabular-nums dark:text-teal-300"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => handleSaveReserveCalculator(false)}
-                  disabled={savingCalc}
-                  className="h-9 rounded-xl border border-slate-200 px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                >
-                  Salvar cálculo
-                </button>
-                {summary.emergencyReserveGoal && (
-                  <button
-                    type="button"
-                    onClick={() => handleSaveReserveCalculator(true)}
-                    disabled={
-                      savingCalc || liveCalcPreview.recommendedTargetBRL <= 0
-                    }
-                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-teal-600 px-4 text-xs font-semibold text-white hover:bg-teal-700 disabled:opacity-60"
-                  >
-                    <Wallet className="h-3.5 w-3.5" />
-                    Aplicar na Reserva
-                  </button>
-                )}
-              </div>
-            </div>
-      </Modal>
+      {/* MODAL: EMERGENCY RESERVE CALCULATOR (lazy-loaded) */}
+      {calcModalOpen && (
+        <SavingsReserveCalculatorModal
+          open={calcModalOpen}
+          onClose={() => setCalcModalOpen(false)}
+          savingCalc={savingCalc}
+          calcMonthlyExpense={calcMonthlyExpense}
+          onChangeMonthlyExpense={setCalcMonthlyExpense}
+          calcScenarios={calcScenarios}
+          onChangeScenarios={setCalcScenarios}
+          hasEmergencyReserveGoal={Boolean(summary.emergencyReserveGoal)}
+          isPrivate={isPrivate}
+          onSave={handleSaveReserveCalculator}
+        />
+      )}
 
       <ConfirmDialog
         open={Boolean(confirmDeleteGoal)}

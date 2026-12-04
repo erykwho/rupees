@@ -119,7 +119,11 @@ export function AboutView() {
   const [showSamplePortfolio, setShowSamplePortfolio] = useState(false);
   const [showIgnoreOptions, setShowIgnoreOptions] = useState(false);
 
-  const showcase = useMemo(() => buildAboutRebalancingShowcase(), []);
+  const showcase = useMemo(
+    () =>
+      activeTab === "BALANCEAMENTO" ? buildAboutRebalancingShowcase() : null,
+    [activeTab]
+  );
   const resources = useMemo(() => getAboutResourcesCatalog(), []);
 
   const simAmountBRL = useMemo(() => {
@@ -129,13 +133,15 @@ export function AboutView() {
 
   const simPlan = useMemo(
     () =>
-      computeSampleContributionPlan({
-        amountBRL: simAmountBRL,
-        maxAssets: simMaxAssets,
-        ignoredClasses: simIgnoredClasses,
-        strategy: simStrategy,
-      }),
-    [simAmountBRL, simMaxAssets, simIgnoredClasses, simStrategy]
+      activeTab === "BALANCEAMENTO"
+        ? computeSampleContributionPlan({
+            amountBRL: simAmountBRL,
+            maxAssets: simMaxAssets,
+            ignoredClasses: simIgnoredClasses,
+            strategy: simStrategy,
+          })
+        : null,
+    [activeTab, simAmountBRL, simMaxAssets, simIgnoredClasses, simStrategy]
   );
 
   const activePreset = useMemo(
@@ -170,22 +176,24 @@ export function AboutView() {
     );
   }
 
-  const workedItub = showcase.workedPlan.suggestions.find(
+  const workedItub = showcase?.workedPlan.suggestions.find(
     (s) => s.ticker === "ITUB4"
   );
-  const workedAapl = showcase.workedPlan.suggestions.find(
+  const workedAapl = showcase?.workedPlan.suggestions.find(
     (s) => s.ticker === "AAPL"
   );
-  const workedO = showcase.workedPlan.suggestions.find(
+  const workedO = showcase?.workedPlan.suggestions.find(
     (s) => s.ticker === "O"
   );
 
   const sampleInvestmentAssets = useMemo(
     () =>
-      showcase.summary.assets.filter(
-        (a) => a.assetClass !== "EMERGENCY_RESERVE"
-      ),
-    [showcase.summary.assets]
+      showcase
+        ? showcase.summary.assets.filter(
+            (a) => a.assetClass !== "EMERGENCY_RESERVE"
+          )
+        : [],
+    [showcase]
   );
 
   const brMacroPct =
@@ -434,7 +442,7 @@ export function AboutView() {
       )}
 
       {/* TAB 2: LONG-TERM FUNDAMENTALS & REBALANCING */}
-      {activeTab === "BALANCEAMENTO" && (
+      {activeTab === "BALANCEAMENTO" && showcase && simPlan && (
         <div className="space-y-4 sm:space-y-5">
           {/* 4 Philosophical Pillars */}
           <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs sm:p-5 dark:border-slate-800 dark:bg-slate-900">

@@ -84,6 +84,8 @@ interface MovementModalState {
   planId: string;
 }
 
+const INITIAL_VISIBLE_COUNT = 50;
+
 export function PensionMovementsTab({
   plans,
   movements,
@@ -96,6 +98,7 @@ export function PensionMovementsTab({
   const [filterPlanId, setFilterPlanId] = useState<string>("ALL");
   const [filterType, setFilterType] = useState<string>("ALL");
   const [filterYear, setFilterYear] = useState<string>("ALL");
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_COUNT);
 
   const [handledNonce, setHandledNonce] = useState<number>(0);
   const [modalState, setModalState] = useState<MovementModalState | null>(null);
@@ -145,6 +148,12 @@ export function PensionMovementsTab({
     });
   }, [movements, filterPlanId, filterType, filterYear]);
 
+  const visibleMovements = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount]
+  );
+  const remainingCount = Math.max(0, filtered.length - visibleMovements.length);
+
   async function handleDelete() {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -175,7 +184,10 @@ export function PensionMovementsTab({
           <select
             aria-label="Filtrar por fundo"
             value={filterPlanId}
-            onChange={(e) => setFilterPlanId(e.target.value)}
+            onChange={(e) => {
+              setFilterPlanId(e.target.value);
+              setVisibleCount(INITIAL_VISIBLE_COUNT);
+            }}
             className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
           >
             <option value="ALL">Todos os fundos</option>
@@ -189,7 +201,10 @@ export function PensionMovementsTab({
           <select
             aria-label="Filtrar por tipo"
             value={filterType}
-            onChange={(e) => setFilterType(e.target.value)}
+            onChange={(e) => {
+              setFilterType(e.target.value);
+              setVisibleCount(INITIAL_VISIBLE_COUNT);
+            }}
             className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
           >
             <option value="ALL">Todos os tipos</option>
@@ -203,7 +218,10 @@ export function PensionMovementsTab({
           <select
             aria-label="Filtrar por ano"
             value={filterYear}
-            onChange={(e) => setFilterYear(e.target.value)}
+            onChange={(e) => {
+              setFilterYear(e.target.value);
+              setVisibleCount(INITIAL_VISIBLE_COUNT);
+            }}
             className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
           >
             <option value="ALL">Todos os anos</option>
@@ -269,7 +287,7 @@ export function PensionMovementsTab({
           </div>
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {filtered.map((m) => {
+            {visibleMovements.map((m) => {
               const isOutflow =
                 m.type === "REDEMPTION" || m.type === "PORTABILITY_OUT";
               const isReconcile = m.type === "RECONCILIATION";
@@ -382,6 +400,23 @@ export function PensionMovementsTab({
                 </div>
               );
             })}
+          </div>
+        )}
+        {remainingCount > 0 && (
+          <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+            <span className="tabular-nums">
+              Exibindo {visibleMovements.length} de {filtered.length}{" "}
+              lançamentos
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setVisibleCount((prev) => prev + INITIAL_VISIBLE_COUNT)
+              }
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              Mostrar mais ({Math.min(INITIAL_VISIBLE_COUNT, remainingCount)})
+            </button>
           </div>
         )}
       </div>
