@@ -258,6 +258,7 @@ export function PensionView({
     useState<PensionPlanSummary | null>(null);
   const [deletePlanError, setDeletePlanError] = useState<string | null>(null);
   const [deletingPlan, setDeletingPlan] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const activePlans = useMemo(
     () => data.plans.filter((p) => !p.isArchived),
@@ -278,7 +279,10 @@ export function PensionView({
     getRangeLabel: (pt) => pt.label,
   });
 
-  async function reloadData(forceRefresh = false) {
+  async function reloadData(
+    forceRefresh = false,
+    options?: { emitAudit?: boolean }
+  ) {
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     setRefreshing(true);
     try {
@@ -287,12 +291,15 @@ export function PensionView({
         forceRefresh ? "/api/pension?refresh=1" : "/api/pension"
       );
       if (res.ok) {
-        const payload = (await res.json()) as { data?: PensionDashboardData };
-        if (payload.data) {
+        const payload = (await res
+          .json()
+          .catch(() => null)) as { data?: PensionDashboardData } | null;
+        if (payload?.data) {
           setOverrideData({ base: initialData, value: payload.data });
         }
       }
-      if (!forceRefresh) {
+      const shouldEmitAudit = options?.emitAudit ?? !forceRefresh;
+      if (shouldEmitAudit) {
         emitAuditHistoryChanged();
       }
       router.refresh();
@@ -324,6 +331,7 @@ export function PensionView({
   async function handleConfirmRecurring(item: DueRecurringPeriod) {
     const key = `${item.planId}:${item.periodKey}`;
     setConfirmingKey(key);
+    setActionError(null);
     try {
       const res = await fetch("/api/pension/movements", {
         method: "POST",
@@ -337,9 +345,14 @@ export function PensionView({
           employerAmountBRL: item.missingEmployer ? item.employerAmountBRL : 0,
         }),
       });
-      if (res.ok) {
-        await reloadData(false);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(json.error ?? "Erro ao confirmar aporte recorrente.");
+        return;
       }
+      await reloadData(false);
+    } catch {
+      setActionError("Erro de conexão ao confirmar aporte recorrente.");
     } finally {
       setConfirmingKey(null);
     }
@@ -372,13 +385,13 @@ export function PensionView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ annualTaxableIncomeBRL: parsed }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setIncomeError(json.error || "Erro ao salvar renda tributável.");
         return;
       }
       setIncomeModalOpen(false);
-      await reloadData(false);
+      await reloadData(false, { emitAudit: false });
     } catch {
       setIncomeError("Erro de conexão ao salvar.");
     } finally {
@@ -387,13 +400,21 @@ export function PensionView({
   }
 
   async function handleToggleArchive(plan: PensionPlanSummary) {
-    const res = await fetch(`/api/pension/plans/${plan.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isArchived: !plan.isArchived }),
-    });
-    if (res.ok) {
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/pension/plans/${plan.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isArchived: !plan.isArchived }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(json.error ?? "Erro ao atualizar status do fundo.");
+        return;
+      }
       await reloadData(false);
+    } catch {
+      setActionError("Erro de conexão ao atualizar status do fundo.");
     }
   }
 
@@ -405,7 +426,7 @@ export function PensionView({
       const res = await fetch(`/api/pension/plans/${deletePlanTarget.id}`, {
         method: "DELETE",
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setDeletePlanError(json.error || "Não foi possível excluir o fundo.");
         return;
@@ -490,6 +511,26 @@ export function PensionView({
           </button>
         </div>
       </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            aria-label="Fechar aviso de erro"
+            className="rounded-lg p-0.5 text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-900/50"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Empty State */}
       {data.plans.length === 0 ? (

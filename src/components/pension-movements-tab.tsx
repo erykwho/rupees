@@ -101,6 +101,7 @@ export function PensionMovementsTab({
   const [deleteTarget, setDeleteTarget] =
     useState<PensionMovementComputed | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Sync external request (from parent header buttons) without synchronous setState in useEffect
   const activeModalState = useMemo(() => {
@@ -146,14 +147,20 @@ export function PensionMovementsTab({
   async function handleDelete() {
     if (!deleteTarget) return;
     setDeleting(true);
+    setDeleteError(null);
     try {
       const res = await fetch(`/api/pension/movements/${deleteTarget.id}`, {
         method: "DELETE",
       });
-      if (res.ok) {
-        setDeleteTarget(null);
-        await onMutated();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setDeleteError(data.error ?? "Erro ao excluir lançamento.");
+        return;
       }
+      setDeleteTarget(null);
+      await onMutated();
+    } catch {
+      setDeleteError("Erro de conexão ao excluir lançamento.");
     } finally {
       setDeleting(false);
     }
@@ -405,10 +412,21 @@ export function PensionMovementsTab({
               {formatDateBR(deleteTarget.date)}). Você poderá reverter pela tela
               de Eventos.
             </p>
+            {deleteError && (
+              <div
+                role="alert"
+                className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+              >
+                {deleteError}
+              </div>
+            )}
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setDeleteTarget(null)}
+                onClick={() => {
+                  setDeleteError(null);
+                  setDeleteTarget(null);
+                }}
                 className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
               >
                 Cancelar

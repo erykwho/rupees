@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertCircle,
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
@@ -45,8 +46,9 @@ import {
   getExpectedExchangeLabel,
   normalizeTicker,
 } from "@/lib/domain/ticker-validation";
+import { getTodayLocalDateISO } from "@/lib/formatters";
 import { usePrivacy } from "@/components/privacy-provider";
-import { maskBRL, maskQty } from "@/lib/privacy";
+import { maskBRL, maskCurrency, maskQty } from "@/lib/privacy";
 import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
 import { cn } from "@/lib/utils";
 
@@ -156,13 +158,17 @@ export function PortfolioManager({
     useState<AssetSummary | null>(null);
   const [newBalanceValue, setNewBalanceValue] = useState("");
   const [savingBalance, setSavingBalance] = useState(false);
+  const [balanceError, setBalanceError] = useState<string | null>(null);
   const [quickUpdatingId, setQuickUpdatingId] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
 
   async function reloadPortfolio() {
     const res = await fetch("/api/portfolio");
     if (res.ok) {
-      const data = await res.json();
-      setOverrideSummary({ base: initialSummary, value: data.summary });
+      const data = await res.json().catch(() => null);
+      if (data?.summary) {
+        setOverrideSummary({ base: initialSummary, value: data.summary });
+      }
     }
     emitAuditHistoryChanged();
     router.refresh();
@@ -176,15 +182,21 @@ export function PortfolioManager({
     }
   ) {
     setQuickUpdatingId(assetId);
+    setPageError(null);
     try {
       const res = await fetch(`/api/assets/${assetId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
       });
-      if (res.ok) {
-        await reloadPortfolio();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPageError(data.error ?? "Erro ao atualizar tese do ativo.");
+        return;
       }
+      await reloadPortfolio();
+    } catch {
+      setPageError("Erro de conexão ao atualizar tese do ativo.");
     } finally {
       setQuickUpdatingId(null);
     }
@@ -452,6 +464,8 @@ export function PortfolioManager({
       setInlineSectorName("");
       setInlineSectorTarget("");
       await reloadPortfolio();
+    } catch {
+      setError("Erro de conexão ao criar setor.");
     } finally {
       setSavingInlineSector(false);
     }
@@ -525,6 +539,8 @@ export function PortfolioManager({
 
       setModalOpen(false);
       await reloadPortfolio();
+    } catch {
+      setError("Erro de conexão ao salvar ativo.");
     } finally {
       setSaving(false);
     }
@@ -541,13 +557,22 @@ export function PortfolioManager({
     );
     if (!confirmed) return;
 
-    const res = await fetch(`/api/assets/${asset.id}`, { method: "DELETE" });
-    if (res.ok) {
+    setPageError(null);
+    try {
+      const res = await fetch(`/api/assets/${asset.id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPageError(data.error ?? "Erro ao excluir ativo.");
+        return;
+      }
       await reloadPortfolio();
+    } catch {
+      setPageError("Erro de conexão ao excluir ativo.");
     }
   }
 
   function openBalanceModal(asset: AssetSummary) {
+    setBalanceError(null);
     setBalanceModalAsset(asset);
     setNewBalanceValue(asset.currentValueBRL.toFixed(2));
   }
@@ -556,9 +581,13 @@ export function PortfolioManager({
     e.preventDefault();
     if (!balanceModalAsset) return;
     setSavingBalance(true);
+    setBalanceError(null);
     try {
       const targetVal = Number(newBalanceValue.replace(",", "."));
-      if (!Number.isFinite(targetVal) || targetVal < 0) return;
+      if (!Number.isFinite(targetVal) || targetVal < 0) {
+        setBalanceError("Informe um saldo válido (≥ 0).");
+        return;
+      }
 
       const delta = Number(
         (targetVal - balanceModalAsset.currentValueBRL).toFixed(4)
@@ -573,7 +602,7 @@ export function PortfolioManager({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           assetId: balanceModalAsset.id,
-          date: new Date().toISOString().slice(0, 10),
+          date: getTodayLocalDateISO(),
           type: "BALANCE_ADJUSTMENT",
           quantity: delta,
           unitPrice: 1,
@@ -582,10 +611,16 @@ export function PortfolioManager({
         }),
       });
 
-      if (res.ok) {
-        setBalanceModalAsset(null);
-        await reloadPortfolio();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setBalanceError(data.error ?? "Erro ao atualizar saldo.");
+        return;
       }
+
+      setBalanceModalAsset(null);
+      await reloadPortfolio();
+    } catch {
+      setBalanceError("Erro de conexão ao atualizar saldo.");
     } finally {
       setSavingBalance(false);
     }
@@ -608,6 +643,26 @@ export function PortfolioManager({
           <span>Ativo</span>
         </button>
       </div>
+
+      {pageError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{pageError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPageError(null)}
+            aria-label="Fechar aviso de erro"
+            className="rounded-lg p-0.5 text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-900/50"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Consolidated Collapsible Alerts (only shown when real issues exist) */}
       {(bandBreachClasses.length > 0 ||
@@ -1129,7 +1184,11 @@ export function PortfolioManager({
                                     </p>
                                     <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
                                       {a.quantity > 0
-                                        ? formatCurrency(a.avgPriceNative, a.currency)
+                                        ? maskCurrency(
+                                            a.avgPriceNative,
+                                            a.currency,
+                                            isPrivate
+                                          )
                                         : "—"}
                                     </p>
                                   </div>
@@ -1466,7 +1525,11 @@ export function PortfolioManager({
                           <div className="text-xs text-slate-500 dark:text-slate-400">
                             PM{" "}
                             {a.quantity > 0
-                              ? formatCurrency(a.avgPriceNative, a.currency)
+                              ? maskCurrency(
+                                  a.avgPriceNative,
+                                  a.currency,
+                                  isPrivate
+                                )
                               : "—"}
                           </div>
                         )}
@@ -2092,7 +2155,7 @@ export function PortfolioManager({
                       onClick={() =>
                         setForm({
                           ...form,
-                          lastReviewedAt: new Date().toISOString().slice(0, 10),
+                          lastReviewedAt: getTodayLocalDateISO(),
                           markReviewedNow: true,
                         })
                       }
@@ -2167,6 +2230,15 @@ export function PortfolioManager({
               onSubmit={handleUpdateFixedIncomeBalance}
               className="space-y-4"
             >
+              {balanceError && (
+                <div
+                  role="alert"
+                  className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{balanceError}</span>
+                </div>
+              )}
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                   Novo saldo (R$)

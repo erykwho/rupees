@@ -34,6 +34,7 @@ import {
 import type { DividendDashboardData, DividendTaxMode } from "@/lib/domain/dividends";
 import { formatPct } from "@/lib/domain/types";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
+import { PrivacyMaskedField } from "@/components/privacy-masked-field";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import {
@@ -479,18 +480,24 @@ export function DividendSimulatorTab({
               <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs text-slate-400">
                 R$
               </span>
-              <input
-                type="text"
-                inputMode="decimal"
-                aria-label="Meta mensal de proventos em reais"
-                value={goalInput}
-                onChange={(e) => {
-                  setGoalInput(e.target.value);
-                  setGoalFeedback(null);
-                }}
-                placeholder="Ex.: 5000"
-                className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 font-mono text-sm font-semibold text-slate-900 tabular-nums focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              />
+              <PrivacyMaskedField
+                isPrivate={isPrivate}
+                label="Meta mensal de proventos em reais"
+                className="h-9 rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm font-semibold text-slate-900 tabular-nums dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  aria-label="Meta mensal de proventos em reais"
+                  value={goalInput}
+                  onChange={(e) => {
+                    setGoalInput(e.target.value);
+                    setGoalFeedback(null);
+                  }}
+                  placeholder="Ex.: 5000"
+                  className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 font-mono text-sm font-semibold text-slate-900 tabular-nums focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </PrivacyMaskedField>
             </div>
 
             <button
@@ -619,13 +626,19 @@ export function DividendSimulatorTab({
             <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
               Aporte mensal RV (R$)
             </label>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={contributionInput}
-              onChange={(e) => setContributionInput(e.target.value)}
-              className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 font-mono text-sm font-semibold text-slate-900 tabular-nums focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-            />
+            <PrivacyMaskedField
+              isPrivate={isPrivate}
+              label="Aporte mensal RV (R$)"
+              className="mt-1 h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-semibold text-slate-900 tabular-nums dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            >
+              <input
+                type="text"
+                inputMode="decimal"
+                value={contributionInput}
+                onChange={(e) => setContributionInput(e.target.value)}
+                className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 font-mono text-sm font-semibold text-slate-900 tabular-nums focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              />
+            </PrivacyMaskedField>
             <div className="mt-1 flex gap-1">
               {([3, 6, 12] as const).map((w) => {
                 const avg = data.rvMonthlyContributionAverages[w];

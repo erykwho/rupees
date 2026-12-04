@@ -7,6 +7,7 @@ import {
   startRegistration,
 } from "@simplewebauthn/browser";
 import {
+  AlertCircle,
   CheckCircle2,
   Clock,
   Fingerprint,
@@ -140,7 +141,7 @@ export function SecuritySettings({
           timeoutMinutes,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFeedback({
           type: "error",
@@ -197,7 +198,7 @@ export function SecuritySettings({
           newPin,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFeedback({
           type: "error",
@@ -246,7 +247,7 @@ export function SecuritySettings({
           currentPin,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFeedback({
           type: "error",
@@ -286,7 +287,7 @@ export function SecuritySettings({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ timeoutMinutes: nextTimeout }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFeedback({
           type: "error",
@@ -318,7 +319,7 @@ export function SecuritySettings({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ requirePinOnly: nextValue }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFeedback({
           type: "error",
@@ -406,7 +407,7 @@ export function SecuritySettings({
       const res = await fetch(`/api/security/webauthn/credentials/${id}`, {
         method: "DELETE",
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFeedback({
           type: "error",
@@ -437,6 +438,7 @@ export function SecuritySettings({
 
       {feedback && (
         <div
+          role={feedback.type === "error" ? "alert" : "status"}
           className={cn(
             "flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium",
             feedback.type === "success"
@@ -444,7 +446,11 @@ export function SecuritySettings({
               : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
           )}
         >
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          {feedback.type === "error" ? (
+            <AlertCircle className="h-4 w-4 shrink-0" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+          )}
           <span>{feedback.text}</span>
         </div>
       )}

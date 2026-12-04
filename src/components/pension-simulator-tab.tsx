@@ -21,6 +21,7 @@ import {
 } from "@/lib/domain/pension-projection";
 import { formatPct } from "@/lib/domain/types";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
+import { PrivacyMaskedField } from "@/components/privacy-masked-field";
 import { useTheme } from "@/components/theme-provider";
 import { MASKED_COMPACT, maskBRL } from "@/lib/privacy";
 import { getThemeDefinition } from "@/lib/themes";
@@ -287,42 +288,66 @@ export function PensionSimulatorTab({
             <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Saldo inicial (R$)
             </label>
-            <input
-              type="number"
-              min={0}
-              step={1000}
-              value={initialBalance}
-              onChange={(e) => setInitialBalance(Math.max(0, Number(e.target.value) || 0))}
-              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-            />
+            <PrivacyMaskedField
+              isPrivate={isPrivate}
+              label="Saldo inicial (R$)"
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            >
+              <input
+                type="number"
+                min={0}
+                step={1000}
+                value={initialBalance}
+                onChange={(e) =>
+                  setInitialBalance(Math.max(0, Number(e.target.value) || 0))
+                }
+                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+            </PrivacyMaskedField>
           </div>
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Seu aporte / mês (R$)
             </label>
-            <input
-              type="number"
-              min={0}
-              step={100}
-              value={monthlyEmployee}
-              onChange={(e) => setMonthlyEmployee(Math.max(0, Number(e.target.value) || 0))}
-              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-            />
+            <PrivacyMaskedField
+              isPrivate={isPrivate}
+              label="Seu aporte / mês (R$)"
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            >
+              <input
+                type="number"
+                min={0}
+                step={100}
+                value={monthlyEmployee}
+                onChange={(e) =>
+                  setMonthlyEmployee(Math.max(0, Number(e.target.value) || 0))
+                }
+                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+            </PrivacyMaskedField>
           </div>
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Match empresa / mês (R$)
             </label>
-            <input
-              type="number"
-              min={0}
-              step={100}
-              value={monthlyEmployer}
-              onChange={(e) => setMonthlyEmployer(Math.max(0, Number(e.target.value) || 0))}
-              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-            />
+            <PrivacyMaskedField
+              isPrivate={isPrivate}
+              label="Match empresa / mês (R$)"
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            >
+              <input
+                type="number"
+                min={0}
+                step={100}
+                value={monthlyEmployer}
+                onChange={(e) =>
+                  setMonthlyEmployer(Math.max(0, Number(e.target.value) || 0))
+                }
+                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+            </PrivacyMaskedField>
           </div>
 
           <div>

@@ -164,6 +164,8 @@ export function SectorGoalsSection({
       setNewTargetPct("");
       setFeedback(`Setor "${trimmed}" adicionado.`);
       await reloadSummary();
+    } catch {
+      setError("Erro de conexão ao criar objetivo de setor.");
     } finally {
       setCreating(false);
     }
@@ -205,6 +207,8 @@ export function SectorGoalsSection({
       setEditingId(null);
       setFeedback(`Setor "${trimmed}" atualizado.`);
       await reloadSummary();
+    } catch {
+      setError("Erro de conexão ao atualizar setor.");
     } finally {
       setSavingId(null);
     }
@@ -243,6 +247,8 @@ export function SectorGoalsSection({
 
       setFeedback(`Setor "${sector.sector}" removido.`);
       await reloadSummary();
+    } catch {
+      setError("Erro de conexão ao excluir setor.");
     } finally {
       setDeletingId(null);
     }

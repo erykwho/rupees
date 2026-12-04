@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  AlertCircle,
   AlertTriangle,
   ArrowDownCircle,
   CheckCircle2,
@@ -17,6 +18,7 @@ import {
   ShieldAlert,
   SlidersHorizontal,
   TrendingDown,
+  X,
 } from "lucide-react";
 import {
   type PortfolioTaxContext,
@@ -43,6 +45,7 @@ import {
   formatPct,
   getAssetClassColor,
 } from "@/lib/domain/types";
+import { getTodayLocalDateISO } from "@/lib/formatters";
 import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
@@ -184,6 +187,7 @@ export function ContributionPlanner({
   const [ignoredTickers, setIgnoredTickers] = useState<string[]>([]);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [impactOpen, setImpactOpen] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Tax-Aware specific controls
   const [targetMode, setTargetMode] = useState<TaxAwareTargetMode>("BAND_EDGE");
@@ -436,18 +440,24 @@ export function ContributionPlanner({
     patch: { thesisStatus?: AssetThesisStatusKey; markReviewedNow?: boolean }
   ) {
     setUpdatingThesisId(asset.id);
+    setActionError(null);
     try {
       const res = await fetch(`/api/assets/${asset.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
       });
-      if (res.ok) {
-        if (patch.thesisStatus && patch.thesisStatus !== "BUY_OK") {
-          resetSession();
-        }
-        await refreshPortfolioState();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(data.error ?? "Erro ao atualizar tese do ativo.");
+        return;
       }
+      if (patch.thesisStatus && patch.thesisStatus !== "BUY_OK") {
+        resetSession();
+      }
+      await refreshPortfolioState();
+    } catch {
+      setActionError("Erro de conexão ao atualizar tese do ativo.");
     } finally {
       setUpdatingThesisId(null);
     }
@@ -456,6 +466,7 @@ export function ContributionPlanner({
   async function handleRecordBuy(s: ContributionSuggestion) {
     if (s.suggestedQty <= 0 || s.investBRL <= 0) return;
     setRecordingKey(`BUY:${s.assetId}`);
+    setActionError(null);
 
     const snapshotBuy = sessionBuyPlan ?? liveBuyPlan;
     const snapshotTax = sessionTaxPlan ?? liveTaxPlan;
@@ -463,7 +474,7 @@ export function ContributionPlanner({
     const totalInCurrency =
       s.currency === "USD" ? s.investUSD : s.investBRL;
     const unitInCurrency = s.unitPriceNative;
-    const dateStr = new Date().toISOString().slice(0, 10);
+    const dateStr = getTodayLocalDateISO();
     const payload = {
       assetId: s.assetId,
       date: dateStr,
@@ -515,20 +526,26 @@ export function ContributionPlanner({
         body: JSON.stringify(payload),
       });
 
-      if (res.ok) {
-        if (mode === "TAX_AWARE") {
-          setSessionTaxPlan(snapshotTax);
-        } else {
-          setSessionBuyPlan(snapshotBuy);
-        }
-        setRecordedBuyIds((prev) =>
-          prev.includes(s.assetId) ? prev : [...prev, s.assetId]
-        );
-        await refreshPortfolioState();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(data.error ?? "Erro ao registrar compra.");
+        return;
       }
+
+      if (mode === "TAX_AWARE") {
+        setSessionTaxPlan(snapshotTax);
+      } else {
+        setSessionBuyPlan(snapshotBuy);
+      }
+      setRecordedBuyIds((prev) =>
+        prev.includes(s.assetId) ? prev : [...prev, s.assetId]
+      );
+      await refreshPortfolioState();
     } catch (err) {
       if (isNetworkUnavailableError(err)) {
         await queueBuyOffline();
+      } else {
+        setActionError("Erro ao registrar compra. Tente novamente.");
       }
     } finally {
       setRecordingKey(null);
@@ -538,12 +555,13 @@ export function ContributionPlanner({
   async function handleRecordSell(s: TaxAwareSellSuggestion) {
     if (s.sellQty <= 0 || s.grossSellBRL <= 0) return;
     setRecordingKey(`SELL:${s.assetId}`);
+    setActionError(null);
 
     const snapshotTax = sessionTaxPlan ?? liveTaxPlan;
     const totalInCurrency =
       s.currency === "USD" ? s.grossSellUSD : s.grossSellBRL;
     const unitInCurrency = s.unitPriceNative;
-    const dateStr = new Date().toISOString().slice(0, 10);
+    const dateStr = getTodayLocalDateISO();
     const payload = {
       assetId: s.assetId,
       date: dateStr,
@@ -589,17 +607,23 @@ export function ContributionPlanner({
         body: JSON.stringify(payload),
       });
 
-      if (res.ok) {
-        setSessionTaxPlan(snapshotTax);
-        setRecordedSellIds((prev) =>
-          prev.includes(s.assetId) ? prev : [...prev, s.assetId]
-        );
-        setConfirmingSellId(null);
-        await refreshPortfolioState();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(data.error ?? "Erro ao registrar venda.");
+        return;
       }
+
+      setSessionTaxPlan(snapshotTax);
+      setRecordedSellIds((prev) =>
+        prev.includes(s.assetId) ? prev : [...prev, s.assetId]
+      );
+      setConfirmingSellId(null);
+      await refreshPortfolioState();
     } catch (err) {
       if (isNetworkUnavailableError(err)) {
         await queueSellOffline();
+      } else {
+        setActionError("Erro ao registrar venda. Tente novamente.");
       }
     } finally {
       setRecordingKey(null);
@@ -789,6 +813,26 @@ export function ContributionPlanner({
           </button>
         </div>
       </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            aria-label="Fechar aviso de erro"
+            className="rounded-lg p-0.5 text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-900/50"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Prominent Amount Input + Collapsible Options */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">

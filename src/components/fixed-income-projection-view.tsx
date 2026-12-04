@@ -44,6 +44,10 @@ import {
   suggestFixedIncomeConfig,
 } from "@/lib/domain/fixed-income";
 import type { FixedIncomeInitialData } from "@/lib/fixed-income-loader";
+import {
+  type PropSyncOverride,
+  resolvePropSyncedValue,
+} from "@/lib/formatters";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
@@ -52,6 +56,7 @@ import {
   useChartZoom,
 } from "@/components/zoomable-chart";
 import { MASKED_COMPACT, maskBRL } from "@/lib/privacy";
+import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
 import { cn } from "@/lib/utils";
 
 const getProjectionRangeLabel = (pt: FixedIncomeProjectionPoint) =>
@@ -230,7 +235,9 @@ export function FixedIncomeProjectionView({
   const { themeDefinition } = useTheme();
   const { chartPalette } = themeDefinition;
 
-  const [data, setData] = useState<FixedIncomeInitialData>(initialData);
+  const [overrideData, setOverrideData] =
+    useState<PropSyncOverride<FixedIncomeInitialData> | null>(null);
+  const data = resolvePropSyncedValue(initialData, overrideData);
   const [refreshingBcb, setRefreshingBcb] = useState(false);
   const [simulatorOpen, setSimulatorOpen] = useState(false);
 
@@ -354,15 +361,21 @@ export function FixedIncomeProjectionView({
         forceRefresh ? "/api/fixed-income?refresh=true" : "/api/fixed-income"
       );
       if (res.ok) {
-        const next: FixedIncomeInitialData = await res.json();
-        setData(next);
-        if (forceRefresh) {
-          setSelicInput(String(next.benchmarks.selic));
-          setCdiInput(String(next.benchmarks.cdi));
-          setIpcaInput(String(next.benchmarks.ipca));
+        const next = (await res
+          .json()
+          .catch(() => null)) as FixedIncomeInitialData | null;
+        if (next) {
+          setOverrideData({ base: initialData, value: next });
+          if (forceRefresh) {
+            setSelicInput(String(next.benchmarks.selic));
+            setCdiInput(String(next.benchmarks.cdi));
+            setIpcaInput(String(next.benchmarks.ipca));
+          }
         }
         router.refresh();
       }
+    } catch {
+      // Ignore refresh network error; user keeps last rendered snapshot
     } finally {
       if (forceRefresh) setRefreshingBcb(false);
     }
@@ -432,7 +445,10 @@ export function FixedIncomeProjectionView({
       }
 
       setConfigModal(null);
+      emitAuditHistoryChanged();
       await reloadFixedIncome(false);
+    } catch {
+      setConfigError("Erro de conexão ao salvar configuração.");
     } finally {
       setSavingConfig(false);
     }

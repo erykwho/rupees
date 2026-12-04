@@ -54,6 +54,10 @@ import {
   getEvolutionSeriesColor,
 } from "@/lib/domain/evolution";
 import type { FixedIncomeInitialData } from "@/lib/fixed-income-loader";
+import {
+  type PropSyncOverride,
+  resolvePropSyncedValue,
+} from "@/lib/formatters";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
@@ -512,7 +516,9 @@ export function EvolutionView({
   const [activeTab, setActiveTab] = useState<
     "HISTORICO" | "PROJECAO" | "RENDA_FIXA"
   >("HISTORICO");
-  const [data, setData] = useState<EvolutionData>(initialData);
+  const [overrideData, setOverrideData] =
+    useState<PropSyncOverride<EvolutionData> | null>(null);
+  const data = resolvePropSyncedValue(initialData, overrideData);
   const [refreshing, setRefreshing] = useState(false);
 
   // Filters
@@ -606,9 +612,11 @@ export function EvolutionView({
       const { resilientFetch } = await import("@/lib/offline/resilient-fetch");
       const res = await resilientFetch("/api/evolution?refresh=1");
       if (res.ok) {
-        const json = await res.json();
-        if (json.evolution) {
-          setData(json.evolution);
+        const json = (await res.json().catch(() => null)) as {
+          evolution?: EvolutionData;
+        } | null;
+        if (json?.evolution) {
+          setOverrideData({ base: initialData, value: json.evolution });
         }
         router.refresh();
       }

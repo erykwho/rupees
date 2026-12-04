@@ -21,9 +21,9 @@ import {
   FIXED_INCOME_INDEX_LABELS,
   type FixedIncomeIndexKey,
   type TransactionTypeKey,
-  formatCurrency,
   isFixedIncomeClass,
 } from "@/lib/domain/types";
+import { getTodayLocalDateISO } from "@/lib/formatters";
 import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import {
@@ -145,7 +145,7 @@ export function TransactionsManager({
 
   const [form, setForm] = useState<TxFormState>({
     assetId: "",
-    date: new Date().toISOString().slice(0, 10),
+    date: getTodayLocalDateISO(),
     type: "BUY",
     quantity: "",
     unitPrice: "",
@@ -218,7 +218,7 @@ export function TransactionsManager({
     setAssetClassFilter("ALL");
     setForm({
       assetId: "",
-      date: new Date().toISOString().slice(0, 10),
+      date: getTodayLocalDateISO(),
       type: "BUY",
       quantity: "",
       unitPrice: "",
@@ -618,9 +618,10 @@ export function TransactionsManager({
                                     Preço Unit.
                                   </p>
                                   <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                                    {formatCurrency(
+                                    {maskCurrency(
                                       tx.unitPrice,
-                                      tx.asset.currency
+                                      tx.asset.currency,
+                                      isPrivate
                                     )}
                                   </p>
                                 </div>
@@ -769,7 +770,11 @@ export function TransactionsManager({
                         </div>
                         {!isFixedOrAdjustment && (
                           <div className="text-xs text-slate-500 dark:text-slate-400">
-                            {formatCurrency(tx.unitPrice, tx.asset.currency)}
+                            {maskCurrency(
+                              tx.unitPrice,
+                              tx.asset.currency,
+                              isPrivate
+                            )}
                           </div>
                         )}
                       </td>

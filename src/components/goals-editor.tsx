@@ -218,6 +218,8 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
       setSaved(true);
       emitAuditHistoryChanged();
       router.refresh();
+    } catch {
+      setError("Erro de conexão ao salvar objetivos.");
     } finally {
       setSaving(false);
     }

@@ -1488,6 +1488,11 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       if (createdId) setExecVehicleId(createdId);
       setQuickVehicleName("");
       setQuickVehicleOpen(false);
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Erro de conexão ao criar produto.",
+      });
     } finally {
       setSavingQuickVehicle(false);
     }
@@ -1549,6 +1554,11 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
             : `${baseMsg}.`,
       });
       await reloadCurrentMonth();
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Erro de conexão ao lançar na caixinha.",
+      });
     } finally {
       setExecutingAlloc(false);
     }
@@ -1593,6 +1603,11 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
         });
       }
       await reloadCurrentMonth();
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Erro de conexão ao marcar item como executado.",
+      });
     } finally {
       setExecutingAlloc(false);
     }

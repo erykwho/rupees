@@ -33,13 +33,12 @@ import {
   type VariableIncomeClassKey,
   formatCurrency,
   formatPct,
-  formatQty,
   getAssetClassColor,
 } from "@/lib/domain/types";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import { resolveIndexFromChartEvent } from "@/components/zoomable-chart";
-import { MASKED_COMPACT, maskBRL, maskCurrency } from "@/lib/privacy";
+import { MASKED_COMPACT, maskBRL, maskCurrency, maskQty } from "@/lib/privacy";
 import { THEME_DEFINITIONS } from "@/lib/themes";
 import { cn } from "@/lib/utils";
 
@@ -395,7 +394,7 @@ export function DividendAgendaTab({ data, taxMode }: DividendAgendaTabProps) {
                         <span>Data-Com: {formatDateBR(ev.dataCom)}</span>
                       )}
                       <span>
-                        {formatQty(ev.eligibleQty, ev.assetClass)} ×{" "}
+                        {maskQty(ev.eligibleQty, isPrivate, ev.assetClass)} ×{" "}
                         {formatCurrency(ev.amountPerShare, ev.currency)}
                       </span>
                     </div>

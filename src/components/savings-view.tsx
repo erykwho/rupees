@@ -544,6 +544,11 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
           : `Caixinha "${goalName.trim()}" criada.`,
       });
       await refreshSummary();
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Erro de conexão ao salvar caixinha.",
+      });
     } finally {
       setSavingGoal(false);
     }
@@ -551,48 +556,62 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
 
   async function handleToggleCloseGoal(goal: SavingsGoalSummary) {
     setFeedback(null);
-    const res = await fetch(`/api/savings/goals/${goal.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isClosed: !goal.isClosed }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
+    try {
+      const res = await fetch(`/api/savings/goals/${goal.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isClosed: !goal.isClosed }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          message: data.error ?? "Erro ao atualizar status da caixinha.",
+        });
+        return;
+      }
+      setFeedback({
+        type: "success",
+        message: goal.isClosed
+          ? `Caixinha "${goal.name}" reaberta.`
+          : `Caixinha "${goal.name}" encerrada.`,
+      });
+      await refreshSummary();
+    } catch {
       setFeedback({
         type: "error",
-        message: data.error ?? "Erro ao atualizar status da caixinha.",
+        message: "Erro de conexão ao atualizar status da caixinha.",
       });
-      return;
     }
-    setFeedback({
-      type: "success",
-      message: goal.isClosed
-        ? `Caixinha "${goal.name}" reaberta.`
-        : `Caixinha "${goal.name}" encerrada.`,
-    });
-    await refreshSummary();
   }
 
   async function handleDeleteGoal(goal: SavingsGoalSummary) {
     if (!window.confirm(`Excluir a caixinha "${goal.name}"?`)) return;
     setFeedback(null);
-    const res = await fetch(`/api/savings/goals/${goal.id}`, {
-      method: "DELETE",
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
+    try {
+      const res = await fetch(`/api/savings/goals/${goal.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          message: data.error ?? "Não foi possível excluir a caixinha.",
+        });
+        return;
+      }
+      setGoalModalOpen(false);
+      setFeedback({
+        type: "success",
+        message: `Caixinha "${goal.name}" excluída.`,
+      });
+      await refreshSummary();
+    } catch {
       setFeedback({
         type: "error",
-        message: data.error ?? "Não foi possível excluir a caixinha.",
+        message: "Erro de conexão ao excluir a caixinha.",
       });
-      return;
     }
-    setGoalModalOpen(false);
-    setFeedback({
-      type: "success",
-      message: `Caixinha "${goal.name}" excluída.`,
-    });
-    await refreshSummary();
   }
 
   function openMovementModal(options?: {
@@ -651,6 +670,11 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
       }
       setQuickVehicleName("");
       setQuickVehicleOpen(false);
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Erro de conexão ao criar produto.",
+      });
     } finally {
       setSavingQuickVehicle(false);
     }
@@ -970,6 +994,11 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
         message: editingVehicle ? "Produto atualizado." : "Produto criado.",
       });
       await refreshSummary();
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Erro de conexão ao salvar produto.",
+      });
     } finally {
       setSavingVehicle(false);
     }
@@ -977,26 +1006,33 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
 
   async function handleToggleArchiveVehicle(vehicle: SavingsVehicleSummary) {
     setFeedback(null);
-    const res = await fetch(`/api/savings/vehicles/${vehicle.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isArchived: !vehicle.isArchived }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
+    try {
+      const res = await fetch(`/api/savings/vehicles/${vehicle.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isArchived: !vehicle.isArchived }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          message: data.error ?? "Erro ao atualizar status do produto.",
+        });
+        return;
+      }
+      setFeedback({
+        type: "success",
+        message: vehicle.isArchived
+          ? `Produto "${vehicle.name}" reativado.`
+          : `Produto "${vehicle.name}" arquivado.`,
+      });
+      await refreshSummary();
+    } catch {
       setFeedback({
         type: "error",
-        message: data.error ?? "Erro ao atualizar status do produto.",
+        message: "Erro de conexão ao atualizar status do produto.",
       });
-      return;
     }
-    setFeedback({
-      type: "success",
-      message: vehicle.isArchived
-        ? `Produto "${vehicle.name}" reativado.`
-        : `Produto "${vehicle.name}" arquivado.`,
-    });
-    await refreshSummary();
   }
 
   function openReserveCalculator() {
@@ -1061,6 +1097,11 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
           : "Cálculo da reserva salvo.",
       });
       await refreshSummary();
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Erro de conexão ao salvar calculadora da reserva.",
+      });
     } finally {
       setSavingCalc(false);
     }
