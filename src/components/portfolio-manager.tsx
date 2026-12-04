@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Fragment, Suspense, use, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -65,6 +65,122 @@ const PortfolioBalanceModal = dynamic(
 interface PortfolioManagerProps {
   initialSummary: PortfolioSummary;
   dividendMetrics?: Record<string, AssetDividendMetrics>;
+  dividendMetricsPromise?: Promise<Record<string, AssetDividendMetrics>>;
+}
+
+function useResolvedDividendMetrics(
+  dividendMetrics: Record<string, AssetDividendMetrics>,
+  dividendMetricsPromise?: Promise<Record<string, AssetDividendMetrics>>
+): Record<string, AssetDividendMetrics> {
+  if (dividendMetricsPromise) {
+    return use(dividendMetricsPromise);
+  }
+  return dividendMetrics;
+}
+
+function MobileDividendMetricsSlot({
+  assetId,
+  quantity,
+  isPrivate,
+  dividendMetrics,
+  dividendMetricsPromise,
+}: {
+  assetId: string;
+  quantity: number;
+  isPrivate: boolean;
+  dividendMetrics: Record<string, AssetDividendMetrics>;
+  dividendMetricsPromise?: Promise<Record<string, AssetDividendMetrics>>;
+}) {
+  const metricsMap = useResolvedDividendMetrics(
+    dividendMetrics,
+    dividendMetricsPromise
+  );
+  const metrics = metricsMap[assetId];
+  if (!metrics?.hasData) return null;
+  return (
+    <div className="grid grid-cols-3 gap-2 border-t border-slate-200/70 pt-2.5 font-mono tabular-nums dark:border-slate-700/60">
+      <div>
+        <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
+          DY 12M (líq.)
+        </p>
+        <p className="mt-0.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+          {formatPct(metrics.dy12mNetPct, 2)}
+        </p>
+      </div>
+      <div>
+        <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
+          Yield on Cost
+        </p>
+        <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+          {quantity > 0 ? formatPct(metrics.yoc12mNetPct, 2) : "—"}
+        </p>
+      </div>
+      <div>
+        <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
+          Proventos 12M
+        </p>
+        <p className="mt-0.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+          {quantity > 0 ? maskBRL(metrics.estimatedAnnualNetBRL, isPrivate) : "—"}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function MobileDividendLinkSlot({
+  assetId,
+  dividendMetrics,
+  dividendMetricsPromise,
+}: {
+  assetId: string;
+  dividendMetrics: Record<string, AssetDividendMetrics>;
+  dividendMetricsPromise?: Promise<Record<string, AssetDividendMetrics>>;
+}) {
+  const metricsMap = useResolvedDividendMetrics(
+    dividendMetrics,
+    dividendMetricsPromise
+  );
+  if (!metricsMap[assetId]?.hasData) return null;
+  return (
+    <Link
+      href="/proventos"
+      onClick={(e) => e.stopPropagation()}
+      className="mr-auto inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
+    >
+      <Coins className="h-3.5 w-3.5" />
+      Proventos
+    </Link>
+  );
+}
+
+function DesktopDividendMetricsSlot({
+  assetId,
+  quantity,
+  dividendMetrics,
+  dividendMetricsPromise,
+}: {
+  assetId: string;
+  quantity: number;
+  dividendMetrics: Record<string, AssetDividendMetrics>;
+  dividendMetricsPromise?: Promise<Record<string, AssetDividendMetrics>>;
+}) {
+  const metricsMap = useResolvedDividendMetrics(
+    dividendMetrics,
+    dividendMetricsPromise
+  );
+  const metrics = metricsMap[assetId];
+  if (!metrics?.hasData) return null;
+  return (
+    <p className="mt-0.5 font-mono text-[11px] text-emerald-700/90 tabular-nums dark:text-emerald-400/90">
+      DY {formatPct(metrics.dy12mNetPct, 1)}
+      {quantity > 0 && (
+        <span className="text-slate-400 dark:text-slate-500">
+          {" "}
+          · YoC {formatPct(metrics.yoc12mNetPct, 1)}
+        </span>
+      )}
+    </p>
+  );
 }
 
 interface TickerSearchResult {
@@ -117,6 +233,7 @@ const EMPTY_FORM: AssetFormState = {
 export function PortfolioManager({
   initialSummary,
   dividendMetrics = {},
+  dividendMetricsPromise,
 }: PortfolioManagerProps) {
   const router = useRouter();
   const [, startRefreshTransition] = useTransition();
@@ -1218,47 +1335,16 @@ export function PortfolioManager({
                                   </div>
                                 </div>
 
-                                {dividendMetrics[a.id]?.hasData && (
-                                  <div className="grid grid-cols-3 gap-2 border-t border-slate-200/70 pt-2.5 font-mono tabular-nums dark:border-slate-700/60">
-                                    <div>
-                                      <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                                        DY 12M (líq.)
-                                      </p>
-                                      <p className="mt-0.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
-                                        {formatPct(
-                                          dividendMetrics[a.id].dy12mNetPct,
-                                          2
-                                        )}
-                                      </p>
-                                    </div>
-                                    <div>
-                                      <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                                        Yield on Cost
-                                      </p>
-                                      <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                                        {a.quantity > 0
-                                          ? formatPct(
-                                              dividendMetrics[a.id].yoc12mNetPct,
-                                              2
-                                            )
-                                          : "—"}
-                                      </p>
-                                    </div>
-                                    <div>
-                                      <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                                        Proventos 12M
-                                      </p>
-                                      <p className="mt-0.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
-                                        {a.quantity > 0
-                                          ? maskBRL(
-                                              dividendMetrics[a.id]
-                                                .estimatedAnnualNetBRL,
-                                              isPrivate
-                                            )
-                                          : "—"}
-                                      </p>
-                                    </div>
-                                  </div>
+                                {!isFixedOrReserve && (
+                                  <Suspense fallback={null}>
+                                    <MobileDividendMetricsSlot
+                                      assetId={a.id}
+                                      quantity={a.quantity}
+                                      isPrivate={isPrivate}
+                                      dividendMetrics={dividendMetrics}
+                                      dividendMetricsPromise={dividendMetricsPromise}
+                                    />
+                                  </Suspense>
                                 )}
 
                                 {/* Thesis & Periodic Review Strip */}
@@ -1338,17 +1424,15 @@ export function PortfolioManager({
                                   "border-t border-slate-200/70 pt-2.5 dark:border-slate-700/70"
                               )}
                             >
-                              {!isFixedOrReserve &&
-                                dividendMetrics[a.id]?.hasData && (
-                                  <Link
-                                    href="/proventos"
-                                    onClick={(e) => e.stopPropagation()}
-                                    className="mr-auto inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
-                                  >
-                                    <Coins className="h-3.5 w-3.5" />
-                                    Proventos
-                                  </Link>
-                                )}
+                              {!isFixedOrReserve && (
+                                <Suspense fallback={null}>
+                                  <MobileDividendLinkSlot
+                                    assetId={a.id}
+                                    dividendMetrics={dividendMetrics}
+                                    dividendMetricsPromise={dividendMetricsPromise}
+                                  />
+                                </Suspense>
+                              )}
                               {isFixedOrReserve && (
                                 <button
                                   type="button"
@@ -1504,20 +1588,15 @@ export function PortfolioManager({
                             {a.thesisSummary}
                           </p>
                         )}
-                        {!isFixedOrReserve && dividendMetrics[a.id]?.hasData && (
-                          <p className="mt-0.5 font-mono text-[11px] text-emerald-700/90 tabular-nums dark:text-emerald-400/90">
-                            DY {formatPct(dividendMetrics[a.id].dy12mNetPct, 1)}
-                            {a.quantity > 0 && (
-                              <span className="text-slate-400 dark:text-slate-500">
-                                {" "}
-                                · YoC{" "}
-                                {formatPct(
-                                  dividendMetrics[a.id].yoc12mNetPct,
-                                  1
-                                )}
-                              </span>
-                            )}
-                          </p>
+                        {!isFixedOrReserve && (
+                          <Suspense fallback={null}>
+                            <DesktopDividendMetricsSlot
+                              assetId={a.id}
+                              quantity={a.quantity}
+                              dividendMetrics={dividendMetrics}
+                              dividendMetricsPromise={dividendMetricsPromise}
+                            />
+                          </Suspense>
                         )}
                       </td>
 

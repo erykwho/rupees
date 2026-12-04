@@ -7,15 +7,13 @@ export const dynamic = "force-dynamic";
 
 export default async function CarteiraPage() {
   const user = await requireUser();
-  const [{ summary }, dividendMetrics] = await Promise.all([
-    loadCachedUserPortfolio(user.id),
-    loadCachedUserAssetDividendMetrics(user.id),
-  ]);
+  const dividendMetricsPromise = loadCachedUserAssetDividendMetrics(user.id);
+  const { summary } = await loadCachedUserPortfolio(user.id);
 
   return (
     <PortfolioManager
       initialSummary={summary}
-      dividendMetrics={dividendMetrics}
+      dividendMetricsPromise={dividendMetricsPromise}
     />
   );
 }
