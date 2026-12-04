@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { RefreshCw, WifiOff } from "lucide-react";
 import { useNetworkStatus } from "@/components/network-status-provider";
 import {
@@ -12,6 +13,10 @@ import {
   getPullProgress,
   isAtPageTop,
 } from "@/lib/pull-to-refresh";
+import {
+  runPullToRefreshHandlers,
+  withSafetyTimeout,
+} from "@/lib/pull-to-refresh-bus";
 import { cn } from "@/lib/utils";
 
 interface PullToRefreshProps {
@@ -51,6 +56,9 @@ export function PullToRefresh({
   className,
 }: PullToRefreshProps) {
   const { isOffline } = useNetworkStatus();
+  const router = useRouter();
+  const [isRouterRefreshPending, startRefreshTransition] = useTransition();
+  const routerRefreshWaitersRef = useRef<Array<() => void>>([]);
   const containerRef = useRef<HTMLDivElement>(null);
   const [pullDistance, setPullDistance] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -70,6 +78,36 @@ export function PullToRefresh({
   useEffect(() => {
     offlineRef.current = isOffline;
   }, [isOffline]);
+
+  // Resolve pending soft-refresh waiters once the router transition commits.
+  // (Only resolves promises; the resulting state updates run asynchronously.)
+  useEffect(() => {
+    if (isRouterRefreshPending) return;
+    const waiters = routerRefreshWaitersRef.current;
+    if (waiters.length === 0) return;
+    routerRefreshWaitersRef.current = [];
+    waiters.forEach((resolve) => resolve());
+  }, [isRouterRefreshPending]);
+
+  /**
+   * Soft refresh: re-renders server components via router.refresh() inside a
+   * transition (keeping client state and scroll) in parallel with any handlers
+   * registered by views, capped by a 12s safety timeout.
+   */
+  const runSoftRefreshRef = useRef<() => Promise<void>>(async () => {});
+  useEffect(() => {
+    runSoftRefreshRef.current = async () => {
+      const routerDone = new Promise<void>((resolve) => {
+        routerRefreshWaitersRef.current.push(resolve);
+      });
+      startRefreshTransition(() => {
+        router.refresh();
+      });
+      await withSafetyTimeout(
+        Promise.all([routerDone, runPullToRefreshHandlers()])
+      );
+    };
+  }, [router]);
 
   useEffect(() => {
     disabledRef.current = disabled;
@@ -243,9 +281,12 @@ export function PullToRefresh({
         setIsRefreshing(true);
         setPullDistance(PULL_REFRESH_HOLD_DISTANCE);
 
-        reloadTimeout = window.setTimeout(() => {
-          window.location.reload();
-        }, 150);
+        void runSoftRefreshRef.current().finally(() => {
+          refreshingRef.current = false;
+          distanceRef.current = 0;
+          setIsRefreshing(false);
+          setPullDistance(0);
+        });
       } else {
         resetDrag();
       }
@@ -331,7 +372,7 @@ export function PullToRefresh({
         </div>
       </div>
 
-      {/* Conteúdo deslocado suavemente durante o gesto */}
+      {/* Content shifted smoothly during the gesture */}
       <div
         className={cn(
           "flex flex-1 flex-col",

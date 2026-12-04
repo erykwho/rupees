@@ -151,27 +151,13 @@ export function ContributionPlanner({
   const { theme } = useTheme();
   const { isOffline, enqueueOfflineMutation } = useNetworkStatus();
 
-  const [overrideSummary, setOverrideSummary] = useState<{
-    base: PortfolioSummary;
-    value: PortfolioSummary;
-  } | null>(null);
-  const summary =
-    overrideSummary && overrideSummary.base === initialSummary
-      ? overrideSummary.value
-      : initialSummary;
+  const summary = initialSummary;
 
   const normalizedInitialTaxContext = useMemo(
     () => normalizePortfolioTaxContext(initialTaxContext),
     [initialTaxContext]
   );
-  const [overrideTaxContext, setOverrideTaxContext] = useState<{
-    base: Partial<PortfolioTaxContext> | null | undefined;
-    value: PortfolioTaxContext;
-  } | null>(null);
-  const taxContext =
-    overrideTaxContext && overrideTaxContext.base === initialTaxContext
-      ? overrideTaxContext.value
-      : normalizedInitialTaxContext;
+  const taxContext = normalizedInitialTaxContext;
   const [mode, setMode] = useState<PlannerMode>(initialMode);
 
   const [amountInput, setAmountInput] = useState(() => {
@@ -419,18 +405,9 @@ export function ContributionPlanner({
     });
   }, []);
 
-  async function refreshPortfolioState() {
-    const portRes = await fetch("/api/portfolio");
-    if (portRes.ok) {
-      const data = await portRes.json();
-      setOverrideSummary({ base: initialSummary, value: data.summary });
-      if (data.taxContext) {
-        setOverrideTaxContext({
-          base: initialTaxContext,
-          value: normalizePortfolioTaxContext(data.taxContext),
-        });
-      }
-    }
+  // A single router.refresh() re-renders the server snapshot; prop-synced
+  // overrides are discarded automatically when initialSummary changes.
+  function refreshPortfolioState() {
     emitAuditHistoryChanged();
     router.refresh();
   }

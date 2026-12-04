@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -57,10 +57,7 @@ import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { SortableReorderList } from "@/components/sortable-reorder";
 import { getSnapshot } from "@/lib/offline/db";
-import {
-  generateOfflineId,
-  subscribeOutboxSynced,
-} from "@/lib/offline/outbox";
+import { generateOfflineId } from "@/lib/offline/outbox";
 import {
   getFriendlyNetworkErrorMessage,
   isNetworkUnavailableError,
@@ -68,10 +65,11 @@ import {
 } from "@/lib/offline/resilient-fetch";
 import { usePersistOfflineSnapshot } from "@/lib/offline/snapshot-hooks";
 import { maskBRL } from "@/lib/privacy";
+import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
 import {
-  emitAuditHistoryChanged,
-  subscribeAuditHistoryApplied,
-} from "@/lib/undo-history-bus";
+  type PropSyncOverride,
+  resolvePropSyncedValue,
+} from "@/lib/formatters";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
@@ -187,6 +185,12 @@ function formatDatePtBR(iso: string): string {
 
 function getTodayDateInput(): string {
   return new Date().toLocaleDateString("en-CA");
+}
+
+/** Current calendar year/month in the device's local timezone. */
+function getLocalYearMonth(): { year: number; month: number } {
+  const now = new Date();
+  return { year: now.getFullYear(), month: now.getMonth() + 1 };
 }
 
 function getCategoryBadgeClass(cat: MonthlyExpenseCategoryKey): string {
@@ -341,7 +345,26 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
   const { isPrivate } = usePrivacy();
   const { userId, isOffline, enqueueOfflineMutation } = useNetworkStatus();
 
-  const [data, setData] = useState<MonthlyBudgetPageData>(initialData);
+  // Prop-synced view state: optimistic/local overrides are discarded as soon as
+  // router.refresh() delivers a fresh server snapshot (new initialData reference).
+  const [dataOverride, setDataOverride] =
+    useState<PropSyncOverride<MonthlyBudgetPageData> | null>(null);
+  const data = resolvePropSyncedValue(initialData, dataOverride);
+  const setData = useCallback(
+    (
+      next:
+        | MonthlyBudgetPageData
+        | ((prev: MonthlyBudgetPageData) => MonthlyBudgetPageData)
+    ) => {
+      setDataOverride((prevOverride) => {
+        const current = resolvePropSyncedValue(initialData, prevOverride);
+        const value = typeof next === "function" ? next(current) : next;
+        return { base: initialData, value };
+      });
+    },
+    [initialData]
+  );
+  const [, startRefreshTransition] = useTransition();
   usePersistOfflineSnapshot(
     userId,
     `monthly-budget:${data.selectedYear}-${data.selectedMonth}`,
@@ -513,6 +536,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       if (res.ok) {
         const next = (await res.json()) as MonthlyBudgetPageData;
         setData(next);
+        syncMonthToUrl(next.selectedYear, next.selectedMonth);
         if (!cloneSourceId && next.availableMonths[0]?.id) {
           setCloneSourceId(next.availableMonths[0].id);
         }
@@ -525,6 +549,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
         );
         if (cached?.data) {
           setData(cached.data);
+          syncMonthToUrl(year, month);
           setFeedback({
             type: "success",
             message: `Exibindo ${formatMonthShortPtBR(year, month)} salvo offline.`,
@@ -546,72 +571,41 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     }
   }
 
-  async function reloadCurrentMonth() {
-    await loadMonth(data.selectedYear, data.selectedMonth);
-    router.refresh();
+  /**
+   * Keeps `?year=&month=` in sync with the displayed month so router.refresh(),
+   * pull-to-refresh, and reloads re-render the same month. Uses the native
+   * History API (integrated with the Next.js router) to avoid a second RSC
+   * round-trip and to stay fully functional offline.
+   */
+  function syncMonthToUrl(year: number, month: number) {
+    if (typeof window === "undefined") return;
+    try {
+      const url = new URL(window.location.href);
+      const current = getLocalYearMonth();
+      if (year === current.year && month === current.month) {
+        url.searchParams.delete("year");
+        url.searchParams.delete("month");
+      } else {
+        url.searchParams.set("year", String(year));
+        url.searchParams.set("month", String(month));
+      }
+      const nextHref = `${url.pathname}${url.search}${url.hash}`;
+      const currentHref = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      if (nextHref !== currentHref) {
+        window.history.replaceState(window.history.state, "", nextHref);
+      }
+    } catch {
+      // Ignore History API failures (e.g., sandboxed iframes)
+    }
   }
 
-  const selectedPeriodRef = useRef({
-    year: data.selectedYear,
-    month: data.selectedMonth,
-  });
-  useEffect(() => {
-    selectedPeriodRef.current = {
-      year: data.selectedYear,
-      month: data.selectedMonth,
-    };
-  }, [data.selectedYear, data.selectedMonth]);
-
-  useEffect(() => {
-    const unsubAudit = subscribeAuditHistoryApplied((detail) => {
-      if (
-        detail.entityType === "MONTHLY_BUDGET" ||
-        detail.entityType === "SAVINGS_MOVEMENT" ||
-        detail.entityType === "SAVINGS_GOAL"
-      ) {
-        const { year, month } = selectedPeriodRef.current;
-        void (async () => {
-          try {
-            const res = await resilientFetch(
-              `/api/monthly-budget?year=${year}&month=${month}`,
-              { cache: "no-store" }
-            );
-            if (res.ok) {
-              const next = (await res.json()) as MonthlyBudgetPageData;
-              setData(next);
-            }
-          } catch {
-            // Ignore transient refresh errors
-          }
-        })();
-      }
+  // Single source of truth after mutations: one router.refresh() re-renders the
+  // server snapshot for the URL-synced month (no extra client fetch).
+  function reloadCurrentMonth() {
+    startRefreshTransition(() => {
+      router.refresh();
     });
-
-    const unsubOutbox = subscribeOutboxSynced((detail) => {
-      if (detail.pillars.includes("TODAY") || detail.pillars.includes("TOMORROW")) {
-        const { year, month } = selectedPeriodRef.current;
-        void (async () => {
-          try {
-            const res = await resilientFetch(
-              `/api/monthly-budget?year=${year}&month=${month}`,
-              { cache: "no-store" }
-            );
-            if (res.ok) {
-              const next = (await res.json()) as MonthlyBudgetPageData;
-              setData(next);
-            }
-          } catch {
-            // Ignore transient refresh errors
-          }
-        })();
-      }
-    });
-
-    return () => {
-      unsubAudit();
-      unsubOutbox();
-    };
-  }, []);
+  }
 
   function handleStepMonth(delta: number) {
     const next = getAdjacentYearMonth(
@@ -620,6 +614,15 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       delta
     );
     void loadMonth(next.year, next.month);
+  }
+
+  const todayYM = getLocalYearMonth();
+  const isViewingCurrentMonth =
+    data.selectedYear === todayYM.year && data.selectedMonth === todayYM.month;
+
+  function handleGoToCurrentMonth() {
+    const current = getLocalYearMonth();
+    void loadMonth(current.year, current.month);
   }
 
   async function handleCreateMonth(withClone: boolean) {
@@ -654,6 +657,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
         return;
       }
       setData(resData as MonthlyBudgetPageData);
+      syncMonthToUrl(data.selectedYear, data.selectedMonth);
       setFeedback({
         type: "success",
         message: withClone
@@ -2164,6 +2168,17 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
           >
             <ChevronRight className="h-4 w-4" />
           </button>
+          {!isViewingCurrentMonth && (
+            <button
+              type="button"
+              onClick={handleGoToCurrentMonth}
+              disabled={loadingMonth}
+              aria-label="Voltar para o mês atual"
+              className="ml-0.5 inline-flex h-7 items-center rounded-lg px-2 text-[11px] font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-40 dark:text-amber-300 dark:hover:bg-amber-950/60"
+            >
+              Hoje
+            </button>
+          )}
         </div>
       </div>
 

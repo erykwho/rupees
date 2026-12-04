@@ -4,6 +4,7 @@ import {
   loadCachedUserEvolution,
   loadUserEvolution,
 } from "@/lib/evolution-loader";
+import { invalidateUserEvolutionCache } from "@/lib/server-cache";
 
 export async function GET(request: Request) {
   try {
@@ -16,6 +17,9 @@ export async function GET(request: Request) {
     const data = forceRefresh
       ? await loadUserEvolution(user.id, { forceRefresh: true, includePension })
       : await loadCachedUserEvolution(user.id, { includePension });
+    if (forceRefresh) {
+      invalidateUserEvolutionCache(user.id);
+    }
     return NextResponse.json(data);
   } catch (err) {
     const authRes = authErrorResponse(err);

@@ -355,29 +355,29 @@ export function FixedIncomeProjectionView({
   const hasAnyMaturity = projection.maxMaturityMonths !== null;
 
   async function reloadFixedIncome(forceRefresh = false) {
-    if (forceRefresh) setRefreshingBcb(true);
+    if (!forceRefresh) {
+      // Pattern 1: a single router.refresh() re-renders the server snapshot.
+      router.refresh();
+      return;
+    }
+    setRefreshingBcb(true);
     try {
-      const res = await fetch(
-        forceRefresh ? "/api/fixed-income?refresh=true" : "/api/fixed-income"
-      );
+      const res = await fetch("/api/fixed-income?refresh=true");
       if (res.ok) {
         const next = (await res
           .json()
           .catch(() => null)) as FixedIncomeInitialData | null;
         if (next) {
           setOverrideData({ base: initialData, value: next });
-          if (forceRefresh) {
-            setSelicInput(String(next.benchmarks.selic));
-            setCdiInput(String(next.benchmarks.cdi));
-            setIpcaInput(String(next.benchmarks.ipca));
-          }
+          setSelicInput(String(next.benchmarks.selic));
+          setCdiInput(String(next.benchmarks.cdi));
+          setIpcaInput(String(next.benchmarks.ipca));
         }
-        router.refresh();
       }
     } catch {
       // Ignore refresh network error; user keeps last rendered snapshot
     } finally {
-      if (forceRefresh) setRefreshingBcb(false);
+      setRefreshingBcb(false);
     }
   }
 

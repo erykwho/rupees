@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -520,7 +519,6 @@ export function EvolutionView({
   initialBenchmarks,
   initialFixedIncome = null,
 }: EvolutionViewProps) {
-  const router = useRouter();
   const { theme, themeDefinition } = useTheme();
   const { isPrivate } = usePrivacy();
   const { chartPalette } = themeDefinition;
@@ -700,7 +698,7 @@ export function EvolutionView({
         if (json?.evolution) {
           setOverrideData({ base: initialData, value: json.evolution });
         }
-        router.refresh();
+        // The API already invalidated the per-user cache; no router.refresh().
       }
     } catch {
       // Surface via global NetworkStatusBar

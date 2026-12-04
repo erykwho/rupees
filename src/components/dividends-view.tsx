@@ -3,7 +3,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Calendar,
   ChevronDown,
@@ -184,7 +183,6 @@ interface DividendsViewProps {
 }
 
 export function DividendsView({ initialData }: DividendsViewProps) {
-  const router = useRouter();
   const { isPrivate } = usePrivacy();
   const { theme } = useTheme();
   const chartPalette = THEME_DEFINITIONS[theme].chartPalette;
@@ -234,7 +232,8 @@ export function DividendsView({ initialData }: DividendsViewProps) {
           setOverrideData({ base: initialData, value: json.data });
         }
       }
-      router.refresh();
+      // The API already invalidated the per-user cache; render the fresh
+      // payload directly instead of a second server render via router.refresh().
     } catch {
       // Surface via global NetworkStatusBar
     } finally {

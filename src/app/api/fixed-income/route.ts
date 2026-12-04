@@ -4,6 +4,7 @@ import {
   loadCachedUserFixedIncome,
   loadUserFixedIncome,
 } from "@/lib/fixed-income-loader";
+import { invalidateUserFinancialCaches } from "@/lib/server-cache";
 
 export async function GET(request: Request) {
   try {
@@ -15,6 +16,10 @@ export async function GET(request: Request) {
     const data = forceRefresh
       ? await loadUserFixedIncome(user.id, { forceRefreshBenchmarks: true })
       : await loadCachedUserFixedIncome(user.id);
+    if (forceRefresh) {
+      // Fresh BCB benchmarks affect fixed income and evolution projections.
+      invalidateUserFinancialCaches(user.id);
+    }
 
     return NextResponse.json(data);
   } catch (err) {

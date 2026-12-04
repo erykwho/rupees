@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -111,16 +111,10 @@ export function PortfolioManager({
   dividendMetrics = {},
 }: PortfolioManagerProps) {
   const router = useRouter();
+  const [, startRefreshTransition] = useTransition();
   const { isPrivate } = usePrivacy();
 
-  const [overrideSummary, setOverrideSummary] = useState<{
-    base: PortfolioSummary;
-    value: PortfolioSummary;
-  } | null>(null);
-  const summary =
-    overrideSummary && overrideSummary.base === initialSummary
-      ? overrideSummary.value
-      : initialSummary;
+  const summary = initialSummary;
   const [selectedClass, setSelectedClass] = useState<AssetClassKey | "ALL">(
     "ALL"
   );
@@ -164,16 +158,13 @@ export function PortfolioManager({
   const [quickUpdatingId, setQuickUpdatingId] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
 
-  async function reloadPortfolio() {
-    const res = await fetch("/api/portfolio");
-    if (res.ok) {
-      const data = await res.json().catch(() => null);
-      if (data?.summary) {
-        setOverrideSummary({ base: initialSummary, value: data.summary });
-      }
-    }
+  // A single router.refresh() re-renders the server snapshot; the prop-synced
+  // override is discarded automatically when initialSummary changes.
+  function reloadPortfolio() {
     emitAuditHistoryChanged();
-    router.refresh();
+    startRefreshTransition(() => {
+      router.refresh();
+    });
   }
 
   async function handleQuickThesisUpdate(

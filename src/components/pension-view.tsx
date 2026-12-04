@@ -286,12 +286,18 @@ export function PensionView({
     options?: { emitAudit?: boolean }
   ) {
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const shouldEmitAudit = options?.emitAudit ?? !forceRefresh;
+    if (!forceRefresh) {
+      // Pattern 1 (after mutations): a single router.refresh() re-renders the
+      // server snapshot; the prop-synced override is discarded automatically.
+      if (shouldEmitAudit) emitAuditHistoryChanged();
+      router.refresh();
+      return;
+    }
     setRefreshing(true);
     try {
       const { resilientFetch } = await import("@/lib/offline/resilient-fetch");
-      const res = await resilientFetch(
-        forceRefresh ? "/api/pension?refresh=1" : "/api/pension"
-      );
+      const res = await resilientFetch("/api/pension?refresh=1");
       if (res.ok) {
         const payload = (await res
           .json()
@@ -300,11 +306,10 @@ export function PensionView({
           setOverrideData({ base: initialData, value: payload.data });
         }
       }
-      const shouldEmitAudit = options?.emitAudit ?? !forceRefresh;
       if (shouldEmitAudit) {
         emitAuditHistoryChanged();
       }
-      router.refresh();
+      // Pattern 2: the API invalidated the per-user cache; no router.refresh().
     } catch {
       // Surface via global NetworkStatusBar
     } finally {

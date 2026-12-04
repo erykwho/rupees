@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -34,15 +34,9 @@ export function SectorGoalsSection({
   initialSummary,
 }: SectorGoalsSectionProps) {
   const router = useRouter();
+  const [, startRefreshTransition] = useTransition();
   const { theme } = useTheme();
-  const [overrideSummary, setOverrideSummary] = useState<{
-    base: PortfolioSummary;
-    value: PortfolioSummary;
-  } | null>(null);
-  const summary =
-    overrideSummary && overrideSummary.base === initialSummary
-      ? overrideSummary.value
-      : initialSummary;
+  const summary = initialSummary;
   const [selectedClass, setSelectedClass] =
     useState<VariableIncomeClassKey>("BR_STOCK");
 
@@ -61,14 +55,13 @@ export function SectorGoalsSection({
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  async function reloadSummary() {
-    const res = await fetch("/api/portfolio");
-    if (res.ok) {
-      const data = await res.json();
-      setOverrideSummary({ base: initialSummary, value: data.summary });
-    }
+  // A single router.refresh() re-renders the server snapshot; the prop-synced
+  // override is discarded automatically when initialSummary changes.
+  function reloadSummary() {
     emitAuditHistoryChanged();
-    router.refresh();
+    startRefreshTransition(() => {
+      router.refresh();
+    });
   }
 
   const classSectors = useMemo(() => {

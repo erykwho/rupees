@@ -2,11 +2,11 @@
 
 import {
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
+  useTransition,
 } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -52,10 +52,7 @@ import { CopyableValue } from "@/components/copyable-value";
 import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { SortableReorderList } from "@/components/sortable-reorder";
-import {
-  generateOfflineId,
-  subscribeOutboxSynced,
-} from "@/lib/offline/outbox";
+import { generateOfflineId } from "@/lib/offline/outbox";
 import {
   getFriendlyNetworkErrorMessage,
   isNetworkUnavailableError,
@@ -167,6 +164,7 @@ function getMovementBadgeClass(type: SavingsMovementTypeKey): string {
 
 export function SavingsView({ initialSummary }: SavingsViewProps) {
   const router = useRouter();
+  const [, startRefreshTransition] = useTransition();
   const { isPrivate } = usePrivacy();
   const { isOffline, enqueueOfflineMutation } = useNetworkStatus();
 
@@ -186,25 +184,6 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     [initialSummary]
   );
 
-  useEffect(() => {
-    return subscribeOutboxSynced((detail) => {
-      if (detail.pillars.includes("TOMORROW")) {
-        void (async () => {
-          try {
-            const res = await resilientFetch("/api/savings", {
-              cache: "no-store",
-            });
-            if (res.ok) {
-              const data = await res.json();
-              setSummary(data.summary as SavingsSummary);
-            }
-          } catch {
-            // Ignore transient refresh errors
-          }
-        })();
-      }
-    });
-  }, [setSummary]);
   const [activeTab, setActiveTab] = useState<SavingsTab>("GOALS");
   const showClosed = useSyncExternalStore(
     subscribeShowClosed,
@@ -363,16 +342,15 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     );
   }, [summary.matrixRows]);
 
-  async function refreshSummary() {
+  // A single router.refresh() re-renders the server snapshot; the prop-synced
+  // override is discarded automatically when initialSummary changes.
+  function refreshSummary() {
     goalReorderSeqRef.current += 1;
     vehicleReorderSeqRef.current += 1;
-    const res = await fetch("/api/savings", { cache: "no-store" });
-    if (res.ok) {
-      const data = await res.json();
-      setSummary(data.summary as SavingsSummary);
-    }
     emitAuditHistoryChanged();
-    router.refresh();
+    startRefreshTransition(() => {
+      router.refresh();
+    });
   }
 
   async function handleReorderActiveGoals(activeId: string, overId: string) {

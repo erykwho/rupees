@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowDownLeft,
@@ -28,10 +28,7 @@ import { usePrivacy } from "@/components/privacy-provider";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast-provider";
-import {
-  generateOfflineId,
-  subscribeOutboxSynced,
-} from "@/lib/offline/outbox";
+import { generateOfflineId } from "@/lib/offline/outbox";
 import {
   getFriendlyNetworkErrorMessage,
   isNetworkUnavailableError,
@@ -111,6 +108,7 @@ export function TransactionsManager({
   openNewByDefault = false,
 }: TransactionsManagerProps) {
   const router = useRouter();
+  const [, startRefreshTransition] = useTransition();
   const { isPrivate } = usePrivacy();
   const { isOffline, enqueueOfflineMutation } = useNetworkStatus();
   const [overrideTransactions, setOverrideTransactions] =
@@ -204,36 +202,6 @@ export function TransactionsManager({
       controller.abort();
     };
   }, [shouldUseServerFilter, typeFilter, query, activeFilterKey]);
-
-  useEffect(() => {
-    return subscribeOutboxSynced((detail) => {
-      if (detail.pillars.includes("LONG_TERM")) {
-        void (async () => {
-          try {
-            const res = await resilientFetch(
-              `/api/transactions?limit=${INITIAL_VISIBLE_COUNT}`
-            );
-            if (res.ok) {
-              const data = (await res.json()) as {
-                transactions: TransactionRow[];
-                hasMore?: boolean;
-                nextCursor?: string | null;
-              };
-              setOverrideTransactions({
-                base: initialTransactions,
-                value: data.transactions,
-                hasMore: Boolean(data.hasMore),
-                nextCursor: data.nextCursor ?? null,
-                totalCount: null,
-              });
-            }
-          } catch {
-            // Ignore transient refresh errors
-          }
-        })();
-      }
-    });
-  }, [initialTransactions]);
 
   const [modalOpen, setModalOpen] = useState(
     openNewByDefault && assets.length > 0
@@ -384,26 +352,13 @@ export function TransactionsManager({
     }
   }
 
-  async function reloadTransactions() {
-    const res = await fetch(
-      `/api/transactions?limit=${INITIAL_VISIBLE_COUNT}`
-    );
-    if (res.ok) {
-      const data = (await res.json()) as {
-        transactions: TransactionRow[];
-        hasMore?: boolean;
-        nextCursor?: string | null;
-      };
-      setOverrideTransactions({
-        base: initialTransactions,
-        value: data.transactions,
-        hasMore: Boolean(data.hasMore),
-        nextCursor: data.nextCursor ?? null,
-        totalCount: null,
-      });
-    }
+  // A single router.refresh() re-renders the first SSR page; the prop-synced
+  // override is discarded automatically when initialTransactions changes.
+  function reloadTransactions() {
     emitAuditHistoryChanged();
-    router.refresh();
+    startRefreshTransition(() => {
+      router.refresh();
+    });
   }
 
   function openCreateModal() {

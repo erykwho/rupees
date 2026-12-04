@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -63,6 +63,7 @@ export function DashboardView({
   pensionSummary = null,
 }: DashboardViewProps) {
   const router = useRouter();
+  const [, startRefreshTransition] = useTransition();
   const { theme } = useTheme();
   const { isPrivate } = usePrivacy();
   const { isOffline } = useNetworkStatus();
@@ -107,8 +108,11 @@ export function DashboardView({
             });
           }
         }
+      } else {
+        startRefreshTransition(() => {
+          router.refresh();
+        });
       }
-      router.refresh();
     } catch {
       // Surface via global NetworkStatusBar
     } finally {
