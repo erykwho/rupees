@@ -6,14 +6,14 @@ export const dynamic = "force-dynamic";
 
 export default async function EvolutionPage() {
   const user = await requireUser();
-  const { evolution, fixedIncome } = await loadCachedUserEvolutionPageData(
+  const { evolution, benchmarks } = await loadCachedUserEvolutionPageData(
     user.id
   );
 
   return (
     <EvolutionView
       initialData={evolution}
-      initialFixedIncome={fixedIncome}
+      initialBenchmarks={benchmarks}
     />
   );
 }

@@ -17,7 +17,7 @@ import type {
 } from "@/lib/domain/dashboard-config";
 import type { DividendHomeSummary } from "@/lib/domain/dividends";
 import type { PensionHomeSummary } from "@/lib/domain/pension";
-import type { SavingsSummary } from "@/lib/domain/savings";
+import type { SavingsHomeSummary } from "@/lib/savings-loader";
 import {
   formatBRL,
   isVariableIncomeClass,
@@ -48,7 +48,7 @@ import { cn } from "@/lib/utils";
 interface DashboardViewProps {
   config: DashboardConfig;
   initialPortfolioSummary: PortfolioSummary | null;
-  savingsSummary: SavingsSummary | null;
+  savingsSummary: SavingsHomeSummary | null;
   monthlySummary: MonthlyBudgetHomeSummary | null;
   dividendsSummary?: DividendHomeSummary | null;
   pensionSummary?: PensionHomeSummary | null;

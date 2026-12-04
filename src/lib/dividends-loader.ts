@@ -36,7 +36,7 @@ import {
   type PriceModeKey,
   type TransactionInput,
   type TransactionTypeKey,
-  isVariableIncomeClass,
+  VARIABLE_INCOME_CLASSES,
 } from "@/lib/domain/types";
 
 export interface LoadedDividends {
@@ -57,6 +57,12 @@ interface DividendsSnapshotWithHints extends LoadedDividends {
   };
 }
 
+interface NonblockingDividendsSnapshot {
+  homeSummary: DividendHomeSummary;
+  assetMetrics: Record<string, AssetDividendMetrics>;
+  _staleHints?: DividendsSnapshotWithHints["_staleHints"];
+}
+
 const inFlightDividendsBgRefresh = new Set<string>();
 
 async function loadDividendsInternal(
@@ -65,12 +71,14 @@ async function loadDividendsInternal(
     forceRefresh?: boolean;
     cacheOnly?: boolean;
     deferBackgroundRefresh?: boolean;
+    includeBenchmarks?: boolean;
   } = {}
 ): Promise<DividendsSnapshotWithHints> {
   const {
     forceRefresh = false,
     cacheOnly = false,
     deferBackgroundRefresh = false,
+    includeBenchmarks = true,
   } = options;
 
   const [userRow, assetRows, txRows] = await Promise.all([
@@ -79,16 +87,43 @@ async function loadDividendsInternal(
       select: { dividendMonthlyGoalBRL: true },
     }),
     prisma.asset.findMany({
-      where: { userId },
+      where: {
+        userId,
+        assetClass: { in: VARIABLE_INCOME_CLASSES },
+      },
+      select: {
+        id: true,
+        ticker: true,
+        assetClass: true,
+        sector: true,
+        currency: true,
+        targetPctInClass: true,
+        priceMode: true,
+        manualPrice: true,
+        isActive: true,
+        tickerValidationStatus: true,
+      },
       orderBy: [{ assetClass: "asc" }, { ticker: "asc" }],
     }),
     prisma.transaction.findMany({
-      where: { userId },
+      where: {
+        userId,
+        asset: { assetClass: { in: VARIABLE_INCOME_CLASSES } },
+      },
+      select: {
+        id: true,
+        assetId: true,
+        date: true,
+        type: true,
+        quantity: true,
+        unitPrice: true,
+        totalAmount: true,
+      },
       orderBy: [{ date: "asc" }, { createdAt: "asc" }],
     }),
   ]);
 
-  const assets: AssetInput[] = assetRows.map((a) => ({
+  const rvAssets: AssetInput[] = assetRows.map((a) => ({
     id: a.id,
     ticker: a.ticker,
     assetClass: a.assetClass as AssetClassKey,
@@ -101,21 +136,16 @@ async function loadDividendsInternal(
     tickerValidationStatus: a.tickerValidationStatus,
   }));
 
-  const rvAssets = assets.filter((a) => isVariableIncomeClass(a.assetClass));
-  const rvAssetIds = new Set(rvAssets.map((a) => a.id));
-
-  const transactions: TransactionInput[] = txRows
-    .filter((t) => rvAssetIds.has(t.assetId))
-    .map((t) => ({
-      id: t.id,
-      assetId: t.assetId,
-      date: t.date,
-      type: t.type as TransactionTypeKey,
-      quantity: Number(t.quantity),
-      unitPrice: Number(t.unitPrice),
-      totalAmount: Number(t.totalAmount),
-      notes: t.notes,
-    }));
+  const transactions: TransactionInput[] = txRows.map((t) => ({
+    id: t.id,
+    assetId: t.assetId,
+    date: t.date,
+    type: t.type as TransactionTypeKey,
+    quantity: Number(t.quantity),
+    unitPrice: Number(t.unitPrice),
+    totalAmount: Number(t.totalAmount),
+    notes: null,
+  }));
 
   const todayISO = toISODate(new Date());
   const yesterdayISO = addDaysISO(todayISO, -1);
@@ -170,11 +200,13 @@ async function loadDividendsInternal(
             fetchedSymbolsCount: 0,
             hasStaleHistory: false,
           }),
-      getFixedIncomeBenchmarks({
-        forceRefresh: false,
-        deferBackgroundRefresh,
-        onBackgroundRefreshComplete: onBgComplete,
-      }),
+      includeBenchmarks
+        ? getFixedIncomeBenchmarks({
+            forceRefresh: false,
+            deferBackgroundRefresh,
+            onBackgroundRefreshComplete: onBgComplete,
+          })
+        : Promise.resolve(null),
     ]);
 
   const monthlyGoalBRL =
@@ -194,7 +226,7 @@ async function loadDividendsInternal(
     currentUsdBrlUpdatedAt: quoteResult.usdBrlUpdatedAt,
     todayISO,
     monthlyGoalBRL,
-    ipcaAnnualPct: benchmarks.ipca,
+    ipcaAnnualPct: benchmarks?.ipca,
   });
 
   return {
@@ -295,13 +327,14 @@ export async function loadCachedUserDividends(
   userId: string
 ): Promise<LoadedDividends> {
   const snapshot = await runCachedForUser({
-    keyPrefix: "user-dividends",
+    keyPrefix: "user-dividends-v2",
     userId,
     tags: [userDividendsTag(userId)],
     loader: () =>
       loadDividendsInternal(userId, {
         forceRefresh: false,
         deferBackgroundRefresh: true,
+        includeBenchmarks: true,
       }),
   });
 
@@ -313,51 +346,51 @@ export async function loadCachedUserDividends(
   };
 }
 
+async function loadCachedNonblockingDividends(
+  userId: string
+): Promise<NonblockingDividendsSnapshot> {
+  const snapshot = await runCachedForUser({
+    keyPrefix: "user-dividends-nonblocking-v2",
+    userId,
+    tags: [userDividendsTag(userId)],
+    loader: async (): Promise<NonblockingDividendsSnapshot> => {
+      const full = await loadDividendsInternal(userId, {
+        forceRefresh: false,
+        cacheOnly: true,
+        deferBackgroundRefresh: true,
+        includeBenchmarks: false,
+      });
+      return {
+        homeSummary: buildDividendHomeSummary(full.data),
+        assetMetrics: buildAssetDividendMetricsMap(full.data),
+        _staleHints: full._staleHints,
+      };
+    },
+  });
+
+  scheduleDividendsBackgroundRefresh(userId, snapshot._staleHints);
+  return snapshot;
+}
+
 /**
  * Per-user cached compact summary for the Home (/) Dividends widget.
- * Uses cacheOnly=true on cold start so Home SSR never blocks on 28 external dividend fetches;
+ * Uses cacheOnly=true on cold start so Home SSR never blocks on external dividend fetches;
  * missing symbols hydrate automatically in the background via after().
  */
 export async function loadCachedUserDividendsHomeSummary(
   userId: string
 ): Promise<DividendHomeSummary> {
-  const snapshot = await runCachedForUser({
-    keyPrefix: "user-dividends-home",
-    userId,
-    tags: [userDividendsTag(userId)],
-    loader: () =>
-      loadDividendsInternal(userId, {
-        forceRefresh: false,
-        cacheOnly: true,
-        deferBackgroundRefresh: true,
-      }),
-  });
-
-  scheduleDividendsBackgroundRefresh(userId, snapshot._staleHints);
-
-  return buildDividendHomeSummary(snapshot.data);
+  const snapshot = await loadCachedNonblockingDividends(userId);
+  return snapshot.homeSummary;
 }
 
 /**
  * Non-blocking per-user DY 12M / YoC / estimated income map for /carteira expanded rows.
- * Never blocks /carteira SSR on external dividend sync; hydrates cold/stale symbols via after().
+ * Shares the same compact Data Cache entry as Home (user-dividends-nonblocking-v2).
  */
 export async function loadCachedUserAssetDividendMetrics(
   userId: string
 ): Promise<Record<string, AssetDividendMetrics>> {
-  const snapshot = await runCachedForUser({
-    keyPrefix: "user-dividends-carteira",
-    userId,
-    tags: [userDividendsTag(userId)],
-    loader: () =>
-      loadDividendsInternal(userId, {
-        forceRefresh: false,
-        cacheOnly: true,
-        deferBackgroundRefresh: true,
-      }),
-  });
-
-  scheduleDividendsBackgroundRefresh(userId, snapshot._staleHints);
-
-  return buildAssetDividendMetricsMap(snapshot.data);
+  const snapshot = await loadCachedNonblockingDividends(userId);
+  return snapshot.assetMetrics;
 }

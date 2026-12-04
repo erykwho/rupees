@@ -7,7 +7,10 @@ import {
 import { loadCachedUserMonthlyBudgetHomeSummary } from "@/lib/monthly-budget-loader";
 import { loadCachedUserPensionHomeSummary } from "@/lib/pension-loader";
 import { loadCachedUserPortfolio } from "@/lib/portfolio-loader";
-import { loadCachedUserSavingsSummary } from "@/lib/savings-loader";
+import {
+  loadCachedUserSavingsSummary,
+  projectSavingsHomeSummary,
+} from "@/lib/savings-loader";
 import { DashboardView } from "@/components/dashboard-view";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +31,7 @@ export default async function DashboardPage() {
       ? loadCachedUserPortfolio(user.id)
       : Promise.resolve(null),
     required.tomorrow
-      ? loadCachedUserSavingsSummary(user.id)
+      ? loadCachedUserSavingsSummary(user.id).then(projectSavingsHomeSummary)
       : Promise.resolve(null),
     required.today
       ? loadCachedUserMonthlyBudgetHomeSummary(user.id)

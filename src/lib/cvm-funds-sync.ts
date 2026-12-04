@@ -473,6 +473,7 @@ export async function getFundQuotasForPlans(params: {
   targets: readonly FundSyncTarget[];
   todayISO: string;
   forceRefresh?: boolean;
+  syncStaleNow?: boolean;
   cacheOnly?: boolean;
   deferBackgroundRefresh?: boolean;
   onBackgroundRefreshComplete?: () => void;
@@ -481,6 +482,7 @@ export async function getFundQuotasForPlans(params: {
     targets,
     todayISO,
     forceRefresh = false,
+    syncStaleNow = false,
     cacheOnly = false,
     deferBackgroundRefresh = false,
     onBackgroundRefreshComplete,
@@ -498,6 +500,10 @@ export async function getFundQuotasForPlans(params: {
   }
 
   const uniqueCnpjs = Array.from(new Set(funds.map((f) => f.cnpj)));
+  const minEarliestDateISO = funds.reduce<string | null>((min, f) => {
+    if (!f.earliestDateISO) return min;
+    return !min || f.earliestDateISO < min ? f.earliestDateISO : min;
+  }, null);
 
   const readCacheState = async () => {
     const [syncRows, quotaRows] = await Promise.all([
@@ -505,7 +511,16 @@ export async function getFundQuotasForPlans(params: {
         where: { cnpj: { in: uniqueCnpjs } },
       }),
       prisma.fundQuotaCache.findMany({
-        where: { cnpj: { in: uniqueCnpjs } },
+        where: {
+          cnpj: { in: uniqueCnpjs },
+          ...(minEarliestDateISO ? { date: { gte: minEarliestDateISO } } : {}),
+        },
+        select: {
+          cnpj: true,
+          subClassId: true,
+          date: true,
+          quotaValue: true,
+        },
         orderBy: { date: "asc" },
       }),
     ]);
@@ -558,7 +573,7 @@ export async function getFundQuotasForPlans(params: {
   let refreshedPeriodsCount = 0;
 
   if (!cacheOnly && plan.periodsToFetch.length > 0) {
-    if (forceRefresh || plan.isColdMiss) {
+    if (forceRefresh || syncStaleNow || plan.isColdMiss) {
       refreshedPeriodsCount = await persistCvmPeriods({ plan, todayISO });
       if (refreshedPeriodsCount > 0) {
         state = await readCacheState();
@@ -606,6 +621,8 @@ export async function getFundQuotasForPlans(params: {
 
 /**
  * Background SWR helper invoked by pension-loader / evolution-loader outside unstable_cache.
+ * Uses `forceRefresh: false, syncStaleNow: true` so fresh funds within the 12h cooldown
+ * are skipped instead of re-downloading ~15MB CVM ZIPs.
  */
 export async function refreshStaleFundQuotas(params: {
   targets: readonly FundSyncTarget[];
@@ -614,7 +631,8 @@ export async function refreshStaleFundQuotas(params: {
   const result = await getFundQuotasForPlans({
     targets: params.targets,
     todayISO: params.todayISO,
-    forceRefresh: true,
+    forceRefresh: false,
+    syncStaleNow: true,
     cacheOnly: false,
     deferBackgroundRefresh: true,
   });

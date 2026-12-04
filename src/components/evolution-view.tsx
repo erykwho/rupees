@@ -64,8 +64,10 @@ import {
   ZoomableChartContainer,
   useChartZoom,
 } from "@/components/zoomable-chart";
+import type { BenchmarkRates } from "@/lib/domain/fixed-income";
 import { MASKED_COMPACT, maskBRL, maskSignedBRL } from "@/lib/privacy";
 import type { ThemeId } from "@/lib/themes";
+import { InlineAlert } from "@/components/ui/inline-alert";
 import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 
@@ -499,14 +501,24 @@ function ContributionMobileReadout({
   );
 }
 
+const FALLBACK_BENCHMARKS: BenchmarkRates = {
+  selic: 14.25,
+  cdi: 14.15,
+  ipca: 4.5,
+  updatedAt: null,
+  source: "fallback",
+};
+
 interface EvolutionViewProps {
   initialData: EvolutionData;
-  initialFixedIncome: FixedIncomeInitialData;
+  initialBenchmarks?: BenchmarkRates;
+  initialFixedIncome?: FixedIncomeInitialData | null;
 }
 
 export function EvolutionView({
   initialData,
-  initialFixedIncome,
+  initialBenchmarks,
+  initialFixedIncome = null,
 }: EvolutionViewProps) {
   const router = useRouter();
   const { theme, themeDefinition } = useTheme();
@@ -521,6 +533,18 @@ export function EvolutionView({
   const data = resolvePropSyncedValue(initialData, overrideData);
   const [refreshing, setRefreshing] = useState(false);
 
+  // Lazy-loaded Fixed Income projection data (Tab 3)
+  const [loadedFixedIncome, setLoadedFixedIncome] =
+    useState<FixedIncomeInitialData | null>(initialFixedIncome);
+  const [loadingFixedIncome, setLoadingFixedIncome] = useState(false);
+  const [fixedIncomeError, setFixedIncomeError] = useState<string | null>(null);
+
+  // On-demand Private Pension evolution series (Tab 1 + Tab 2 toggle)
+  const [loadingPensionSeries, setLoadingPensionSeries] = useState(false);
+  const [pensionSeriesError, setPensionSeriesError] = useState<string | null>(
+    null
+  );
+
   // Filters
   const [selectedClasses, setSelectedClasses] = useState<EvolutionSeriesKey[]>(
     []
@@ -534,7 +558,19 @@ export function EvolutionView({
   const [classesSheetOpen, setClassesSheetOpen] = useState(false);
 
   const hasPensionData = Boolean(data.hasPensionData);
+  const hasLoadedPensionPoints = useMemo(
+    () =>
+      data.points.some(
+        (pt) =>
+          pt.pension !== undefined &&
+          (pt.pension.marketValueBRL > 0 || pt.pension.investedCostBRL > 0)
+      ),
+    [data.points]
+  );
   const effectiveIncludePension = includePension && hasPensionData;
+
+  const effectiveBenchmarks =
+    loadedFixedIncome?.benchmarks ?? initialBenchmarks ?? FALLBACK_BENCHMARKS;
 
   const eligibleClasses: EvolutionSeriesKey[] = useMemo(() => {
     const base: EvolutionSeriesKey[] = includeReserve
@@ -552,6 +588,67 @@ export function EvolutionView({
     }
     return `${selectedClasses.length} classes`;
   }, [isTotalSelected, selectedClasses]);
+
+  async function ensureFixedIncomeLoaded() {
+    if (loadedFixedIncome || loadingFixedIncome) return;
+    setLoadingFixedIncome(true);
+    setFixedIncomeError(null);
+    try {
+      const { resilientFetch } = await import("@/lib/offline/resilient-fetch");
+      const res = await resilientFetch("/api/fixed-income");
+      if (!res.ok) {
+        setFixedIncomeError(
+          "Os dados de Projeção RF exigem conexão (ou uma consulta prévia salva offline)."
+        );
+        return;
+      }
+      const json = (await res.json()) as FixedIncomeInitialData;
+      setLoadedFixedIncome(json);
+    } catch {
+      setFixedIncomeError(
+        "Sem conexão no momento. A aba Projeção RF é carregada sob demanda — reconecte-se para consultá-la (Histórico e Projeção continuam disponíveis offline)."
+      );
+    } finally {
+      setLoadingFixedIncome(false);
+    }
+  }
+
+  async function ensurePensionSeriesLoaded() {
+    if (!hasPensionData || hasLoadedPensionPoints || loadingPensionSeries) {
+      return;
+    }
+    setLoadingPensionSeries(true);
+    setPensionSeriesError(null);
+    try {
+      const { resilientFetch } = await import("@/lib/offline/resilient-fetch");
+      const res = await resilientFetch("/api/evolution?includePension=1");
+      if (!res.ok) {
+        setPensionSeriesError(
+          "A série de Previdência é carregada sob demanda e exige conexão (ou uma consulta prévia salva offline)."
+        );
+        return;
+      }
+      const json = (await res.json().catch(() => null)) as {
+        evolution?: EvolutionData;
+      } | null;
+      if (json?.evolution) {
+        setOverrideData({ base: initialData, value: json.evolution });
+      }
+    } catch {
+      setPensionSeriesError(
+        "Sem conexão para carregar a série de Previdência sob demanda. O restante da Evolução continua funcionando offline."
+      );
+    } finally {
+      setLoadingPensionSeries(false);
+    }
+  }
+
+  function handleSelectTab(tab: "HISTORICO" | "PROJECAO" | "RENDA_FIXA") {
+    setActiveTab(tab);
+    if (tab === "RENDA_FIXA") {
+      void ensureFixedIncomeLoaded();
+    }
+  }
 
   function toggleClass(cls: EvolutionSeriesKey) {
     setSelectedClasses((prev) => {
@@ -577,13 +674,14 @@ export function EvolutionView({
   }
 
   function handleTogglePension() {
-    setIncludePension((prev) => {
-      const next = !prev;
-      if (!next) {
-        setSelectedClasses((curr) => curr.filter((c) => c !== "PENSION"));
-      }
-      return next;
-    });
+    const next = !includePension;
+    setIncludePension(next);
+    if (!next) {
+      setSelectedClasses((curr) => curr.filter((c) => c !== "PENSION"));
+      setPensionSeriesError(null);
+    } else {
+      void ensurePensionSeriesLoaded();
+    }
   }
 
   async function handleRefresh() {
@@ -591,7 +689,10 @@ export function EvolutionView({
     setRefreshing(true);
     try {
       const { resilientFetch } = await import("@/lib/offline/resilient-fetch");
-      const res = await resilientFetch("/api/evolution?refresh=1");
+      const url = includePension
+        ? "/api/evolution?refresh=1&includePension=1"
+        : "/api/evolution?refresh=1";
+      const res = await resilientFetch(url);
       if (res.ok) {
         const json = (await res.json().catch(() => null)) as {
           evolution?: EvolutionData;
@@ -734,7 +835,7 @@ export function EvolutionView({
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab("RENDA_FIXA")}
+          onClick={() => handleSelectTab("RENDA_FIXA")}
           className={cn(
             "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold transition sm:px-3.5",
             activeTab === "RENDA_FIXA"
@@ -747,12 +848,42 @@ export function EvolutionView({
         </button>
       </div>
 
+      {pensionSeriesError && activeTab !== "RENDA_FIXA" && (
+        <InlineAlert
+          tone="info"
+          onDismiss={() => setPensionSeriesError(null)}
+        >
+          {pensionSeriesError}
+        </InlineAlert>
+      )}
+
       {activeTab === "RENDA_FIXA" ? (
-        <FixedIncomeProjectionView initialData={initialFixedIncome} />
+        loadedFixedIncome ? (
+          <FixedIncomeProjectionView initialData={loadedFixedIncome} />
+        ) : fixedIncomeError ? (
+          <InlineAlert
+            tone="info"
+            title="Projeção RF indisponível offline"
+            action={
+              <button
+                type="button"
+                onClick={() => void ensureFixedIncomeLoaded()}
+                className="rounded-lg border border-sky-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-sky-800 hover:bg-sky-50 dark:border-sky-800 dark:bg-slate-900 dark:text-sky-200"
+              >
+                Tentar novamente
+              </button>
+            }
+          >
+            {fixedIncomeError}
+          </InlineAlert>
+        ) : (
+          <TabLoadingFallback />
+        )
       ) : activeTab === "PROJECAO" ? (
         <LongTermProjectionView
           evolutionData={data}
-          benchmarks={initialFixedIncome.benchmarks}
+          benchmarks={effectiveBenchmarks}
+          onRequestPensionSeries={() => void ensurePensionSeriesLoaded()}
         />
       ) : data.points.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-slate-700 dark:bg-slate-900">

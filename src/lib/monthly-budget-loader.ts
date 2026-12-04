@@ -66,11 +66,114 @@ export function getCurrentYearMonthBRT(now: Date = new Date()): {
   return { year, month };
 }
 
+const MONTHLY_BUDGET_INCLUDE = {
+  incomes: { orderBy: [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }] },
+  expenses: {
+    orderBy: [
+      { isUnexpected: "asc" as const },
+      { sortOrder: "asc" as const },
+      { createdAt: "asc" as const },
+    ],
+  },
+  allocations: {
+    orderBy: [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }],
+    include: {
+      savingsGoal: { select: { id: true, name: true } },
+    },
+  },
+};
+
+function mapRawMonthlyBudget(
+  rawBudget: {
+    id: string;
+    year: number;
+    month: number;
+    checkingBalance: unknown;
+    reportDate: Date;
+    notes: string | null;
+    incomes: Array<{
+      id: string;
+      name: string;
+      amount: unknown;
+      isReceived: boolean;
+      isRecurring: boolean;
+      sortOrder: number;
+    }>;
+    expenses: Array<{
+      id: string;
+      name: string;
+      category: string;
+      amount: unknown;
+      isUnexpected: boolean;
+      isPaid: boolean;
+      isRecurring: boolean;
+      sortOrder: number;
+    }>;
+    allocations: Array<{
+      id: string;
+      kind: string;
+      name: string;
+      savingsGoalId: string | null;
+      savingsGoal: { id: string; name: string } | null;
+      amount: unknown;
+      isExecuted: boolean;
+      linkedMovementId: string | null;
+      isRecurring: boolean;
+      sortOrder: number;
+    }>;
+  } | null
+): MonthlyBudgetSummary | null {
+  if (!rawBudget) return null;
+  return computeMonthlyBudgetSummary({
+    id: rawBudget.id,
+    year: rawBudget.year,
+    month: rawBudget.month,
+    checkingBalance: Number(rawBudget.checkingBalance),
+    reportDate: rawBudget.reportDate.toISOString(),
+    notes: rawBudget.notes,
+    incomes: rawBudget.incomes.map((i) => ({
+      id: i.id,
+      name: i.name,
+      amount: Number(i.amount),
+      isReceived: i.isReceived,
+      isRecurring: i.isRecurring,
+      sortOrder: i.sortOrder,
+    })),
+    expenses: rawBudget.expenses.map((e) => ({
+      id: e.id,
+      name: e.name,
+      category: e.category as MonthlyExpenseCategoryKey,
+      amount: Number(e.amount),
+      isUnexpected: e.isUnexpected,
+      isPaid: e.isPaid,
+      isRecurring: e.isRecurring,
+      sortOrder: e.sortOrder,
+    })),
+    allocations: rawBudget.allocations.map((a) => ({
+      id: a.id,
+      kind: a.kind as MonthlyAllocationKindKey,
+      name: a.name,
+      savingsGoalId: a.savingsGoalId,
+      savingsGoalName: a.savingsGoal?.name ?? null,
+      amount: Number(a.amount),
+      isExecuted: a.isExecuted,
+      linkedMovementId: a.linkedMovementId,
+      isRecurring: a.isRecurring,
+      sortOrder: a.sortOrder,
+    })),
+  });
+}
+
 export async function loadUserMonthlyBudgetPageData(
   userId: string,
   options?: { year?: number; month?: number }
 ): Promise<MonthlyBudgetPageData> {
-  const [allMonths, activeGoals, activeVehicles, latestMovements] =
+  const nowYM = getCurrentYearMonthBRT();
+  const hasExplicitTarget = Boolean(options?.year && options?.month);
+  const initialYear = hasExplicitTarget ? options!.year! : nowYM.year;
+  const initialMonth = hasExplicitTarget ? options!.month! : nowYM.month;
+
+  const [allMonths, activeGoals, activeVehicles, latestMovements, initialRawBudget] =
     await Promise.all([
       prisma.monthlyBudget.findMany({
         where: { userId },
@@ -93,89 +196,40 @@ export async function loadUserMonthlyBudgetPageData(
         distinct: ["goalId"],
         select: { goalId: true, vehicleId: true },
       }),
+      prisma.monthlyBudget.findUnique({
+        where: {
+          userId_year_month: {
+            userId,
+            year: initialYear,
+            month: initialMonth,
+          },
+        },
+        include: MONTHLY_BUDGET_INCLUDE,
+      }),
     ]);
 
-  const nowYM = getCurrentYearMonthBRT();
-  let selectedYear = options?.year;
-  let selectedMonth = options?.month;
+  let selectedYear = initialYear;
+  let selectedMonth = initialMonth;
+  let rawBudget = initialRawBudget;
 
-  if (!selectedYear || !selectedMonth) {
-    // Prefer current calendar month if it exists, otherwise the latest existing month, otherwise current calendar month
-    const hasCurrent = allMonths.some(
-      (m) => m.year === nowYM.year && m.month === nowYM.month
-    );
-    if (hasCurrent) {
-      selectedYear = nowYM.year;
-      selectedMonth = nowYM.month;
-    } else if (allMonths.length > 0) {
-      selectedYear = allMonths[0].year;
-      selectedMonth = allMonths[0].month;
-    } else {
-      selectedYear = nowYM.year;
-      selectedMonth = nowYM.month;
-    }
-  }
-
-  const rawBudget = await prisma.monthlyBudget.findUnique({
-    where: {
-      userId_year_month: {
-        userId,
-        year: selectedYear,
-        month: selectedMonth,
-      },
-    },
-    include: {
-      incomes: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
-      expenses: { orderBy: [{ isUnexpected: "asc" }, { sortOrder: "asc" }, { createdAt: "asc" }] },
-      allocations: {
-        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-        include: {
-          savingsGoal: { select: { id: true, name: true } },
+  // When year/month were omitted and the current calendar month doesn't exist yet,
+  // fall back to the latest existing month without poisoning explicit ?year=&month= queries.
+  if (!hasExplicitTarget && !rawBudget && allMonths.length > 0) {
+    selectedYear = allMonths[0].year;
+    selectedMonth = allMonths[0].month;
+    rawBudget = await prisma.monthlyBudget.findUnique({
+      where: {
+        userId_year_month: {
+          userId,
+          year: selectedYear,
+          month: selectedMonth,
         },
       },
-    },
-  });
+      include: MONTHLY_BUDGET_INCLUDE,
+    });
+  }
 
-  const budget = rawBudget
-    ? computeMonthlyBudgetSummary({
-        id: rawBudget.id,
-        year: rawBudget.year,
-        month: rawBudget.month,
-        checkingBalance: Number(rawBudget.checkingBalance),
-        reportDate: rawBudget.reportDate.toISOString(),
-        notes: rawBudget.notes,
-        incomes: rawBudget.incomes.map((i) => ({
-          id: i.id,
-          name: i.name,
-          amount: Number(i.amount),
-          isReceived: i.isReceived,
-          isRecurring: i.isRecurring,
-          sortOrder: i.sortOrder,
-        })),
-        expenses: rawBudget.expenses.map((e) => ({
-          id: e.id,
-          name: e.name,
-          category: e.category as MonthlyExpenseCategoryKey,
-          amount: Number(e.amount),
-          isUnexpected: e.isUnexpected,
-          isPaid: e.isPaid,
-          isRecurring: e.isRecurring,
-          sortOrder: e.sortOrder,
-        })),
-        allocations: rawBudget.allocations.map((a) => ({
-          id: a.id,
-          kind: a.kind as MonthlyAllocationKindKey,
-          name: a.name,
-          savingsGoalId: a.savingsGoalId,
-          savingsGoalName: a.savingsGoal?.name ?? null,
-          amount: Number(a.amount),
-          isExecuted: a.isExecuted,
-          linkedMovementId: a.linkedMovementId,
-          isRecurring: a.isRecurring,
-          sortOrder: a.sortOrder,
-        })),
-      })
-    : null;
+  const budget = mapRawMonthlyBudget(rawBudget);
 
   const lastVehicleByGoal = new Map(
     latestMovements.map((m) => [m.goalId, m.vehicleId])
@@ -201,6 +255,27 @@ export async function loadUserMonthlyBudgetPageData(
   };
 }
 
+export async function loadCachedUserMonthlyBudgetPageData(
+  userId: string,
+  options?: { year?: number; month?: number }
+): Promise<MonthlyBudgetPageData> {
+  const nowYM = getCurrentYearMonthBRT();
+  const hasExplicitTarget = Boolean(options?.year && options?.month);
+  // Keep default (fallback-enabled) and explicit month queries in separate cache
+  // namespaces so a fallback on day 1 of a new month never poisons explicit ?year=&month=.
+  const keyPrefix = hasExplicitTarget
+    ? `user-monthly-page-v1-${options!.year}-${options!.month}`
+    : `user-monthly-page-v1-default-${nowYM.year}-${nowYM.month}`;
+
+  return runCachedForUser({
+    keyPrefix,
+    userId,
+    tags: [userMonthlyBudgetTag(userId)],
+    revalidateSeconds: DEFAULT_USER_CACHE_TTL_SECONDS,
+    loader: () => loadUserMonthlyBudgetPageData(userId, options),
+  });
+}
+
 export async function loadCachedUserMonthlyBudgetHomeSummary(
   userId: string
 ): Promise<MonthlyBudgetHomeSummary> {
@@ -211,9 +286,27 @@ export async function loadCachedUserMonthlyBudgetHomeSummary(
     revalidateSeconds: DEFAULT_USER_CACHE_TTL_SECONDS,
     loader: async () => {
       const nowYM = getCurrentYearMonthBRT();
-      const pageData = await loadUserMonthlyBudgetPageData(userId);
+      let rawBudget = await prisma.monthlyBudget.findUnique({
+        where: {
+          userId_year_month: {
+            userId,
+            year: nowYM.year,
+            month: nowYM.month,
+          },
+        },
+        include: MONTHLY_BUDGET_INCLUDE,
+      });
+
+      if (!rawBudget) {
+        rawBudget = await prisma.monthlyBudget.findFirst({
+          where: { userId },
+          orderBy: [{ year: "desc" }, { month: "desc" }],
+          include: MONTHLY_BUDGET_INCLUDE,
+        });
+      }
+
       return {
-        budget: pageData.budget,
+        budget: mapRawMonthlyBudget(rawBudget),
         currentYear: nowYM.year,
         currentMonth: nowYM.month,
       };

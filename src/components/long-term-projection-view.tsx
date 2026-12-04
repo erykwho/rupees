@@ -210,11 +210,13 @@ function ProjectionMobileReadout({
 interface LongTermProjectionViewProps {
   evolutionData: EvolutionData;
   benchmarks: BenchmarkRates;
+  onRequestPensionSeries?: () => void;
 }
 
 export function LongTermProjectionView({
   evolutionData,
   benchmarks,
+  onRequestPensionSeries,
 }: LongTermProjectionViewProps) {
   const { themeDefinition } = useTheme();
   const { isPrivate } = usePrivacy();
@@ -454,7 +456,13 @@ export function LongTermProjectionView({
                   {evolutionData.hasPensionData && (
                     <button
                       type="button"
-                      onClick={() => setIncludePension((prev) => !prev)}
+                      onClick={() => {
+                        const next = !includePension;
+                        setIncludePension(next);
+                        if (next) {
+                          onRequestPensionSeries?.();
+                        }
+                      }}
                       className={cn(
                         "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition",
                         includePension

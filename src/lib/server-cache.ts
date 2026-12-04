@@ -78,6 +78,20 @@ export function invalidateUserMonthlyBudgetCaches(userId: string): void {
 }
 
 /**
+ * Expires only per-user Dividends cache (e.g., when updating monthly passive income goal).
+ */
+export function invalidateUserDividendsCache(userId: string): void {
+  expireTags([userDividendsTag(userId)]);
+}
+
+/**
+ * Expires only per-user Evolution cache (e.g., after background pension auto-posting).
+ */
+export function invalidateUserEvolutionCache(userId: string): void {
+  expireTags([userEvolutionTag(userId)]);
+}
+
+/**
  * Expires per-user Private Pension and Evolution caches (since /evolucao supports
  * toggling Private Pension into the historical evolution curve).
  */

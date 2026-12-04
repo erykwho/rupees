@@ -755,7 +755,7 @@ export function getAboutResourcesCatalog(): AboutResourceDoc[] {
         "Consulte seus números, rode simuladores locais e registre movimentações do dia a dia mesmo em elevadores, metrô ou modo avião — com sincronização automática protegida contra duplicidades.",
       bullets: [
         "Service Worker e cache por usuário pré-carregam automaticamente em segundo plano todas as 13 telas de consulta do app ao abrir no Wi-Fi/4G (priorizando Início, Mês, Caixinhas, Carteira e Aporte), sem precisar visitá-las antes.",
-        "Simuladores de Plano de Aporte (Compra e IR), Proventos, Previdência, Projeções e esta página funcionam 100% no navegador com o último snapshot salvo.",
+        "Simuladores de Plano de Aporte (Compra e IR), Proventos, Previdência, Projeção de Longo Prazo e esta página funcionam no navegador com o último snapshot salvo (em Evolução, a aba Projeção RF e o filtro opcional de Previdência carregam sob demanda quando online ou via última consulta salva).",
         "Fila offline (Outbox) para ações do dia a dia no Controle do Mês, Caixinhas e Lançamentos, com preview imediato, respeito ao Modo Privacidade e proteção de idempotência no servidor.",
         "Integração fail-closed com o Bloqueio do App: mantém acesso durante a janela ativa e oculta imediatamente os dados em cache se o tempo expirar offline, além de painel de controle em Configurações.",
       ],

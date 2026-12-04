@@ -31,6 +31,7 @@ import {
 } from "@/lib/domain/pension";
 import { getFixedIncomeBenchmarks } from "@/lib/fixed-income-rates";
 import {
+  invalidateUserEvolutionCache,
   invalidateUserPensionCaches,
   runCachedForUser,
   userPensionTag,
@@ -330,6 +331,123 @@ function buildSyncTargets(
   return targets;
 }
 
+async function postDueRecurringContributionsForLoadedData(params: {
+  userId: string;
+  plans: readonly PensionPlanInput[];
+  movements: readonly PensionMovementInput[];
+  todayISO: string;
+}): Promise<{ createdCount: number; hadP2002Collision: boolean }> {
+  const { userId, plans, movements, todayISO } = params;
+
+  const autoPlans = plans.filter(
+    (p) =>
+      !p.isArchived &&
+      p.autoContributionEnabled &&
+      p.recurrenceMode === "AUTO_POST" &&
+      p.autoContributionDay !== null
+  );
+
+  if (autoPlans.length === 0) {
+    return { createdCount: 0, hadP2002Collision: false };
+  }
+
+  const movsByPlan = new Map<string, PensionMovementInput[]>();
+  for (const m of movements) {
+    if (!m.recurringPeriodKey) continue;
+    const list = movsByPlan.get(m.planId) ?? [];
+    list.push(m);
+    movsByPlan.set(m.planId, list);
+  }
+
+  const dueToCreate = autoPlans.flatMap((plan) =>
+    computeDueRecurringPeriods(plan, movsByPlan.get(plan.id) ?? [], todayISO)
+  );
+
+  if (dueToCreate.length === 0) {
+    return { createdCount: 0, hadP2002Collision: false };
+  }
+
+  await ensureAuditBackfill(userId);
+  let createdCount = 0;
+  let hadP2002Collision = false;
+
+  for (const due of dueToCreate) {
+    const periodLabel = formatPeriodShortPtBR(due.periodKey);
+    const movementDate = new Date(`${due.dateISO}T12:00:00.000Z`);
+
+    const itemsToInsert: Array<{
+      type: "EMPLOYEE_CONTRIBUTION" | "EMPLOYER_CONTRIBUTION";
+      amountBRL: number;
+      notes: string;
+    }> = [];
+
+    if (due.missingEmployee && due.employeeAmountBRL > 0) {
+      itemsToInsert.push({
+        type: "EMPLOYEE_CONTRIBUTION",
+        amountBRL: due.employeeAmountBRL,
+        notes: `Aporte mensal automático (folha) — ${periodLabel}`,
+      });
+    }
+    if (due.missingEmployer && due.employerAmountBRL > 0) {
+      itemsToInsert.push({
+        type: "EMPLOYER_CONTRIBUTION",
+        amountBRL: due.employerAmountBRL,
+        notes: `Contrapartida automática da empresa — ${periodLabel}`,
+      });
+    }
+
+    for (const item of itemsToInsert) {
+      try {
+        await prisma.$transaction(async (tx) => {
+          const created = await tx.pensionMovement.create({
+            data: {
+              userId,
+              planId: due.planId,
+              date: movementDate,
+              taxDate: movementDate,
+              type: item.type,
+              amountBRL: item.amountBRL,
+              shares: null,
+              quotaPrice: null,
+              sharesSource: "AUTO_CVM",
+              recurringPeriodKey: due.periodKey,
+              notes: item.notes,
+            },
+            include: {
+              plan: { select: { id: true, name: true } },
+            },
+          });
+
+          const snap = toPensionMovementSnapshot(created);
+          await recordAuditEvent(tx, {
+            userId,
+            entityType: "PENSION_MOVEMENT",
+            entityId: created.id,
+            entityLabel: buildPensionMovementEntityLabel(snap),
+            action: "CREATE",
+            beforeState: null,
+            afterState: snap,
+          });
+        });
+        createdCount++;
+      } catch (err: unknown) {
+        if (
+          typeof err === "object" &&
+          err !== null &&
+          "code" in err &&
+          (err as { code?: string }).code === "P2002"
+        ) {
+          hadP2002Collision = true;
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
+
+  return { createdCount, hadP2002Collision };
+}
+
 async function loadPensionInternal(
   userId: string,
   options: {
@@ -337,6 +455,8 @@ async function loadPensionInternal(
     cacheOnly?: boolean;
     deferBackgroundRefresh?: boolean;
     skipAutoPost?: boolean;
+    todayISO?: string;
+    onAutoPosted?: () => void;
   } = {}
 ): Promise<PensionSnapshotWithHints> {
   const {
@@ -344,14 +464,11 @@ async function loadPensionInternal(
     cacheOnly = false,
     deferBackgroundRefresh = false,
     skipAutoPost = false,
+    todayISO = getTodayISOBRT(),
+    onAutoPosted,
   } = options;
 
-  const todayISO = getTodayISOBRT();
-  const autoPostedCount = skipAutoPost
-    ? 0
-    : await ensureAutoPostedRecurringContributions(userId, todayISO);
-
-  const [userRow, planRows, movementRows] = await Promise.all([
+  const [userRow, planRows, initialMovementRows] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
       select: { pensionAnnualTaxableIncomeBRL: true },
@@ -367,7 +484,31 @@ async function loadPensionInternal(
   ]);
 
   const plans = planRows.map(mapPlanRow);
-  const movements = movementRows.map(mapMovementRow);
+  let movements = initialMovementRows.map(mapMovementRow);
+  let autoPostedCount = 0;
+
+  if (!skipAutoPost) {
+    const autoPostResult = await postDueRecurringContributionsForLoadedData({
+      userId,
+      plans,
+      movements,
+      todayISO,
+    });
+    autoPostedCount = autoPostResult.createdCount;
+    if (autoPostedCount > 0) {
+      onAutoPosted?.();
+    }
+    // Always re-query movements after inserts or concurrent P2002 collisions so
+    // the cached snapshot never contains a pre-insert movement list.
+    if (autoPostedCount > 0 || autoPostResult.hadP2002Collision) {
+      const freshMovementRows = await prisma.pensionMovement.findMany({
+        where: { userId },
+        orderBy: [{ date: "asc" }, { createdAt: "asc" }],
+      });
+      movements = freshMovementRows.map(mapMovementRow);
+    }
+  }
+
   const targets = buildSyncTargets(plans, movements);
 
   const onBgComplete = () => invalidateUserPensionCaches(userId);
@@ -451,12 +592,16 @@ export async function loadUserPension(
   userId: string,
   options: { forceRefresh?: boolean } = {}
 ): Promise<LoadedPension> {
+  let didAutoPost = false;
   const result = await loadPensionInternal(userId, {
     forceRefresh: options.forceRefresh,
     deferBackgroundRefresh: false,
+    onAutoPosted: () => {
+      didAutoPost = true;
+    },
   });
 
-  if (options.forceRefresh) {
+  if (options.forceRefresh || didAutoPost) {
     invalidateUserPensionCaches(userId);
   }
 
@@ -470,21 +615,30 @@ export async function loadUserPension(
 export async function loadCachedUserPension(
   userId: string
 ): Promise<LoadedPension> {
-  // Run auto-posting before reading the cached snapshot so newly due monthly contributions
-  // appear immediately on the first visit after the configured payroll day.
-  await ensureAutoPostedRecurringContributions(userId);
+  const todayISO = getTodayISOBRT();
+  let didAutoPostInThisMiss = false;
 
   const snapshot = await runCachedForUser({
-    keyPrefix: "user-pension-v1",
+    keyPrefix: `user-pension-v2-${todayISO}`,
     userId,
     tags: [userPensionTag(userId)],
     loader: () =>
       loadPensionInternal(userId, {
         forceRefresh: false,
         deferBackgroundRefresh: true,
-        skipAutoPost: true,
+        skipAutoPost: false,
+        todayISO,
+        onAutoPosted: () => {
+          didAutoPostInThisMiss = true;
+        },
       }),
   });
+
+  if (didAutoPostInThisMiss) {
+    scheduleBackgroundWork(async () => {
+      invalidateUserEvolutionCache(userId);
+    });
+  }
 
   maybeSchedulePensionBgRefresh(userId, snapshot._staleHints);
 

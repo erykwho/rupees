@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { authErrorResponse, requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { invalidateUserFinancialCaches } from "@/lib/server-cache";
+import { invalidateUserDividendsCache } from "@/lib/server-cache";
 
 const dividendGoalSchema = z.object({
   dividendMonthlyGoalBRL: z
@@ -81,7 +81,7 @@ export async function PUT(request: Request) {
       select: { id: true },
     });
 
-    invalidateUserFinancialCaches(user.id);
+    invalidateUserDividendsCache(user.id);
     revalidateDividendRoutes();
 
     return NextResponse.json({ dividendMonthlyGoalBRL: nextGoal });

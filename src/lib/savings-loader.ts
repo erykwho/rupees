@@ -72,6 +72,25 @@ export async function loadUserSavingsSummary(
   });
 }
 
+export type SavingsHomeSummary = Pick<
+  SavingsSummary,
+  | "totalActiveBalanceBRL"
+  | "totalRequiredMonthlyBRL"
+  | "emergencyReserveGoal"
+  | "activeGoals"
+>;
+
+export function projectSavingsHomeSummary(
+  summary: SavingsSummary
+): SavingsHomeSummary {
+  return {
+    totalActiveBalanceBRL: summary.totalActiveBalanceBRL,
+    totalRequiredMonthlyBRL: summary.totalRequiredMonthlyBRL,
+    emergencyReserveGoal: summary.emergencyReserveGoal,
+    activeGoals: summary.activeGoals,
+  };
+}
+
 export async function loadCachedUserSavingsSummary(
   userId: string
 ): Promise<SavingsSummary> {

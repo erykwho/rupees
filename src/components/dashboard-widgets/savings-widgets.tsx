@@ -7,14 +7,14 @@ import {
   type SavingsGoalsWidgetOptions,
   type SavingsSummaryWidgetOptions,
 } from "@/lib/domain/dashboard-config";
-import type { SavingsSummary } from "@/lib/domain/savings";
+import type { SavingsHomeSummary } from "@/lib/savings-loader";
 import { formatPct } from "@/lib/domain/types";
 import { maskBRL } from "@/lib/privacy";
 import { CopyableValue } from "@/components/copyable-value";
 import { WidgetCard } from "@/components/dashboard-widgets/widget-card";
 
 interface SavingsSummaryWidgetProps {
-  savingsSummary: SavingsSummary;
+  savingsSummary: SavingsHomeSummary;
   options: SavingsSummaryWidgetOptions;
   isPrivate: boolean;
   spanFull?: boolean;
@@ -143,7 +143,7 @@ export function SavingsSummaryWidget({
 }
 
 interface SavingsGoalsWidgetProps {
-  savingsSummary: SavingsSummary;
+  savingsSummary: SavingsHomeSummary;
   options: SavingsGoalsWidgetOptions;
   isPrivate: boolean;
   spanFull?: boolean;
