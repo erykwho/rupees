@@ -246,6 +246,9 @@ export function PortfolioManager({
   );
   const [query, setQuery] = useState("");
   const [showInactive, setShowInactive] = useState(false);
+  const [sortBy, setSortBy] = useState<"value" | "diff" | "profit" | "ticker">(
+    "value"
+  );
   const [expandedAssetId, setExpandedAssetId] = useState<string | null>(null);
   const [alertsExpanded, setAlertsExpanded] = useState(false);
 
@@ -410,8 +413,13 @@ export function PortfolioManager({
         }
         return true;
       })
-      .sort((a, b) => b.currentValueBRL - a.currentValueBRL);
-  }, [summary.assets, selectedClass, query, showInactive]);
+      .sort((a, b) => {
+        if (sortBy === "ticker") return a.ticker.localeCompare(b.ticker);
+        if (sortBy === "profit") return b.profitLossPct - a.profitLossPct;
+        if (sortBy === "diff") return b.balanceNeededBRL - a.balanceNeededBRL;
+        return b.currentValueBRL - a.currentValueBRL;
+      });
+  }, [summary.assets, selectedClass, query, showInactive, sortBy]);
 
   const classTargetIssues = useMemo(() => {
     return summary.classes.filter(
@@ -1061,6 +1069,20 @@ export function PortfolioManager({
           />
         </div>
 
+        <select
+          aria-label="Ordenar ativos"
+          value={sortBy}
+          onChange={(e) =>
+            setSortBy(e.target.value as "value" | "diff" | "profit" | "ticker")
+          }
+          className="h-9 shrink-0 rounded-xl border border-slate-200 bg-white px-2 text-base font-medium text-slate-700 focus:border-brand-500 focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+        >
+          <option value="value">Valor</option>
+          <option value="diff">Falta p/ meta</option>
+          <option value="profit">Retorno %</option>
+          <option value="ticker">A–Z</option>
+        </select>
+
         <button
           type="button"
           onClick={() => setShowInactive((prev) => !prev)}
@@ -1119,6 +1141,21 @@ export function PortfolioManager({
               className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
           </div>
+          <select
+            aria-label="Ordenar ativos"
+            value={sortBy}
+            onChange={(e) =>
+              setSortBy(
+                e.target.value as "value" | "diff" | "profit" | "ticker"
+              )
+            }
+            className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-base font-medium text-slate-700 focus:border-brand-500 focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <option value="value">Maior valor</option>
+            <option value="diff">Falta p/ meta</option>
+            <option value="profit">Maior retorno %</option>
+            <option value="ticker">Ticker (A–Z)</option>
+          </select>
           <button
             type="button"
             onClick={() => setShowInactive((prev) => !prev)}

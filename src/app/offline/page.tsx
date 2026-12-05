@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Lock, RefreshCw, WifiOff } from "lucide-react";
 import { RupeesLogo } from "@/components/rupees-logo";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { APP_NAV_ITEMS } from "@/lib/navigation";
 import { readSessionMeta } from "@/lib/offline/db";
 import { listCachedRoutesFromCacheStorage } from "@/lib/offline/prewarm";
@@ -83,7 +84,10 @@ function OfflinePageContent() {
   );
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center px-5 py-8 text-center">
+    <div className="pt-safe relative mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center px-5 py-8 text-center">
+      <div className="pt-safe absolute right-4 top-4">
+        <ThemeToggle className="h-9 w-9 rounded-xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900" />
+      </div>
       <div className="w-full rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200/80 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-800/60">
           <RupeesLogo className="h-9 w-9" />

@@ -432,6 +432,17 @@ export function AllocationOverviewWidget({
                 {group.rows.map((row) => {
                   const actualWidth = Math.min(100, Math.max(0, row.actualPct));
                   const targetPos = Math.min(100, Math.max(0, row.targetPct));
+                  const hasBandRange =
+                    Number.isFinite(row.lowerBandPct) &&
+                    Number.isFinite(row.upperBandPct);
+                  const bandLeft = hasBandRange
+                    ? Math.max(0, Math.min(100, row.lowerBandPct))
+                    : 0;
+                  const bandWidth = hasBandRange
+                    ? Math.max(0, Math.min(100, row.upperBandPct) - bandLeft)
+                    : 0;
+                  const isOverBand = row.bandStatus === "OVER_BAND";
+                  const isUnderBand = row.bandStatus === "UNDER_BAND";
                   const isUnder = row.diffPct < -0.5;
                   const isOver = row.diffPct > 0.5;
                   const barColor =
@@ -444,8 +455,24 @@ export function AllocationOverviewWidget({
                   return (
                     <div key={row.key} className="space-y-1">
                       <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="truncate font-medium text-slate-800 dark:text-slate-200">
-                          {row.label}
+                        <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-slate-800 dark:text-slate-200">
+                          <span className="truncate">{row.label}</span>
+                          {isOverBand && (
+                            <span
+                              title={`Acima da banda (${formatPct(row.lowerBandPct, 1)}–${formatPct(row.upperBandPct, 1)})`}
+                              className="shrink-0 rounded bg-rose-50 px-1 py-0.5 text-[9px] font-bold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                            >
+                              Banda ↑
+                            </span>
+                          )}
+                          {isUnderBand && (
+                            <span
+                              title={`Abaixo da banda (${formatPct(row.lowerBandPct, 1)}–${formatPct(row.upperBandPct, 1)})`}
+                              className="shrink-0 rounded bg-amber-50 px-1 py-0.5 text-[9px] font-bold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                            >
+                              Banda ↓
+                            </span>
+                          )}
                         </span>
                         <div className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums">
                           <span className="font-bold text-slate-900 dark:text-slate-100">
@@ -457,11 +484,11 @@ export function AllocationOverviewWidget({
                           <span
                             className={cn(
                               "min-w-[46px] text-right text-[10px] font-semibold",
-                              isUnder && "text-amber-700 dark:text-amber-400",
-                              isOver && "text-sky-700 dark:text-sky-400",
-                              !isUnder &&
-                                !isOver &&
-                                "text-emerald-700 dark:text-emerald-400"
+                              isUnderBand || isUnder
+                                ? "text-amber-700 dark:text-amber-400"
+                                : isOverBand || isOver
+                                  ? "text-sky-700 dark:text-sky-400"
+                                  : "text-emerald-700 dark:text-emerald-400"
                             )}
                           >
                             {formatDiffPp(row.diffPct)}
@@ -469,8 +496,18 @@ export function AllocationOverviewWidget({
                         </div>
                       </div>
                       <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                        {hasBandRange && bandWidth > 0 && (
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-y-0 bg-slate-300/60 dark:bg-slate-600/50"
+                            style={{
+                              left: `${bandLeft}%`,
+                              width: `${bandWidth}%`,
+                            }}
+                          />
+                        )}
                         <div
-                          className="h-full rounded-full transition-[width]"
+                          className="relative h-full rounded-full transition-[width]"
                           style={{
                             width: `${actualWidth}%`,
                             backgroundColor: barColor,
@@ -547,7 +584,7 @@ export function DividendsSummaryWidget({
       linkLabel="Proventos"
       spanFull={spanFull}
     >
-      <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
         <div className="min-w-0">
           <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
             Média/mês (12M)

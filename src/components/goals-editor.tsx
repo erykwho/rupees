@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Layers, RotateCcw, Save, ShieldAlert, Target } from "lucide-react";
 import {
@@ -197,6 +197,36 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
     setGoal((prev) => ({ ...prev, [key]: clamped }));
   }
 
+  const isDirty = useMemo(() => {
+    const base = normalizedInitialGoal;
+    return (
+      Math.abs(goal.fixedIncomePct - base.fixedIncomePct) > 0.01 ||
+      Math.abs(goal.variableIncomePct - base.variableIncomePct) > 0.01 ||
+      Math.abs(goal.brazilPct - base.brazilPct) > 0.01 ||
+      Math.abs(goal.usaPct - base.usaPct) > 0.01 ||
+      Math.abs(goal.brStocksPct - base.brStocksPct) > 0.01 ||
+      Math.abs(goal.brFiisPct - base.brFiisPct) > 0.01 ||
+      Math.abs(goal.usStocksPct - base.usStocksPct) > 0.01 ||
+      Math.abs(goal.usReitsPct - base.usReitsPct) > 0.01 ||
+      Math.abs(
+        (goal.rebalanceAbsBandPp ?? 5) - (base.rebalanceAbsBandPp ?? 5)
+      ) > 0.01 ||
+      Math.abs(
+        (goal.rebalanceRelBandPct ?? 25) - (base.rebalanceRelBandPct ?? 25)
+      ) > 0.01
+    );
+  }, [goal, normalizedInitialGoal]);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const handler = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [isDirty]);
+
   async function handleSave() {
     setSaving(true);
     setError(null);
@@ -229,15 +259,22 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
     <div className="space-y-4 sm:space-y-5">
       {/* Compact Header */}
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl dark:text-slate-100">
-          Alocação
-        </h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl dark:text-slate-100">
+            Alocação
+          </h1>
+          {activeTab === "CLASSES" && isDirty && (
+            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+              Não salvo
+            </span>
+          )}
+        </div>
 
         {activeTab === "CLASSES" && (
           <button
             type="button"
             onClick={handleSave}
-            disabled={saving}
+            disabled={saving || !isDirty}
             className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700 disabled:opacity-60"
           >
             <Save className="h-3.5 w-3.5" />
