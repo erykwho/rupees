@@ -1035,7 +1035,7 @@ export function PortfolioManager({
             onChange={(e) =>
               setSelectedClass(e.target.value as AssetClassKey | "ALL")
             }
-            className="h-9 appearance-none rounded-xl border border-slate-200 bg-white pl-2.5 pr-7 text-xs font-semibold text-slate-700 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            className="h-9 appearance-none rounded-xl border border-slate-200 bg-white pl-2.5 pr-7 text-base sm:text-sm font-semibold text-slate-700 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             <option value="ALL">Todas</option>
             {ALL_ASSET_CLASSES.map((cls) => (
@@ -1057,7 +1057,7 @@ export function PortfolioManager({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar..."
-            className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-8 pr-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+            className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-8 pr-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
           />
         </div>
 
@@ -1116,7 +1116,7 @@ export function PortfolioManager({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar ticker ou setor..."
-              className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+              className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
           </div>
           <button
@@ -1193,7 +1193,7 @@ export function PortfolioManager({
                                 e.stopPropagation();
                                 toggleExpanded();
                               }}
-                              className="inline-flex items-center gap-1 text-left font-mono font-bold text-slate-900 focus:outline-none dark:text-slate-100"
+                              className="inline-flex items-center gap-1 text-left font-mono font-bold text-slate-900 focus-visible:ring-2 focus-visible:ring-brand-500/40 focus:outline-none dark:text-slate-100"
                             >
                               <span>{a.ticker}</span>
                               <ChevronDown
@@ -1811,7 +1811,7 @@ export function PortfolioManager({
                             ? "Ex: WEGE3, HGLG11..."
                             : "Ex: VOO, AAPL, O..."
                       }
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 pr-8 font-mono text-sm uppercase text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 pr-8 font-mono text-base sm:text-sm uppercase text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                     />
                     {searchingTickers && (
                       <Loader2 className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-slate-400" />
@@ -1928,7 +1928,7 @@ export function PortfolioManager({
                         manualPrice: isFixed ? form.manualPrice || "1" : "",
                       });
                     }}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     {ALL_ASSET_CLASSES.map((cls) => (
                       <option key={cls} value={cls}>
@@ -1985,7 +1985,7 @@ export function PortfolioManager({
                           value={inlineSectorName}
                           onChange={(e) => setInlineSectorName(e.target.value)}
                           placeholder="Nome do novo setor (ex: Transporte)"
-                          className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                          className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                         />
                         <input
                           type="number"
@@ -1995,7 +1995,7 @@ export function PortfolioManager({
                           value={inlineSectorTarget}
                           onChange={(e) => setInlineSectorTarget(e.target.value)}
                           placeholder="Meta %"
-                          className="w-20 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                          className="w-20 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                         />
                       </div>
                       <div className="flex items-center justify-between gap-2">
@@ -2017,7 +2017,7 @@ export function PortfolioManager({
                       required
                       value={form.sector}
                       onChange={(e) => setForm({ ...form, sector: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     >
                       <option value="" disabled>
                         Selecione um setor...
@@ -2036,7 +2036,7 @@ export function PortfolioManager({
                     value={form.sector}
                     onChange={(e) => setForm({ ...form, sector: e.target.value })}
                     placeholder="Ex: Tesouro IPCA, CDB, Reserva..."
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                   />
                 )}
               </div>
@@ -2055,7 +2055,7 @@ export function PortfolioManager({
                     onChange={(e) =>
                       setForm({ ...form, targetPctInClass: e.target.value })
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
 
@@ -2071,7 +2071,7 @@ export function PortfolioManager({
                         priceMode: e.target.value as PriceModeKey,
                       })
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     <option value="AUTO_YAHOO">Automática (Yahoo)</option>
                     <option value="MANUAL">Manual / Fixa</option>
@@ -2093,7 +2093,7 @@ export function PortfolioManager({
                       setForm({ ...form, manualPrice: e.target.value })
                     }
                     placeholder="1.00"
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                   />
                 </div>
               )}
@@ -2118,7 +2118,7 @@ export function PortfolioManager({
                               | "",
                           })
                         }
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                       >
                         <option value="">Não configurado</option>
                         {FIXED_INCOME_INDEXES.map((idx) => (
@@ -2140,7 +2140,7 @@ export function PortfolioManager({
                           setForm({ ...form, fixedIncomeRate: e.target.value })
                         }
                         placeholder="Ex: 100 ou 6,5"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                       />
                     </div>
                   </div>
@@ -2154,7 +2154,7 @@ export function PortfolioManager({
                       onChange={(e) =>
                         setForm({ ...form, maturityDate: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     />
                   </div>
                   <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
@@ -2188,7 +2188,7 @@ export function PortfolioManager({
                           thesisStatus: e.target.value as AssetThesisStatusKey,
                         })
                       }
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     >
                       {ASSET_THESIS_STATUSES.map((st) => (
                         <option key={st} value={st}>
@@ -2213,7 +2213,7 @@ export function PortfolioManager({
                         setForm({ ...form, thesisSummary: e.target.value })
                       }
                       placeholder="Ex: Banco líder em ROE e dividendos; revisar se inadimplência ou payout deteriorarem."
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                     />
                   </div>
 
@@ -2232,7 +2232,7 @@ export function PortfolioManager({
                             markReviewedNow: false,
                           })
                         }
-                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                       />
                     </div>
                     <button

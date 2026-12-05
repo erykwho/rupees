@@ -539,7 +539,7 @@ export function SecuritySettings({
                     value={newPin}
                     onChange={(e) => setNewPin(sanitizePinInput(e.target.value))}
                     placeholder="••••••"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 font-mono text-sm tracking-[0.35em] text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 font-mono text-base sm:text-sm tracking-[0.35em] text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
                   />
                 </div>
                 <div>
@@ -556,7 +556,7 @@ export function SecuritySettings({
                       setConfirmPin(sanitizePinInput(e.target.value))
                     }
                     placeholder="••••••"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 font-mono text-sm tracking-[0.35em] text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 font-mono text-base sm:text-sm tracking-[0.35em] text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -615,7 +615,7 @@ export function SecuritySettings({
                           setCurrentPin(sanitizePinInput(e.target.value))
                         }
                         placeholder="••••••"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-sm tracking-[0.3em] text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-base sm:text-sm tracking-[0.3em] text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </div>
                     <div>
@@ -631,7 +631,7 @@ export function SecuritySettings({
                           setNewPin(sanitizePinInput(e.target.value))
                         }
                         placeholder="••••••"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-sm tracking-[0.3em] text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-base sm:text-sm tracking-[0.3em] text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </div>
                     <div>
@@ -647,7 +647,7 @@ export function SecuritySettings({
                           setConfirmPin(sanitizePinInput(e.target.value))
                         }
                         placeholder="••••••"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-sm tracking-[0.3em] text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-base sm:text-sm tracking-[0.3em] text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </div>
                   </div>
@@ -687,7 +687,7 @@ export function SecuritySettings({
                       setCurrentPin(sanitizePinInput(e.target.value))
                     }
                     placeholder="PIN atual"
-                    className="w-36 rounded-xl border border-rose-200 bg-white px-3 py-1.5 font-mono text-sm tracking-[0.3em] text-slate-900 dark:border-rose-900/60 dark:bg-slate-900 dark:text-slate-100"
+                    className="w-36 rounded-xl border border-rose-200 bg-white px-3 py-1.5 font-mono text-base sm:text-sm tracking-[0.3em] text-slate-900 dark:border-rose-900/60 dark:bg-slate-900 dark:text-slate-100"
                   />
                   <button
                     type="submit"
@@ -798,7 +798,7 @@ export function SecuritySettings({
                     value={deviceName}
                     onChange={(e) => setDeviceName(e.target.value)}
                     placeholder={`Nome (ex: ${suggestedDeviceName})`}
-                    className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
+                    className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
                   />
                   <button
                     type="button"

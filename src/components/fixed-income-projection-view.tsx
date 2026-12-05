@@ -570,7 +570,7 @@ export function FixedIncomeProjectionView({
                 inputMode="decimal"
                 value={selicInput}
                 onChange={(e) => setSelicInput(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-base sm:text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
               />
             </label>
             <label className="block">
@@ -582,7 +582,7 @@ export function FixedIncomeProjectionView({
                 inputMode="decimal"
                 value={cdiInput}
                 onChange={(e) => setCdiInput(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-base sm:text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
               />
             </label>
             <label className="block">
@@ -594,7 +594,7 @@ export function FixedIncomeProjectionView({
                 inputMode="decimal"
                 value={ipcaInput}
                 onChange={(e) => setIpcaInput(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-base sm:text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
               />
             </label>
             <label className="block">
@@ -607,7 +607,7 @@ export function FixedIncomeProjectionView({
                 value={monthlyContributionInput}
                 onChange={(e) => setMonthlyContributionInput(e.target.value)}
                 placeholder="0"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-base sm:text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
               />
             </label>
           </div>
@@ -646,7 +646,7 @@ export function FixedIncomeProjectionView({
             onChange={(e) =>
               setHorizon(e.target.value as FixedIncomeHorizonKey)
             }
-            className="h-8 appearance-none rounded-xl border border-slate-200 bg-white pl-7 pr-6 text-xs font-semibold text-slate-700 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            className="h-8 appearance-none rounded-xl border border-slate-200 bg-white pl-7 pr-6 text-base sm:text-sm font-semibold text-slate-700 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             {horizonOptions.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -882,7 +882,7 @@ export function FixedIncomeProjectionView({
                         fixedIncomeIndex: e.target.value as FixedIncomeIndexKey,
                       })
                     }
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     {FIXED_INCOME_INDEXES.map((idx) => (
                       <option key={idx} value={idx}>
@@ -910,7 +910,7 @@ export function FixedIncomeProjectionView({
                     placeholder={getRateInputPlaceholder(
                       configModal.fixedIncomeIndex
                     )}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm tabular-nums text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm tabular-nums text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </label>
               </div>
@@ -928,7 +928,7 @@ export function FixedIncomeProjectionView({
                       maturityDate: e.target.value,
                     })
                   }
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </label>
 

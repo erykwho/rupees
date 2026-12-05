@@ -188,7 +188,7 @@ export function PensionMovementsTab({
               setFilterPlanId(e.target.value);
               setVisibleCount(INITIAL_VISIBLE_COUNT);
             }}
-            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-base sm:text-sm font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
           >
             <option value="ALL">Todos os fundos</option>
             {plans.map((p) => (
@@ -205,7 +205,7 @@ export function PensionMovementsTab({
               setFilterType(e.target.value);
               setVisibleCount(INITIAL_VISIBLE_COUNT);
             }}
-            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-base sm:text-sm font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
           >
             <option value="ALL">Todos os tipos</option>
             {MOVEMENT_TYPES.map((t) => (
@@ -222,7 +222,7 @@ export function PensionMovementsTab({
               setFilterYear(e.target.value);
               setVisibleCount(INITIAL_VISIBLE_COUNT);
             }}
-            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-base sm:text-sm font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
           >
             <option value="ALL">Todos os anos</option>
             {availableYears.map((y) => (
@@ -759,7 +759,7 @@ function PensionMovementModal({
             <select
               value={planId}
               onChange={(e) => setPlanId(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             >
               {plans.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -847,7 +847,7 @@ function PensionMovementModal({
                     placeholder={
                       reconcileMode === "BALANCE" ? "Ex.: 48210,45" : "Ex.: 12450,8321"
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                 </div>
                 <div>
@@ -858,7 +858,7 @@ function PensionMovementModal({
                     type="date"
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -885,7 +885,7 @@ function PensionMovementModal({
                     onChange={(e) =>
                       setType(e.target.value as PensionMovementTypeKey)
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   >
                     {MOVEMENT_TYPES.map((t) => (
                       <option key={t} value={t}>
@@ -904,7 +904,7 @@ function PensionMovementModal({
                     required
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -921,7 +921,7 @@ function PensionMovementModal({
                     value={amountBRL}
                     onChange={(e) => setAmountBRL(e.target.value)}
                     placeholder="Ex.: 1000,00"
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                 </div>
 
@@ -935,7 +935,7 @@ function PensionMovementModal({
                     value={shares}
                     onChange={(e) => setShares(e.target.value)}
                     placeholder="Auto via CVM"
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -952,7 +952,7 @@ function PensionMovementModal({
                       value={employeeCostBRL}
                       onChange={(e) => setEmployeeCostBRL(e.target.value)}
                       placeholder="Opcional"
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                   </div>
                   <div>
@@ -965,7 +965,7 @@ function PensionMovementModal({
                       value={employerCostBRL}
                       onChange={(e) => setEmployerCostBRL(e.target.value)}
                       placeholder="Opcional"
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                   </div>
                 </div>
@@ -979,7 +979,7 @@ function PensionMovementModal({
                   type="date"
                   value={taxDate}
                   onChange={(e) => setTaxDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
                 <p className="mt-0.5 text-[10px] text-slate-400">
                   Útil em portabilidades ou saldos iniciais cuja data de aporte
@@ -998,7 +998,7 @@ function PensionMovementModal({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Ex.: Ajuste 13º salário / PLR"
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </div>
         </form>

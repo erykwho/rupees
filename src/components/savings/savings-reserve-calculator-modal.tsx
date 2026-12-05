@@ -82,7 +82,7 @@ export function SavingsReserveCalculatorModal({
             value={calcMonthlyExpense}
             onChange={(e) => onChangeMonthlyExpense(e.target.value)}
             placeholder="20000"
-            className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-base sm:text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
         </div>
 
@@ -119,7 +119,7 @@ export function SavingsReserveCalculatorModal({
                         )
                       )
                     }
-                    className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-base sm:text-sm font-medium text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                   {calcScenarios.length > 1 && (
                     <button
@@ -159,7 +159,7 @@ export function SavingsReserveCalculatorModal({
                         )
                       );
                     }}
-                    className="h-8 min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    className="h-8 min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-base sm:text-sm text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                   >
                     <option value="MONTHS">Meses de gasto</option>
                     <option value="FIXED">Valor fixo (R$)</option>
@@ -180,7 +180,7 @@ export function SavingsReserveCalculatorModal({
                           )
                         )
                       }
-                      className="h-8 w-20 min-w-0 rounded-lg border border-slate-200 bg-white px-2 font-mono text-xs text-slate-900 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      className="h-8 w-20 min-w-0 rounded-lg border border-slate-200 bg-white px-2 font-mono text-base sm:text-sm text-slate-900 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     />
                   ) : (
                     <input
@@ -200,7 +200,7 @@ export function SavingsReserveCalculatorModal({
                           )
                         )
                       }
-                      className="h-8 w-28 min-w-0 rounded-lg border border-slate-200 bg-white px-2 font-mono text-xs text-slate-900 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      className="h-8 w-28 min-w-0 rounded-lg border border-slate-200 bg-white px-2 font-mono text-base sm:text-sm text-slate-900 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     />
                   )}
 

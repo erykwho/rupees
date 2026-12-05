@@ -495,7 +495,7 @@ export function DividendSimulatorTab({
                     setGoalFeedback(null);
                   }}
                   placeholder="Ex.: 5000"
-                  className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 font-mono text-sm font-semibold text-slate-900 tabular-nums focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 font-mono text-base sm:text-sm font-semibold text-slate-900 tabular-nums focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </PrivacyMaskedField>
             </div>
@@ -636,7 +636,7 @@ export function DividendSimulatorTab({
                 inputMode="decimal"
                 value={contributionInput}
                 onChange={(e) => setContributionInput(e.target.value)}
-                className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 font-mono text-sm font-semibold text-slate-900 tabular-nums focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 font-mono text-base sm:text-sm font-semibold text-slate-900 tabular-nums focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </PrivacyMaskedField>
             <div className="mt-1 flex gap-1">
@@ -669,7 +669,7 @@ export function DividendSimulatorTab({
               inputMode="decimal"
               value={yieldInput}
               onChange={(e) => setYieldInput(e.target.value)}
-              className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 font-mono text-sm font-semibold text-slate-900 tabular-nums focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 font-mono text-base sm:text-sm font-semibold text-slate-900 tabular-nums focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
             <div className="mt-1 flex gap-1">
               {YIELD_PRESETS.map((p) => (
@@ -695,7 +695,7 @@ export function DividendSimulatorTab({
               inputMode="decimal"
               value={priceGrowthInput}
               onChange={(e) => setPriceGrowthInput(e.target.value)}
-              className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 font-mono text-sm font-semibold text-slate-900 tabular-nums focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 font-mono text-base sm:text-sm font-semibold text-slate-900 tabular-nums focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
 
@@ -709,7 +709,7 @@ export function DividendSimulatorTab({
               inputMode="decimal"
               value={inflationInput}
               onChange={(e) => setInflationInput(e.target.value)}
-              className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 font-mono text-sm font-semibold text-slate-900 tabular-nums focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 font-mono text-base sm:text-sm font-semibold text-slate-900 tabular-nums focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
         </div>

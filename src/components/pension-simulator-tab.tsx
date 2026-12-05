@@ -320,7 +320,7 @@ export function PensionSimulatorTab({
                 onChange={(e) =>
                   setInitialBalance(Math.max(0, Number(e.target.value) || 0))
                 }
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
             </PrivacyMaskedField>
           </div>
@@ -342,7 +342,7 @@ export function PensionSimulatorTab({
                 onChange={(e) =>
                   setMonthlyEmployee(Math.max(0, Number(e.target.value) || 0))
                 }
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
             </PrivacyMaskedField>
           </div>
@@ -364,7 +364,7 @@ export function PensionSimulatorTab({
                 onChange={(e) =>
                   setMonthlyEmployer(Math.max(0, Number(e.target.value) || 0))
                 }
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
             </PrivacyMaskedField>
           </div>
@@ -380,7 +380,7 @@ export function PensionSimulatorTab({
               max={30}
               value={annualReturnPct}
               onChange={(e) => setAnnualReturnPct(Number(e.target.value) || 0)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </div>
 
@@ -395,7 +395,7 @@ export function PensionSimulatorTab({
               max={20}
               value={annualInflationPct}
               onChange={(e) => setAnnualInflationPct(Number(e.target.value) || 0)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </div>
         </div>
@@ -428,7 +428,7 @@ export function PensionSimulatorTab({
               aria-label="Modalidade"
               value={planType}
               onChange={(e) => setPlanType(e.target.value as PensionPlanTypeKey)}
-              className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-base sm:text-sm font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
             >
               <option value="PGBL">PGBL</option>
               <option value="VGBL">VGBL</option>
@@ -440,7 +440,7 @@ export function PensionSimulatorTab({
               onChange={(e) =>
                 setTaxRegime(e.target.value as PensionTaxRegimeKey)
               }
-              className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-base sm:text-sm font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
             >
               <option value="REGRESSIVE">Regressivo (35%→10%)</option>
               <option value="PROGRESSIVE">Progressivo (15% ref.)</option>

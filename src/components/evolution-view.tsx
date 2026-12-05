@@ -432,9 +432,15 @@ export function EvolutionView({
       </div>
 
       {/* Main View Tabs */}
-      <div className="grid w-full grid-cols-3 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900">
+      <div
+        role="tablist"
+        aria-label="Seções de Evolução"
+        className="grid w-full grid-cols-3 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "HISTORICO"}
           onClick={() => setActiveTab("HISTORICO")}
           className={cn(
             "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold transition sm:px-3.5",
@@ -448,6 +454,8 @@ export function EvolutionView({
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "PROJECAO"}
           onClick={() => setActiveTab("PROJECAO")}
           className={cn(
             "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold transition sm:px-3.5",
@@ -461,6 +469,8 @@ export function EvolutionView({
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "RENDA_FIXA"}
           onClick={() => handleSelectTab("RENDA_FIXA")}
           className={cn(
             "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold transition sm:px-3.5",
@@ -606,7 +616,7 @@ export function EvolutionView({
                   aria-label="Período"
                   value={range}
                   onChange={(e) => setRange(e.target.value as EvolutionRange)}
-                  className="h-8 appearance-none rounded-lg border border-slate-200 bg-white pl-7 pr-6 text-xs font-semibold text-slate-700 transition-colors focus:border-brand-500 focus:outline-none dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200"
+                  className="h-8 appearance-none rounded-lg border border-slate-200 bg-white pl-7 pr-6 text-base sm:text-sm font-semibold text-slate-700 transition-colors focus:border-brand-500 focus:outline-none dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200"
                 >
                   {RANGE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>

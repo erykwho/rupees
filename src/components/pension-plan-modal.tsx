@@ -378,7 +378,7 @@ export function PensionPlanModal({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Ex.: Icatu PGBL Conservador"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
             </div>
 
@@ -391,7 +391,7 @@ export function PensionPlanModal({
                 value={institution}
                 onChange={(e) => setInstitution(e.target.value)}
                 placeholder="Ex.: Icatu Seguros"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
             </div>
           </div>
@@ -476,7 +476,7 @@ export function PensionPlanModal({
                     value={employerName}
                     onChange={(e) => setEmployerName(e.target.value)}
                     placeholder="Nome da empresa"
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div>
@@ -489,7 +489,7 @@ export function PensionPlanModal({
                     value={vestingPct}
                     onChange={(e) => setVestingPct(e.target.value)}
                     placeholder="100"
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -538,7 +538,7 @@ export function PensionPlanModal({
                       value={fundCnpj}
                       onChange={(e) => setFundCnpj(e.target.value)}
                       placeholder="00.000.000/0001-00"
-                      className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                     <button
                       type="button"
@@ -591,7 +591,7 @@ export function PensionPlanModal({
                     <select
                       value={fundSubClassId}
                       onChange={(e) => setFundSubClassId(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     >
                       <option value="">Padrão (classe principal)</option>
                       {lookupResult.subClasses.map((sc) => (
@@ -612,7 +612,7 @@ export function PensionPlanModal({
                       type="text"
                       value={fundName}
                       onChange={(e) => setFundName(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-base sm:text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                     />
                   </div>
                 )}
@@ -633,7 +633,7 @@ export function PensionPlanModal({
                       inputMode="decimal"
                       value={manualQuotaPrice}
                       onChange={(e) => setManualQuotaPrice(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                   </div>
                   <div>
@@ -645,7 +645,7 @@ export function PensionPlanModal({
                       value={fundCnpj}
                       onChange={(e) => setFundCnpj(e.target.value)}
                       placeholder="00.000.000/0001-00"
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                   </div>
                 </div>
@@ -685,7 +685,7 @@ export function PensionPlanModal({
                       value={autoEmployeeBRL}
                       onChange={(e) => setAutoEmployeeBRL(e.target.value)}
                       placeholder="Ex.: 1000"
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                   </div>
                   <div>
@@ -698,7 +698,7 @@ export function PensionPlanModal({
                       value={autoEmployerBRL}
                       onChange={(e) => setAutoEmployerBRL(e.target.value)}
                       placeholder="Ex.: 1000"
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                   </div>
                 </div>
@@ -714,7 +714,7 @@ export function PensionPlanModal({
                       max={28}
                       value={autoDay}
                       onChange={(e) => setAutoDay(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                   </div>
                   <div>
@@ -725,7 +725,7 @@ export function PensionPlanModal({
                       type="date"
                       value={autoStartDate}
                       onChange={(e) => setAutoStartDate(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                   </div>
                 </div>
@@ -789,7 +789,7 @@ export function PensionPlanModal({
                         value={initialAmountBRL}
                         onChange={(e) => setInitialAmountBRL(e.target.value)}
                         placeholder="Ex.: 45000,00"
-                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </div>
                     <div>
@@ -800,7 +800,7 @@ export function PensionPlanModal({
                         type="date"
                         value={initialDate}
                         onChange={(e) => setInitialDate(e.target.value)}
-                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </div>
                   </div>
@@ -827,7 +827,7 @@ export function PensionPlanModal({
                           value={initialShares}
                           onChange={(e) => setInitialShares(e.target.value)}
                           placeholder="Opcional (calculado via CVM)"
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         />
                       </div>
                       <div>
@@ -838,7 +838,7 @@ export function PensionPlanModal({
                           type="date"
                           value={initialTaxDate}
                           onChange={(e) => setInitialTaxDate(e.target.value)}
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         />
                       </div>
                       <div>
@@ -853,7 +853,7 @@ export function PensionPlanModal({
                             setInitialEmployeeCostBRL(e.target.value)
                           }
                           placeholder="Opcional"
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         />
                       </div>
                       <div>
@@ -868,7 +868,7 @@ export function PensionPlanModal({
                             setInitialEmployerCostBRL(e.target.value)
                           }
                           placeholder="Opcional"
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         />
                       </div>
                     </div>
@@ -888,7 +888,7 @@ export function PensionPlanModal({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Ex.: Fundo anterior congelado após troca de estratégia"
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </div>
         </form>

@@ -700,7 +700,7 @@ export function PensionImportModal({
                                         },
                                 }));
                               }}
-                              className="h-8 max-w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                              className="h-8 max-w-full rounded-lg border border-slate-200 bg-white px-2.5 text-base sm:text-sm font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                             >
                               <option value="__CREATE__">
                                 + Criar novo fundo automaticamente
@@ -731,7 +731,7 @@ export function PensionImportModal({
                                       },
                                     }))
                                   }
-                                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                                 />
                               </div>
 
@@ -755,7 +755,7 @@ export function PensionImportModal({
                                       }))
                                     }
                                     placeholder="00.000.000/0001-00"
-                                    className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                                    className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                                   />
                                   <button
                                     type="button"
@@ -878,7 +878,7 @@ export function PensionImportModal({
                                   }))
                                 }
                                 className={cn(
-                                  "rounded-md px-1.5 py-0.5 text-[10px] font-semibold focus:outline-none",
+                                  "rounded-md px-1.5 py-0.5 text-[10px] font-semibold focus-visible:ring-2 focus-visible:ring-brand-500/40 focus:outline-none",
                                   getTypePillClass(effectiveType)
                                 )}
                               >

@@ -398,7 +398,7 @@ export function SectorGoalsSection({
                         value={editName}
                         onChange={(e) => setEditName(e.target.value)}
                         aria-label="Nome do setor"
-                        className="min-w-0 flex-1 rounded-lg border border-brand-400 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 focus:outline-none dark:bg-slate-800 dark:text-slate-100"
+                        className="min-w-0 flex-1 rounded-lg border border-brand-400 bg-white px-2.5 py-1.5 text-base sm:text-sm font-medium text-slate-900 focus:outline-none dark:bg-slate-800 dark:text-slate-100"
                       />
                       <div className="inline-flex items-center gap-1">
                         <input
@@ -409,7 +409,7 @@ export function SectorGoalsSection({
                           aria-label="Meta do setor"
                           value={editTargetPct}
                           onChange={(e) => setEditTargetPct(e.target.value)}
-                          className="w-16 rounded-lg border border-brand-400 bg-white px-2 py-1.5 text-right font-mono text-xs font-bold text-slate-900 focus:outline-none dark:bg-slate-800 dark:text-slate-100"
+                          className="w-16 rounded-lg border border-brand-400 bg-white px-2 py-1.5 text-right font-mono text-base sm:text-sm font-bold text-slate-900 focus:outline-none dark:bg-slate-800 dark:text-slate-100"
                         />
                         <span className="text-xs text-slate-400">%</span>
                       </div>
@@ -540,7 +540,7 @@ export function SectorGoalsSection({
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder={`Novo setor em ${ASSET_CLASS_LABELS[selectedClass]}...`}
-            className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+            className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
           />
           <div className="flex shrink-0 items-center gap-1">
             <input
@@ -551,7 +551,7 @@ export function SectorGoalsSection({
               value={newTargetPct}
               onChange={(e) => setNewTargetPct(e.target.value)}
               placeholder="%"
-              className="w-16 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+              className="w-16 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
             <button
               type="submit"

@@ -435,7 +435,7 @@ export function LongTermProjectionView({
                       inputMode="decimal"
                       value={initialValueInput}
                       onChange={(e) => setInitialValueOverride(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-base sm:text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
                     />
                   </PrivacyMaskedField>
                 </label>
@@ -495,7 +495,7 @@ export function LongTermProjectionView({
                       onChange={(e) =>
                         setMonthlyContributionOverride(e.target.value)
                       }
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-base sm:text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
                     />
                   </PrivacyMaskedField>
                 </label>
@@ -534,7 +534,7 @@ export function LongTermProjectionView({
                     inputMode="decimal"
                     value={annualReturnInput}
                     onChange={(e) => setAnnualReturnOverride(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-base sm:text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
                   />
                 </label>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1">
@@ -610,7 +610,7 @@ export function LongTermProjectionView({
                     inputMode="decimal"
                     value={annualInflationInput}
                     onChange={(e) => setAnnualInflationOverride(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-base sm:text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
                   />
                 </label>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1">

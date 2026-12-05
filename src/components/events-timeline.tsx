@@ -451,7 +451,7 @@ export function EventsTimeline({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar ticker, caixinha ou evento..."
-            className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-8 pr-8 text-xs text-slate-900 outline-none placeholder:text-slate-400 focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+            className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-8 pr-8 text-base sm:text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
           />
           {query && (
             <button
@@ -473,7 +473,7 @@ export function EventsTimeline({
               onChange={(e) =>
                 setEntityFilter(e.target.value as AuditEntityTypeKey | "ALL")
               }
-              className="h-9 w-full appearance-none rounded-xl border border-slate-200 bg-white pl-3 pr-7 text-xs font-semibold text-slate-700 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="h-9 w-full appearance-none rounded-xl border border-slate-200 bg-white pl-3 pr-7 text-base sm:text-sm font-semibold text-slate-700 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               {visibleEntityOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -494,7 +494,7 @@ export function EventsTimeline({
               onChange={(e) =>
                 setActionFilter(e.target.value as AuditActionKey | "ALL")
               }
-              className="h-9 w-full appearance-none rounded-xl border border-slate-200 bg-white pl-3 pr-7 text-xs font-semibold text-slate-700 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="h-9 w-full appearance-none rounded-xl border border-slate-200 bg-white pl-3 pr-7 text-base sm:text-sm font-semibold text-slate-700 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               {ACTION_FILTER_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>

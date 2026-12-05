@@ -247,9 +247,15 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
       </div>
 
       {/* Main Tabs: Classes | Setores */}
-      <div className="grid w-full grid-cols-2 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900">
+      <div
+        role="tablist"
+        aria-label="Seções de Alocação"
+        className="grid w-full grid-cols-2 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "CLASSES"}
           onClick={() => setActiveTab("CLASSES")}
           className={cn(
             "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition sm:px-4",
@@ -263,6 +269,8 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "SETORES"}
           onClick={() => setActiveTab("SETORES")}
           className={cn(
             "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition sm:px-4",
@@ -343,7 +351,7 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
                               Number(e.target.value)
                             )
                           }
-                          className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                          className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-base sm:text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                         />
                         <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
                           %
@@ -375,7 +383,7 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
                               100 - Number(e.target.value)
                             )
                           }
-                          className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right font-mono text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                          className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right font-mono text-base sm:text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                         />
                         <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
                           %
@@ -458,7 +466,7 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
                     onChange={(e) =>
                       updateBandValue("rebalanceAbsBandPp", Number(e.target.value))
                     }
-                    className="w-20 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="w-20 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                   <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
                     pp
@@ -487,7 +495,7 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
                         Number(e.target.value)
                       )
                     }
-                    className="w-20 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="w-20 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                   <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
                     %

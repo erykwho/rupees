@@ -2236,7 +2236,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   aria-label="Mês de origem para clonagem"
                   value={cloneSourceId || data.availableMonths[0].id}
                   onChange={(e) => setCloneSourceId(e.target.value)}
-                  className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm font-semibold text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
                   {data.availableMonths.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -2540,7 +2540,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                         autoFocus
                         value={balanceInput}
                         onChange={(e) => setBalanceInput(e.target.value)}
-                        className="h-7 w-28 rounded-lg border border-brand-400 bg-white px-2 font-mono text-xs font-bold text-slate-900 outline-none dark:border-brand-700 dark:bg-slate-800 dark:text-slate-100"
+                        className="h-7 w-28 rounded-lg border border-brand-400 bg-white px-2 font-mono text-base sm:text-sm font-bold text-slate-900 outline-none dark:border-brand-700 dark:bg-slate-800 dark:text-slate-100"
                       />
                       <button
                         type="submit"
@@ -2758,7 +2758,11 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
           </div>
 
           {/* Single-row 3-Tab Switcher */}
-          <div className="grid w-full grid-cols-3 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900">
+          <div
+            role="tablist"
+            aria-label="Seções do Controle do Mês"
+            className="grid w-full grid-cols-3 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900"
+          >
             {(
               [
                 {
@@ -2781,6 +2785,8 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
               <button
                 key={tab.id}
                 type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
                 onClick={() => setActiveTab(tab.id)}
                 className={cn(
                   "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-4",
@@ -2791,7 +2797,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
               >
                 <span>{tab.label}</span>
                 {tab.pending > 0 && (
-                  <span className="rounded-full bg-slate-200/80 px-1.5 py-0.2 font-mono text-[10px] font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+                  <span className="rounded-full bg-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-200">
                     {tab.pending}
                   </span>
                 )}
@@ -3161,7 +3167,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   value={incName}
                   onChange={(e) => setIncName(e.target.value)}
                   placeholder="Ex.: Remuneração meio mês, Reembolso"
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
               <div>
@@ -3175,7 +3181,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   value={incAmount}
                   onChange={(e) => setIncAmount(e.target.value)}
                   placeholder="0,00"
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
               <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200/80 px-3 py-2.5 text-xs font-medium text-slate-700 dark:border-slate-800 dark:text-slate-300">
@@ -3226,7 +3232,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   value={expName}
                   onChange={(e) => setExpName(e.target.value)}
                   placeholder="Ex.: Aluguel, Cartão de Crédito, DARF"
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2.5">
@@ -3239,7 +3245,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     onChange={(e) =>
                       setExpCategory(e.target.value as MonthlyExpenseCategoryKey)
                     }
-                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     {(
                       Object.keys(
@@ -3263,7 +3269,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     value={expAmount}
                     onChange={(e) => setExpAmount(e.target.value)}
                     placeholder="0,00"
-                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -3335,7 +3341,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                       setAllocRecurring(false);
                     }
                   }}
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   {(
                     Object.keys(
@@ -3363,7 +3369,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                       );
                       if (chosen) setAllocName(chosen.name);
                     }}
-                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     <option value="">Sem vínculo (definir depois)</option>
                     {data.activeSavingsGoals.map((g) => (
@@ -3386,7 +3392,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     value={allocName}
                     onChange={(e) => setAllocName(e.target.value)}
                     placeholder="Ex.: Longo prazo"
-                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
                 <div className="min-w-0">
@@ -3400,7 +3406,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     value={allocAmount}
                     onChange={(e) => setAllocAmount(e.target.value)}
                     placeholder="500,00"
-                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -3461,7 +3467,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   required
                   value={execGoalId}
                   onChange={(e) => setExecGoalId(e.target.value)}
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="">Selecione...</option>
                   {data.activeSavingsGoals.map((g) => (
@@ -3493,7 +3499,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                       value={quickVehicleName}
                       onChange={(e) => setQuickVehicleName(e.target.value)}
                       placeholder="Ex.: Tesouro Selic 2031"
-                      className="h-9 min-w-0 flex-1 rounded-xl border border-teal-300 bg-white px-3 text-xs text-slate-900 outline-none dark:border-teal-800 dark:bg-slate-800 dark:text-slate-100"
+                      className="h-9 min-w-0 flex-1 rounded-xl border border-teal-300 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none dark:border-teal-800 dark:bg-slate-800 dark:text-slate-100"
                     />
                     <button
                       type="button"
@@ -3510,7 +3516,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   required
                   value={execVehicleId}
                   onChange={(e) => setExecVehicleId(e.target.value)}
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="">Selecione...</option>
                   {data.activeSavingsVehicles.map((v) => (
@@ -3532,7 +3538,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     required
                     value={execAmount}
                     onChange={(e) => setExecAmount(e.target.value)}
-                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-base sm:text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
                 <div className="min-w-0">
@@ -3544,7 +3550,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     required
                     value={execDate}
                     onChange={(e) => setExecDate(e.target.value)}
-                    className="h-10 w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -3558,7 +3564,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   value={execNotes}
                   onChange={(e) => setExecNotes(e.target.value)}
                   placeholder={`Via Controle de ${selectedLabelShort}`}
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
 

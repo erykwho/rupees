@@ -672,7 +672,7 @@ export function DividendAgendaTab({ data, taxMode }: DividendAgendaTabProps) {
               );
               setSelectedMatrixCell(null);
             }}
-            className="h-8 shrink-0 rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            className="h-8 shrink-0 rounded-lg border border-slate-200 bg-white px-2 text-base sm:text-sm font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
           >
             <option value="ALL">Todas</option>
             {VARIABLE_INCOME_CLASSES.map((cls) => (

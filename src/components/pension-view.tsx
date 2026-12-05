@@ -1163,7 +1163,7 @@ export function PensionView({
               value={incomeInput}
               onChange={(e) => setIncomeInput(e.target.value)}
               placeholder="Ex.: 180000"
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </div>
           <div className="flex justify-end gap-2">

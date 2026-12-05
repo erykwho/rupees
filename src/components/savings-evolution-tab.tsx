@@ -601,7 +601,7 @@ export function SavingsEvolutionTab({
               onChange={(e) =>
                 setRange(e.target.value as SavingsEvolutionRange)
               }
-              className="h-8 appearance-none rounded-lg border border-slate-200 bg-white pl-7 pr-6 text-xs font-semibold text-slate-700 transition-colors focus:border-brand-500 focus:outline-none dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200"
+              className="h-8 appearance-none rounded-lg border border-slate-200 bg-white pl-7 pr-6 text-base sm:text-sm font-semibold text-slate-700 transition-colors focus:border-brand-500 focus:outline-none dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200"
             >
               {RANGE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>

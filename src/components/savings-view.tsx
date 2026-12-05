@@ -1580,7 +1580,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
               aria-label="Filtrar por caixinha"
               value={effectiveFilterGoalId}
               onChange={(e) => setFilterGoalId(e.target.value)}
-              className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm font-semibold text-slate-700 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <option value="ALL">Todas caixinhas</option>
               {filterGoalOptions.map((g) => (
@@ -1595,7 +1595,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
               aria-label="Filtrar por produto"
               value={effectiveFilterVehicleId}
               onChange={(e) => setFilterVehicleId(e.target.value)}
-              className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm font-semibold text-slate-700 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <option value="ALL">Todos produtos</option>
               {filterVehicleOptions.map((v) => (
@@ -2035,7 +2035,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   value={goalName}
                   onChange={(e) => setGoalName(e.target.value)}
                   placeholder="Ex.: Reserva de Emergência, Viagem, Reforma"
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
 
@@ -2050,7 +2050,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                     value={goalTargetAmount}
                     onChange={(e) => setGoalTargetAmount(e.target.value)}
                     placeholder="Sem meta"
-                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
                 <div className="min-w-0">
@@ -2061,7 +2061,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                     type="date"
                     value={goalTargetDate}
                     onChange={(e) => setGoalTargetDate(e.target.value)}
-                    className="h-10 w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -2166,7 +2166,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   required
                   value={movGoalId}
                   onChange={(e) => setMovGoalId(e.target.value)}
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="">Selecione...</option>
                   {modalGoalOptions.map((g) => (
@@ -2201,7 +2201,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                       value={quickVehicleName}
                       onChange={(e) => setQuickVehicleName(e.target.value)}
                       placeholder="Ex.: Tesouro Selic 2031"
-                      className="h-9 min-w-0 flex-1 rounded-xl border border-brand-300 bg-white px-3 text-xs text-slate-900 outline-none dark:border-brand-800 dark:bg-slate-800 dark:text-slate-100"
+                      className="h-9 min-w-0 flex-1 rounded-xl border border-brand-300 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none dark:border-brand-800 dark:bg-slate-800 dark:text-slate-100"
                     />
                     <button
                       type="button"
@@ -2219,7 +2219,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   required
                   value={movVehicleId}
                   onChange={(e) => setMovVehicleId(e.target.value)}
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="">Selecione...</option>
                   {modalVehicleOptions.map((v) => (
@@ -2241,7 +2241,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                       required
                       value={movDestGoalId}
                       onChange={(e) => setMovDestGoalId(e.target.value)}
-                      className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     >
                       <option value="">Selecione...</option>
                       {modalGoalOptions.map((g) => (
@@ -2261,7 +2261,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                       required
                       value={movDestVehicleId}
                       onChange={(e) => setMovDestVehicleId(e.target.value)}
-                      className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     >
                       <option value="">Selecione...</option>
                       {modalVehicleOptions.map((v) => (
@@ -2291,7 +2291,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                     placeholder={
                       movementMode === "YIELD_ADJUSTMENT" ? "Ex.: 45,20 ou -10" : "500,00"
                     }
-                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
                 <div className="min-w-0">
@@ -2303,7 +2303,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                     required
                     value={movDate}
                     onChange={(e) => setMovDate(e.target.value)}
-                    className="h-10 w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -2317,7 +2317,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   value={movNotes}
                   onChange={(e) => setMovNotes(e.target.value)}
                   placeholder="Ex.: Aporte do mês, troca de título..."
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
 
@@ -2360,7 +2360,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   value={vehicleName}
                   onChange={(e) => setVehicleName(e.target.value)}
                   placeholder="Ex.: Tesouro Selic 2031, CDB Inter"
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
 
@@ -2373,7 +2373,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   value={vehicleInstitution}
                   onChange={(e) => setVehicleInstitution(e.target.value)}
                   placeholder="Ex.: Inter, Itaú, XP, Tesouro Direto"
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
 

@@ -343,6 +343,7 @@ export function AppShell({
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={active ? "page" : undefined}
                 prefetch={isOffline ? false : options?.prefetch}
                 onClick={(event) => {
                   options?.onNavigate?.();
@@ -593,7 +594,7 @@ export function AppShell({
       </div>
 
       {/* Mobile Top Header */}
-      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/90 px-3 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 lg:hidden">
+      <header className="pt-safe sticky top-0 z-30 flex min-h-14 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/90 px-3 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 lg:hidden">
         <div className="flex items-center gap-2">
           <button
             ref={menuButtonRef}
@@ -654,6 +655,7 @@ export function AppShell({
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={active ? "page" : undefined}
                 prefetch={isOffline ? false : undefined}
                 onClick={(event) => {
                   if (isOffline && item.href !== pathname) {

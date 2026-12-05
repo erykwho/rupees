@@ -333,7 +333,7 @@ export function PullToRefresh({
       <div
         aria-live="polite"
         className={cn(
-          "pointer-events-none fixed inset-x-0 top-16 z-20 flex justify-center lg:hidden",
+          "pointer-events-none fixed inset-x-0 top-[calc(4rem+env(safe-area-inset-top))] z-20 flex justify-center lg:hidden",
           !isDragging && "transition-all duration-200 ease-out"
         )}
         style={{
