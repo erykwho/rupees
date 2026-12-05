@@ -1,4 +1,4 @@
-import YahooFinance from "yahoo-finance2";
+import { getYahooFinanceClient } from "@/lib/yahoo-client";
 import { prisma } from "@/lib/prisma";
 import { scheduleBackgroundWork } from "@/lib/background-work";
 import {
@@ -25,9 +25,7 @@ const MAX_PARALLEL_CHUNKS = 3;
 const USD_BRL_SYMBOL = "USDBRL=X";
 const DEFAULT_USD_BRL = 5.5;
 
-const yahooFinance = new YahooFinance({
-  suppressNotices: ["yahooSurvey"],
-});
+const yahooFinance = getYahooFinanceClient();
 
 export interface QuoteAssetInput {
   id?: string;
@@ -122,34 +120,78 @@ async function persistQuoteOutcomes(params: {
   updatedStatuses: Record<string, TickerValidationStatusKey>;
 }> {
   const { assets, outcomes, cachedMap } = params;
-  const upserts = [];
-
+  const validEntries: Array<{ symbol: string; price: number; currency: string }> = [];
   for (const [sym, data] of Object.entries(outcomes)) {
     if (data.outcome === "VALID" && data.price > 0) {
-      upserts.push(
-        prisma.quoteCache.upsert({
-          where: { symbol: sym },
-          update: {
-            price: data.price,
-            currency: data.currency,
-          },
-          create: {
-            symbol: sym,
-            price: data.price,
-            currency: data.currency,
-          },
-        })
-      );
+      validEntries.push({
+        symbol: sym,
+        price: data.price,
+        currency: data.currency,
+      });
     }
   }
 
   let refreshedCount = 0;
-  if (upserts.length > 0) {
-    const updated = await Promise.allSettled(upserts);
-    for (const res of updated) {
-      if (res.status === "fulfilled") {
-        cachedMap?.set(res.value.symbol, res.value);
-        refreshedCount++;
+  if (validEntries.length > 0) {
+    if (typeof prisma.$queryRaw === "function") {
+      try {
+        const symbols = validEntries.map((e) => e.symbol);
+        const prices = validEntries.map((e) => e.price);
+        const currencies = validEntries.map((e) => e.currency);
+        const upsertedRows = await prisma.$queryRaw<
+          Array<{
+            symbol: string;
+            price: Awaited<ReturnType<typeof prisma.quoteCache.findMany>>[number]["price"];
+            currency: string;
+            updatedAt: Date;
+          }>
+        >`
+          INSERT INTO "QuoteCache" ("symbol", "price", "currency", "updatedAt")
+          SELECT u.symbol, u.price::DECIMAL(18, 6), u.currency, NOW()
+          FROM UNNEST(${symbols}::TEXT[], ${prices}::NUMERIC[], ${currencies}::TEXT[]) AS u(symbol, price, currency)
+          ON CONFLICT ("symbol") DO UPDATE SET
+            "price" = EXCLUDED."price",
+            "currency" = EXCLUDED."currency",
+            "updatedAt" = NOW()
+          RETURNING "symbol", "price", "currency", "updatedAt"
+        `;
+        for (const row of upsertedRows) {
+          cachedMap?.set(row.symbol, row);
+          refreshedCount++;
+        }
+      } catch {
+        // Fallback to individual upserts if $queryRaw is mocked or rejected
+        const updated = await Promise.allSettled(
+          validEntries.map((e) =>
+            prisma.quoteCache.upsert({
+              where: { symbol: e.symbol },
+              update: { price: e.price, currency: e.currency },
+              create: { symbol: e.symbol, price: e.price, currency: e.currency },
+            })
+          )
+        );
+        for (const res of updated) {
+          if (res.status === "fulfilled") {
+            cachedMap?.set(res.value.symbol, res.value);
+            refreshedCount++;
+          }
+        }
+      }
+    } else {
+      const updated = await Promise.allSettled(
+        validEntries.map((e) =>
+          prisma.quoteCache.upsert({
+            where: { symbol: e.symbol },
+            update: { price: e.price, currency: e.currency },
+            create: { symbol: e.symbol, price: e.price, currency: e.currency },
+          })
+        )
+      );
+      for (const res of updated) {
+        if (res.status === "fulfilled") {
+          cachedMap?.set(res.value.symbol, res.value);
+          refreshedCount++;
+        }
       }
     }
   }

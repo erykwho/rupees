@@ -72,6 +72,23 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
 });
 
+const AUTHENTICATED_USER_SELECT = {
+  id: true,
+  email: true,
+  name: true,
+  image: true,
+  appLockEnabled: true,
+  appLockTimeoutMinutes: true,
+  appLockRequirePinOnly: true,
+  appLockFailedAttempts: true,
+  appLockLockedUntil: true,
+  dashboardConfigJson: true,
+  dividendMonthlyGoalBRL: true,
+  pensionAnnualTaxableIncomeBRL: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
 const getOptionalAuthenticatedUser = cache(async () => {
   const session = await auth();
   const email = session?.user?.email?.toLowerCase();
@@ -81,6 +98,7 @@ const getOptionalAuthenticatedUser = cache(async () => {
 
   let dbUser = await prisma.user.findUnique({
     where: { email },
+    select: AUTHENTICATED_USER_SELECT,
   });
 
   if (!dbUser) {
@@ -91,11 +109,22 @@ const getOptionalAuthenticatedUser = cache(async () => {
         image: session?.user?.image ?? null,
         goal: { create: {} },
       },
+      select: AUTHENTICATED_USER_SELECT,
     });
   }
 
   return { session, dbUser };
 });
+
+export async function getUserAppLockPinHash(
+  userId: string
+): Promise<string | null> {
+  const row = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { appLockPinHash: true },
+  });
+  return row?.appLockPinHash ?? null;
+}
 
 async function resolveAuthenticatedUser() {
   const resolved = await getOptionalAuthenticatedUser();
