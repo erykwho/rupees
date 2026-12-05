@@ -466,7 +466,7 @@ export function LongTermProjectionView({
                       className={cn(
                         "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition",
                         includePension
-                          ? "bg-cyan-100 text-cyan-800 dark:bg-cyan-950/70 dark:text-cyan-300"
+                          ? "bg-pension-100 text-pension-800 dark:bg-pension-950/70 dark:text-pension-300"
                           : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"
                       )}
                     >

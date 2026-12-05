@@ -722,7 +722,7 @@ export function ContributionPlanner({
                       markReviewedNow: true,
                     })
                   }
-                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-3 w-3" />
                   Tese OK hoje

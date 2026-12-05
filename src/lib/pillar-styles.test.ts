@@ -6,7 +6,7 @@ describe("pillar-styles", () => {
     expect(PILLAR_STYLES.TODAY.badge).toContain("amber-");
     expect(PILLAR_STYLES.TOMORROW.badge).toContain("teal-");
     expect(PILLAR_STYLES.LONG_TERM.badge).toContain("emerald-");
-    expect(PILLAR_STYLES.PENSION.badge).toMatch(/cyan-|pension-/);
+    expect(PILLAR_STYLES.PENSION.badge).toMatch(/pension-|pension-/);
   });
 
   it("returns complete token sets from getPillarStyle", () => {

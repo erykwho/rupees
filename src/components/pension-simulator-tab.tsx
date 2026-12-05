@@ -87,7 +87,7 @@ function SimulatorTooltip({
           <span className="text-slate-500 dark:text-slate-400">
             Líquido est.:
           </span>
-          <span className="font-bold text-cyan-700 dark:text-cyan-400">
+          <span className="font-bold text-pension-700 dark:text-pension-400">
             {maskBRL(net, isPrivate)}
           </span>
         </div>
@@ -226,7 +226,7 @@ export function PensionSimulatorTab({
               valueBasis === "REAL"
                 ? summary.finalRealNetBRL
                 : summary.finalNominalNetBRL,
-            icon: <Sparkles className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />,
+            icon: <Sparkles className="h-3.5 w-3.5 text-pension-600 dark:text-pension-400" />,
             subtext: `Bruto: ${maskBRL(
               valueBasis === "REAL"
                 ? summary.finalRealGrossBRL
@@ -604,7 +604,7 @@ export function PensionSimulatorTab({
               title={`Match empresa: ${formatPct(employerSharePct, 1)}`}
             />
             <div
-              className="h-full bg-cyan-500"
+              className="h-full bg-pension-500"
               style={{ width: `${interestSharePct}%` }}
               title={`Juros compostos: ${formatPct(interestSharePct, 1)}`}
             />
@@ -630,10 +630,10 @@ export function PensionSimulatorTab({
             </div>
             <div className="flex items-center justify-between gap-2 sm:justify-start">
               <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-                <span className="h-2.5 w-2.5 rounded-xs bg-cyan-500" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-pension-500" />
                 Juros compostos ({formatPct(interestSharePct, 0)})
               </span>
-              <span className="font-mono font-semibold text-cyan-700 tabular-nums dark:text-cyan-400">
+              <span className="font-mono font-semibold text-pension-700 tabular-nums dark:text-pension-400">
                 {maskBRL(Math.max(0, summary.totalInterestRealBRL), isPrivate)}
               </span>
             </div>

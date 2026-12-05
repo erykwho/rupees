@@ -305,12 +305,15 @@ export function SectorGoalsSection({
               )}
             >
               <span
-                className="h-2 w-2 shrink-0 rounded-full"
-                style={{
-                  backgroundColor: active
-                    ? "#ffffff"
-                    : getAssetClassColor(cls, theme),
-                }}
+                className={cn(
+                  "h-2 w-2 shrink-0 rounded-full",
+                  active && "bg-white"
+                )}
+                style={
+                  active
+                    ? undefined
+                    : { backgroundColor: getAssetClassColor(cls, theme) }
+                }
               />
               <span>{ASSET_CLASS_LABELS[cls]}</span>
               {hasIssue && (

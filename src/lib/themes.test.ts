@@ -166,4 +166,64 @@ describe("themes registry", () => {
       expect(script).toContain(theme.themeColor);
     }
   });
+
+  it("defines --color-pension-50..950 aligned with chartPalette.pension and meeting WCAG AA across all 5 themes", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
+
+    const extractScale = (themeId: string): Record<string, string> => {
+      const blockMatch =
+        themeId === "light"
+          ? css.match(/@theme\s*\{([\s\S]*?)\n\}/)
+          : css.match(
+              new RegExp(
+                `:root\\[data-theme="${themeId}"\\]\\s*\\{([\\s\\S]*?)\\n\\}`
+              )
+            );
+      expect(blockMatch, `missing CSS block for ${themeId}`).not.toBeNull();
+      const body = blockMatch![1];
+      const out: Record<string, string> = {};
+      for (const m of body.matchAll(
+        /--color-pension-(\d+):\s*(#[0-9a-f]{6})/gi
+      )) {
+        out[m[1]] = m[2].toLowerCase();
+      }
+      return out;
+    };
+
+    const steps = ["50", "100", "200", "300", "400", "500", "600", "700", "800", "900", "950"];
+    for (const theme of THEMES) {
+      const scale = extractScale(theme.id);
+      for (const step of steps) {
+        expect(scale[step], `${theme.id} --color-pension-${step}`).toMatch(
+          HEX_COLOR_REGEX
+        );
+      }
+      const primaryToken = theme.mode === "light" ? scale["600"] : scale["400"];
+      expect(primaryToken, `${theme.id} primary pension token`).toBe(
+        theme.chartPalette.pension.toLowerCase()
+      );
+
+      if (theme.mode === "light") {
+        expect(
+          contrastRatio(scale["700"], theme.preview.surface),
+          `${theme.id} pension-700 on surface`
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrastRatio(scale["700"], scale["50"]),
+          `${theme.id} pension-700 on pension-50`
+        ).toBeGreaterThanOrEqual(4.5);
+      } else {
+        expect(
+          contrastRatio(scale["400"], theme.preview.surface),
+          `${theme.id} pension-400 on surface`
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrastRatio(scale["300"], scale["950"]),
+          `${theme.id} pension-300 on pension-950`
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
 });

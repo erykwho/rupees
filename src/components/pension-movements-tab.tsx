@@ -69,7 +69,7 @@ function getTypeBadgeClass(type: PensionMovementTypeKey): string {
       return "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300";
     case "INITIAL_BALANCE":
     case "PORTABILITY_IN":
-      return "bg-cyan-50 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300";
+      return "bg-pension-50 text-pension-700 dark:bg-pension-950/60 dark:text-pension-300";
     case "REDEMPTION":
     case "PORTABILITY_OUT":
       return "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300";
@@ -321,7 +321,7 @@ export function PensionMovementsTab({
                         </span>
                       )}
                       {m.currentIrRate !== null && (
-                        <span className="rounded bg-cyan-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300">
+                        <span className="rounded bg-pension-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-pension-700 dark:bg-pension-950/60 dark:text-pension-300">
                           IR {Math.round(m.currentIrRate * 100)}%
                         </span>
                       )}

@@ -128,9 +128,9 @@ const RANGE_OPTIONS: ReadonlyArray<{
 
 const BRACKET_COLORS = [
   "bg-rose-500",
-  "bg-orange-500",
+  "bg-rose-400",
   "bg-amber-500",
-  "bg-yellow-500",
+  "bg-sky-500",
   "bg-teal-500",
   "bg-emerald-500",
 ] as const;
@@ -183,7 +183,7 @@ function PensionChartTooltip({
           <span className="text-slate-500 dark:text-slate-400">
             Saldo Bruto:
           </span>
-          <span className="font-bold text-cyan-700 dark:text-cyan-400">
+          <span className="font-bold text-pension-700 dark:text-pension-400">
             {maskBRL(pt.grossBalanceBRL, isPrivate)}
           </span>
         </div>
@@ -231,7 +231,7 @@ function PensionMobileReadout({
         {isPointActive ? point.tooltipLabel : `Último (${point.label})`}
       </span>
       <div className="flex shrink-0 items-center gap-2 font-mono tabular-nums">
-        <span className="font-bold text-cyan-700 dark:text-cyan-400">
+        <span className="font-bold text-pension-700 dark:text-pension-400">
           {maskBRL(point.grossBalanceBRL, isPrivate)}
         </span>
         <span className="text-slate-400">
@@ -574,7 +574,7 @@ export function PensionView({
       {/* Empty State */}
       {data.plans.length === 0 ? (
         <section className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center shadow-2xs dark:border-slate-700 dark:bg-slate-900">
-          <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-50 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-400">
+          <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-pension-50 text-pension-700 dark:bg-pension-950/60 dark:text-pension-400">
             <Landmark className="h-6 w-6" />
           </span>
           <h2 className="mt-3 text-base font-bold text-slate-900 dark:text-slate-100">
@@ -609,7 +609,7 @@ export function PensionView({
         <>
           {/* Historical CVM Backfill Progress Pill */}
           {data.pendingBackfillMonthsCount > 0 && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-cyan-200 bg-cyan-50/70 px-3.5 py-2 text-xs text-cyan-900 dark:border-cyan-900/60 dark:bg-cyan-950/30 dark:text-cyan-200">
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-pension-200 bg-pension-50/70 px-3.5 py-2 text-xs text-pension-900 dark:border-pension-900/60 dark:bg-pension-950/30 dark:text-pension-200">
               <span className="min-w-0 truncate">
                 Sincronizando histórico da CVM ({data.pendingBackfillMonthsCount}{" "}
                 {data.pendingBackfillMonthsCount === 1 ? "mês" : "meses"}{" "}
@@ -619,7 +619,7 @@ export function PensionView({
                 type="button"
                 disabled={refreshing || isOffline}
                 onClick={() => reloadData(true)}
-                className="shrink-0 font-semibold text-cyan-700 hover:underline disabled:opacity-50 dark:text-cyan-300"
+                className="shrink-0 font-semibold text-pension-700 hover:underline disabled:opacity-50 dark:text-pension-300"
               >
                 Sincronizar mais
               </button>
@@ -636,7 +636,7 @@ export function PensionView({
                 value: maskBRL(totals.grossBalanceBRL, isPrivate),
                 copyValue: totals.grossBalanceBRL,
                 icon: (
-                  <Landmark className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />
+                  <Landmark className="h-3.5 w-3.5 text-pension-600 dark:text-pension-400" />
                 ),
                 subtext: `Líquido est.: ${maskBRL(totals.netBalanceBRL, isPrivate)}`,
                 highlighted: true,
@@ -819,7 +819,7 @@ export function PensionView({
                             {maskBRL(pgblBenefit.deductibleCapBRL, isPrivate)}
                           </strong>
                         </span>
-                        <span className="font-mono text-xs font-bold text-cyan-700 tabular-nums dark:text-cyan-400">
+                        <span className="font-mono text-xs font-bold text-pension-700 tabular-nums dark:text-pension-400">
                           {formatPct(pgblBenefit.currentCoveragePct ?? 0, 1)}
                           {pgblBenefit.projectedCoveragePct !== null &&
                             pgblBenefit.scheduledRemainingThisYearBRL > 0 && (
@@ -834,14 +834,14 @@ export function PensionView({
                       <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                         {pgblBenefit.projectedCoveragePct !== null && (
                           <div
-                            className="absolute inset-y-0 left-0 rounded-full bg-cyan-300/70 dark:bg-cyan-700/60"
+                            className="absolute inset-y-0 left-0 rounded-full bg-pension-300/70 dark:bg-pension-700/60"
                             style={{
                               width: `${Math.min(100, Math.max(0, pgblBenefit.projectedCoveragePct))}%`,
                             }}
                           />
                         )}
                         <div
-                          className="relative h-full rounded-full bg-cyan-600 transition-[width] dark:bg-cyan-400"
+                          className="relative h-full rounded-full bg-pension-600 transition-[width] dark:bg-pension-400"
                           style={{
                             width: `${Math.min(100, Math.max(0, pgblBenefit.currentCoveragePct ?? 0))}%`,
                           }}
@@ -1255,7 +1255,7 @@ function PensionFundCard({
             <h3 className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
               {plan.name}
             </h3>
-            <span className="rounded-md bg-cyan-50 px-1.5 py-0.5 text-[10px] font-bold text-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300">
+            <span className="rounded-md bg-pension-50 px-1.5 py-0.5 text-[10px] font-bold text-pension-800 dark:bg-pension-950/60 dark:text-pension-300">
               {PENSION_PLAN_TYPE_LABELS[plan.planType]}
             </span>
             <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
@@ -1391,7 +1391,7 @@ function PensionFundCard({
               Escada IR Regressivo
             </span>
             {plan.nextStepDown && (
-              <span className="font-mono text-cyan-700 tabular-nums dark:text-cyan-400">
+              <span className="font-mono text-pension-700 tabular-nums dark:text-pension-400">
                 Cai p/ {Math.round(plan.nextStepDown.nextRate * 100)}% em{" "}
                 {formatDateBR(plan.nextStepDown.date)}
               </span>

@@ -588,7 +588,7 @@ export function EvolutionView({
                   )}
                   {effectiveIncludePension && (
                     <Landmark
-                      className="h-3 w-3 text-cyan-600 dark:text-cyan-400"
+                      className="h-3 w-3 text-pension-600 dark:text-pension-400"
                       aria-label="Previdência incluída"
                     />
                   )}
@@ -706,7 +706,7 @@ export function EvolutionView({
                     className={cn(
                       "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors",
                       effectiveIncludePension
-                        ? "border-cyan-600/60 bg-cyan-50 text-cyan-900 dark:border-cyan-500/60 dark:bg-cyan-950/50 dark:text-cyan-200"
+                        ? "border-pension-600/60 bg-pension-50 text-pension-900 dark:border-pension-500/60 dark:bg-pension-950/50 dark:text-pension-200"
                         : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                     )}
                   >
@@ -714,7 +714,7 @@ export function EvolutionView({
                       className={cn(
                         "h-3.5 w-3.5",
                         effectiveIncludePension
-                          ? "text-cyan-600 dark:text-cyan-400"
+                          ? "text-pension-600 dark:text-pension-400"
                           : "text-slate-400 dark:text-slate-500"
                       )}
                     />
@@ -1519,7 +1519,7 @@ export function EvolutionView({
                         className={cn(
                           "h-4 w-4 shrink-0",
                           effectiveIncludePension
-                            ? "text-cyan-600 dark:text-cyan-400"
+                            ? "text-pension-600 dark:text-pension-400"
                             : "text-slate-400 dark:text-slate-500"
                         )}
                       />
@@ -1536,7 +1536,7 @@ export function EvolutionView({
                       className={cn(
                         "relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors",
                         effectiveIncludePension
-                          ? "bg-cyan-600"
+                          ? "bg-pension-600"
                           : "bg-slate-300 dark:bg-slate-600"
                       )}
                     >

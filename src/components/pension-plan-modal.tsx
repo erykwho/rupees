@@ -454,7 +454,7 @@ export function PensionPlanModal({
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5 dark:border-slate-800 dark:bg-slate-950/50">
             <label className="flex cursor-pointer items-center justify-between gap-2">
               <span className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
-                <Building2 className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+                <Building2 className="h-4 w-4 text-pension-600 dark:text-pension-400" />
                 Previdência empresarial (com patrocinadora / match)
               </span>
               <input

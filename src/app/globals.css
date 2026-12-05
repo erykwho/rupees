@@ -20,6 +20,19 @@
   --color-brand-800: #065f46;
   --color-brand-900: #064e3b;
   --color-brand-950: #022c22;
+
+  /* Private Pension (Previdência Privada) semantic scale aligned with chartPalette.pension */
+  --color-pension-50: #ecfeff;
+  --color-pension-100: #cffafe;
+  --color-pension-200: #a5f3fc;
+  --color-pension-300: #67e8f9;
+  --color-pension-400: #22d3ee;
+  --color-pension-500: #06b6d4;
+  --color-pension-600: #0891b2;
+  --color-pension-700: #0e7490;
+  --color-pension-800: #155e75;
+  --color-pension-900: #164e63;
+  --color-pension-950: #083344;
 }
 
 :root {
@@ -112,6 +125,19 @@
   --color-teal-800: #1c474b;
   --color-teal-900: #193b3f;
   --color-teal-950: #0d2326;
+
+  /* Private Pension aligned with paper chartPalette.pension (#1f7a8c) */
+  --color-pension-50: #ecf6f8;
+  --color-pension-100: #d1eaee;
+  --color-pension-200: #a6d5dd;
+  --color-pension-300: #71b8c5;
+  --color-pension-400: #3d98a9;
+  --color-pension-500: #248699;
+  --color-pension-600: #1f7a8c;
+  --color-pension-700: #196272;
+  --color-pension-800: #19515e;
+  --color-pension-900: #18434e;
+  --color-pension-950: #0c2a32;
 
   --color-sky-50: #edf4f7;
   --color-sky-100: #d7e6ee;
@@ -232,6 +258,19 @@
   --color-teal-100: #d7ecea;
   --color-teal-50: #eef7f6;
 
+  /* Private Pension aligned with dark chartPalette.pension (#6fb3b8) */
+  --color-pension-950: #182a2c;
+  --color-pension-900: #213a3d;
+  --color-pension-800: #2b4c50;
+  --color-pension-700: #37666b;
+  --color-pension-600: #457f84;
+  --color-pension-500: #599ca1;
+  --color-pension-400: #6fb3b8;
+  --color-pension-300: #91c7cb;
+  --color-pension-200: #b6dcdf;
+  --color-pension-100: #d8eeef;
+  --color-pension-50: #eff8f9;
+
   --color-sky-950: #1e2a30;
   --color-sky-900: #253842;
   --color-sky-800: #304c5a;
@@ -343,6 +382,19 @@
   --color-teal-200: #cbf5fe;
   --color-teal-100: #e4fafe;
   --color-teal-50: #f2fdff;
+
+  /* Private Pension aligned with dracula chartPalette.pension (#f1fa8c) */
+  --color-pension-950: #2f3122;
+  --color-pension-900: #3f422b;
+  --color-pension-800: #525634;
+  --color-pension-700: #6b703d;
+  --color-pension-600: #878e47;
+  --color-pension-500: #bdc568;
+  --color-pension-400: #f1fa8c;
+  --color-pension-300: #f4fba8;
+  --color-pension-200: #f8fdc4;
+  --color-pension-100: #fbfee1;
+  --color-pension-50: #fefef0;
 
   --color-sky-950: #1e353f;
   --color-sky-900: #234756;
@@ -456,6 +508,19 @@
   --color-teal-200: #c4dede;
   --color-teal-100: #e0efef;
   --color-teal-50: #f0f8f8;
+
+  /* Private Pension aligned with nord chartPalette.pension (#8fbcbb) */
+  --color-pension-950: #233538;
+  --color-pension-900: #2c464a;
+  --color-pension-800: #36595e;
+  --color-pension-700: #417175;
+  --color-pension-600: #4d8588;
+  --color-pension-500: #6fa3a3;
+  --color-pension-400: #8fbcbb;
+  --color-pension-300: #a8cccc;
+  --color-pension-200: #c4dede;
+  --color-pension-100: #e0efef;
+  --color-pension-50: #f0f8f8;
 
   --color-sky-950: #253442;
   --color-sky-900: #2d4256;

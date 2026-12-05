@@ -77,7 +77,7 @@ function getTypePillClass(type: PensionMovementTypeKey): string {
       return "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300";
     case "PORTABILITY_IN":
     case "INITIAL_BALANCE":
-      return "bg-cyan-50 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300";
+      return "bg-pension-50 text-pension-700 dark:bg-pension-950/60 dark:text-pension-300";
     case "PORTABILITY_OUT":
     case "REDEMPTION":
       return "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300";
@@ -494,7 +494,7 @@ export function PensionImportModal({
                 onClick={() => fileInputRef.current?.click()}
                 className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 px-5 py-8 text-center transition-colors hover:border-brand-500 hover:bg-brand-50/30 dark:border-slate-700 dark:bg-slate-950/40 dark:hover:border-brand-500/70"
               >
-                <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-cyan-50 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-400">
+                <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-pension-50 text-pension-700 dark:bg-pension-950/60 dark:text-pension-400">
                   <Upload className="h-5 w-5" />
                 </span>
                 <p className="mt-3 text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -605,7 +605,7 @@ export function PensionImportModal({
                           {verified ? (
                             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                           ) : (
-                            <FileText className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />
+                            <FileText className="h-3.5 w-3.5 text-pension-600 dark:text-pension-400" />
                           )}
                           {f.fileName}
                         </span>
@@ -924,7 +924,7 @@ export function PensionImportModal({
                                 </span>
                               )}
                               {row.taxDate !== row.date && (
-                                <span className="text-cyan-700 dark:text-cyan-400">
+                                <span className="text-pension-700 dark:text-pension-400">
                                   IR desde {formatDateBR(row.taxDate)}
                                 </span>
                               )}

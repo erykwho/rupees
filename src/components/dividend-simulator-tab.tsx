@@ -906,7 +906,7 @@ export function DividendSimulatorTab({
                     }
                     r={5}
                     fill={chartPalette.positive}
-                    stroke="#ffffff"
+                    stroke={THEME_DEFINITIONS[theme].preview.surface}
                     strokeWidth={2}
                   />
                 )}

@@ -53,12 +53,12 @@ export const PILLAR_STYLES: Record<PillarStyleKey, PillarStyleTokens> = {
   },
   PENSION: {
     label: "Previdência",
-    iconBox: "bg-cyan-50 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300",
+    iconBox: "bg-pension-50 text-pension-700 dark:bg-pension-950/60 dark:text-pension-300",
     badge:
-      "border-cyan-200/80 bg-cyan-50 text-cyan-800 dark:border-cyan-900/60 dark:bg-cyan-950/50 dark:text-cyan-300",
-    text: "text-cyan-700 dark:text-cyan-300",
-    dot: "bg-cyan-500",
-    bar: "bg-cyan-500",
+      "border-pension-200/80 bg-pension-50 text-pension-800 dark:border-pension-900/60 dark:bg-pension-950/50 dark:text-pension-300",
+    text: "text-pension-700 dark:text-pension-300",
+    dot: "bg-pension-500",
+    bar: "bg-pension-500",
   },
 };
 

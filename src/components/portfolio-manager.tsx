@@ -916,7 +916,7 @@ export function PortfolioManager({
                               markReviewedNow: true,
                             })
                           }
-                          className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                          className="rounded bg-brand-600 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
                         >
                           Tese OK
                         </button>
