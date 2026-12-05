@@ -560,9 +560,16 @@ export function useChartZoom<T>(
       }
     };
 
+    const handleGestureStart = (event: Event) => {
+      if (event.cancelable) {
+        event.preventDefault();
+      }
+    };
+
     el.addEventListener("wheel", handleWheel, { passive: false });
     el.addEventListener("mousedown", handleMouseDown);
     el.addEventListener("dblclick", handleDoubleClick);
+    el.addEventListener("gesturestart", handleGestureStart, { passive: false });
     el.addEventListener("touchstart", handleTouchStart, {
       passive: false,
       capture: true,
@@ -586,6 +593,7 @@ export function useChartZoom<T>(
       el.removeEventListener("wheel", handleWheel);
       el.removeEventListener("mousedown", handleMouseDown);
       el.removeEventListener("dblclick", handleDoubleClick);
+      el.removeEventListener("gesturestart", handleGestureStart);
       el.removeEventListener("touchstart", handleTouchStart, { capture: true });
       el.removeEventListener("touchmove", handleTouchMove, { capture: true });
       el.removeEventListener("touchend", handleTouchEnd, { capture: true });

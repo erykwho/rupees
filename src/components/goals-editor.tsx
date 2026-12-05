@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Layers, RotateCcw, Save, ShieldAlert, Target } from "lucide-react";
 import {
@@ -197,6 +197,36 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
     setGoal((prev) => ({ ...prev, [key]: clamped }));
   }
 
+  const isDirty = useMemo(() => {
+    const base = normalizedInitialGoal;
+    return (
+      Math.abs(goal.fixedIncomePct - base.fixedIncomePct) > 0.01 ||
+      Math.abs(goal.variableIncomePct - base.variableIncomePct) > 0.01 ||
+      Math.abs(goal.brazilPct - base.brazilPct) > 0.01 ||
+      Math.abs(goal.usaPct - base.usaPct) > 0.01 ||
+      Math.abs(goal.brStocksPct - base.brStocksPct) > 0.01 ||
+      Math.abs(goal.brFiisPct - base.brFiisPct) > 0.01 ||
+      Math.abs(goal.usStocksPct - base.usStocksPct) > 0.01 ||
+      Math.abs(goal.usReitsPct - base.usReitsPct) > 0.01 ||
+      Math.abs(
+        (goal.rebalanceAbsBandPp ?? 5) - (base.rebalanceAbsBandPp ?? 5)
+      ) > 0.01 ||
+      Math.abs(
+        (goal.rebalanceRelBandPct ?? 25) - (base.rebalanceRelBandPct ?? 25)
+      ) > 0.01
+    );
+  }, [goal, normalizedInitialGoal]);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const handler = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [isDirty]);
+
   async function handleSave() {
     setSaving(true);
     setError(null);
@@ -218,6 +248,8 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
       setSaved(true);
       emitAuditHistoryChanged();
       router.refresh();
+    } catch {
+      setError("Erro de conexão ao salvar objetivos.");
     } finally {
       setSaving(false);
     }
@@ -227,15 +259,22 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
     <div className="space-y-4 sm:space-y-5">
       {/* Compact Header */}
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl dark:text-slate-100">
-          Alocação
-        </h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl dark:text-slate-100">
+            Alocação
+          </h1>
+          {activeTab === "CLASSES" && isDirty && (
+            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+              Não salvo
+            </span>
+          )}
+        </div>
 
         {activeTab === "CLASSES" && (
           <button
             type="button"
             onClick={handleSave}
-            disabled={saving}
+            disabled={saving || !isDirty}
             className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700 disabled:opacity-60"
           >
             <Save className="h-3.5 w-3.5" />
@@ -245,9 +284,15 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
       </div>
 
       {/* Main Tabs: Classes | Setores */}
-      <div className="grid w-full grid-cols-2 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900">
+      <div
+        role="tablist"
+        aria-label="Seções de Alocação"
+        className="grid w-full grid-cols-2 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "CLASSES"}
           onClick={() => setActiveTab("CLASSES")}
           className={cn(
             "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition sm:px-4",
@@ -261,6 +306,8 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "SETORES"}
           onClick={() => setActiveTab("SETORES")}
           className={cn(
             "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition sm:px-4",
@@ -341,7 +388,7 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
                               Number(e.target.value)
                             )
                           }
-                          className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                          className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-base sm:text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                         />
                         <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
                           %
@@ -373,7 +420,7 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
                               100 - Number(e.target.value)
                             )
                           }
-                          className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right font-mono text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                          className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right font-mono text-base sm:text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                         />
                         <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
                           %
@@ -456,7 +503,7 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
                     onChange={(e) =>
                       updateBandValue("rebalanceAbsBandPp", Number(e.target.value))
                     }
-                    className="w-20 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="w-20 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                   <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
                     pp
@@ -485,7 +532,7 @@ export function GoalsEditor({ initialGoal, summary }: GoalsEditorProps) {
                         Number(e.target.value)
                       )
                     }
-                    className="w-20 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="w-20 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm font-bold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                   <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
                     %

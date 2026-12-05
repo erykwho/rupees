@@ -1,4 +1,4 @@
-import YahooFinance from "yahoo-finance2";
+import { getYahooFinanceClient } from "@/lib/yahoo-client";
 import { prisma } from "@/lib/prisma";
 import {
   type AssetClassKey,
@@ -15,9 +15,7 @@ import {
 
 const YAHOO_TIMEOUT_MS = 6500;
 
-const yahooFinance = new YahooFinance({
-  suppressNotices: ["yahooSurvey"],
-});
+const yahooFinance = getYahooFinanceClient();
 
 export interface TickerSearchResult {
   ticker: string;

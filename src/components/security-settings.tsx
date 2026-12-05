@@ -7,6 +7,7 @@ import {
   startRegistration,
 } from "@simplewebauthn/browser";
 import {
+  AlertCircle,
   CheckCircle2,
   Clock,
   Fingerprint,
@@ -22,6 +23,7 @@ import {
   APP_LOCK_TIMEOUT_OPTIONS,
   type AppLockTimeoutMinutes,
 } from "@/lib/domain/security";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { cn } from "@/lib/utils";
 
 interface CredentialItem {
@@ -140,7 +142,7 @@ export function SecuritySettings({
           timeoutMinutes,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFeedback({
           type: "error",
@@ -197,7 +199,7 @@ export function SecuritySettings({
           newPin,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFeedback({
           type: "error",
@@ -246,7 +248,7 @@ export function SecuritySettings({
           currentPin,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFeedback({
           type: "error",
@@ -286,7 +288,7 @@ export function SecuritySettings({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ timeoutMinutes: nextTimeout }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFeedback({
           type: "error",
@@ -318,7 +320,7 @@ export function SecuritySettings({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ requirePinOnly: nextValue }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFeedback({
           type: "error",
@@ -399,6 +401,9 @@ export function SecuritySettings({
     }
   }
 
+  const [confirmDeleteCred, setConfirmDeleteCred] =
+    useState<CredentialItem | null>(null);
+
   async function handleDeleteCredential(id: string) {
     setFeedback(null);
     setBusyAction(`delete:${id}`);
@@ -406,7 +411,7 @@ export function SecuritySettings({
       const res = await fetch(`/api/security/webauthn/credentials/${id}`, {
         method: "DELETE",
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFeedback({
           type: "error",
@@ -415,6 +420,7 @@ export function SecuritySettings({
         return;
       }
       setCredentials((prev) => prev.filter((item) => item.id !== id));
+      setConfirmDeleteCred(null);
       setFeedback({
         type: "success",
         text: "Dispositivo removido.",
@@ -437,6 +443,7 @@ export function SecuritySettings({
 
       {feedback && (
         <div
+          role={feedback.type === "error" ? "alert" : "status"}
           className={cn(
             "flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium",
             feedback.type === "success"
@@ -444,7 +451,11 @@ export function SecuritySettings({
               : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
           )}
         >
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          {feedback.type === "error" ? (
+            <AlertCircle className="h-4 w-4 shrink-0" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+          )}
           <span>{feedback.text}</span>
         </div>
       )}
@@ -528,7 +539,7 @@ export function SecuritySettings({
                     value={newPin}
                     onChange={(e) => setNewPin(sanitizePinInput(e.target.value))}
                     placeholder="••••••"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 font-mono text-sm tracking-[0.35em] text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 font-mono text-base sm:text-sm tracking-[0.35em] text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
                   />
                 </div>
                 <div>
@@ -545,7 +556,7 @@ export function SecuritySettings({
                       setConfirmPin(sanitizePinInput(e.target.value))
                     }
                     placeholder="••••••"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 font-mono text-sm tracking-[0.35em] text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 font-mono text-base sm:text-sm tracking-[0.35em] text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -604,7 +615,7 @@ export function SecuritySettings({
                           setCurrentPin(sanitizePinInput(e.target.value))
                         }
                         placeholder="••••••"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-sm tracking-[0.3em] text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-base sm:text-sm tracking-[0.3em] text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </div>
                     <div>
@@ -620,7 +631,7 @@ export function SecuritySettings({
                           setNewPin(sanitizePinInput(e.target.value))
                         }
                         placeholder="••••••"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-sm tracking-[0.3em] text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-base sm:text-sm tracking-[0.3em] text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </div>
                     <div>
@@ -636,7 +647,7 @@ export function SecuritySettings({
                           setConfirmPin(sanitizePinInput(e.target.value))
                         }
                         placeholder="••••••"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-sm tracking-[0.3em] text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-base sm:text-sm tracking-[0.3em] text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </div>
                   </div>
@@ -676,7 +687,7 @@ export function SecuritySettings({
                       setCurrentPin(sanitizePinInput(e.target.value))
                     }
                     placeholder="PIN atual"
-                    className="w-36 rounded-xl border border-rose-200 bg-white px-3 py-1.5 font-mono text-sm tracking-[0.3em] text-slate-900 dark:border-rose-900/60 dark:bg-slate-900 dark:text-slate-100"
+                    className="w-36 rounded-xl border border-rose-200 bg-white px-3 py-1.5 font-mono text-base sm:text-sm tracking-[0.3em] text-slate-900 dark:border-rose-900/60 dark:bg-slate-900 dark:text-slate-100"
                   />
                   <button
                     type="submit"
@@ -787,7 +798,7 @@ export function SecuritySettings({
                     value={deviceName}
                     onChange={(e) => setDeviceName(e.target.value)}
                     placeholder={`Nome (ex: ${suggestedDeviceName})`}
-                    className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
+                    className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
                   />
                   <button
                     type="button"
@@ -830,7 +841,7 @@ export function SecuritySettings({
                       <button
                         type="button"
                         disabled={busyAction !== null}
-                        onClick={() => void handleDeleteCredential(cred.id)}
+                        onClick={() => setConfirmDeleteCred(cred)}
                         title="Remover dispositivo"
                         aria-label={`Remover ${cred.deviceName}`}
                         className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
@@ -849,6 +860,28 @@ export function SecuritySettings({
           </>
         )}
       </section>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteCred)}
+        onClose={() => setConfirmDeleteCred(null)}
+        onConfirm={() => {
+          if (confirmDeleteCred) {
+            void handleDeleteCredential(confirmDeleteCred.id);
+          }
+        }}
+        title="Remover dispositivo biométrico?"
+        description={
+          confirmDeleteCred
+            ? `Tem certeza que deseja remover "${confirmDeleteCred.deviceName}"? Você precisará usar o PIN ou cadastrar novamente a biometria neste aparelho.`
+            : ""
+        }
+        confirmLabel="Remover dispositivo"
+        tone="danger"
+        loading={
+          Boolean(confirmDeleteCred) &&
+          busyAction === `delete:${confirmDeleteCred?.id}`
+        }
+      />
     </div>
   );
 }

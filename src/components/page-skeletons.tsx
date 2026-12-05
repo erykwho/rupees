@@ -462,3 +462,145 @@ export function PensionPageSkeleton() {
 }
 
 
+
+export function ContributionPageSkeleton() {
+  return (
+    <div
+      aria-busy="true"
+      aria-label="Carregando plano de aporte..."
+      className="space-y-4 sm:space-y-5"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <SkeletonBlock className="h-7 w-40 rounded-xl" />
+        <SkeletonBlock className="h-9 w-44 rounded-xl" />
+      </div>
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <SkeletonBlock className="h-4 w-32" />
+        <SkeletonBlock className="mt-2.5 h-11 w-full rounded-xl" />
+        <div className="mt-3 flex gap-2">
+          <SkeletonBlock className="h-8 w-20 rounded-xl" />
+          <SkeletonBlock className="h-8 w-20 rounded-xl" />
+          <SkeletonBlock className="h-8 w-20 rounded-xl" />
+        </div>
+      </div>
+      <div className="grid grid-cols-3 gap-2.5">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <div
+            key={i}
+            className="rounded-xl border border-slate-200/80 bg-white p-3 shadow-2xs dark:border-slate-800 dark:bg-slate-900"
+          >
+            <SkeletonBlock className="h-3 w-16" />
+            <SkeletonBlock className="mt-2 h-5 w-24" />
+          </div>
+        ))}
+      </div>
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="flex items-center justify-between py-3">
+            <SkeletonBlock className="h-5 w-32" />
+            <SkeletonBlock className="h-5 w-24" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function GoalsPageSkeleton() {
+  return (
+    <div
+      aria-busy="true"
+      aria-label="Carregando metas de alocação..."
+      className="space-y-4 sm:space-y-5"
+    >
+      <SkeletonBlock className="h-7 w-36 rounded-xl" />
+      <div className="grid gap-3 sm:grid-cols-2">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div
+            key={i}
+            className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900"
+          >
+            <SkeletonBlock className="h-4 w-32" />
+            <SkeletonBlock className="mt-3 h-10 w-full rounded-xl" />
+          </div>
+        ))}
+      </div>
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <SkeletonBlock className="h-5 w-44" />
+        <SkeletonBlock className="mt-3 h-32 w-full rounded-xl" />
+      </div>
+    </div>
+  );
+}
+
+export function EventsPageSkeleton() {
+  return (
+    <div
+      aria-busy="true"
+      aria-label="Carregando eventos..."
+      className="space-y-4 sm:space-y-5"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <SkeletonBlock className="h-7 w-32 rounded-xl" />
+        <SkeletonBlock className="h-9 w-48 rounded-xl" />
+      </div>
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <div
+            key={i}
+            className="flex items-center justify-between border-b border-slate-100 py-3 last:border-b-0 dark:border-slate-800"
+          >
+            <div className="space-y-1.5">
+              <SkeletonBlock className="h-4 w-44" />
+              <SkeletonBlock className="h-3 w-28" />
+            </div>
+            <SkeletonBlock className="h-7 w-20 rounded-lg" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function SecurityPageSkeleton() {
+  return (
+    <div
+      aria-busy="true"
+      aria-label="Carregando segurança..."
+      className="space-y-4 sm:space-y-5"
+    >
+      <SkeletonBlock className="h-7 w-36 rounded-xl" />
+      {Array.from({ length: 3 }).map((_, i) => (
+        <div
+          key={i}
+          className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900"
+        >
+          <SkeletonBlock className="h-5 w-40" />
+          <SkeletonBlock className="mt-2 h-4 w-64" />
+          <SkeletonBlock className="mt-4 h-10 w-36 rounded-xl" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function AboutPageSkeleton() {
+  return (
+    <div
+      aria-busy="true"
+      aria-label="Carregando guia metodológico..."
+      className="space-y-4 sm:space-y-5"
+    >
+      <div className="flex items-center gap-3">
+        <SkeletonBlock className="h-10 w-10 rounded-xl" />
+        <div className="space-y-1.5">
+          <SkeletonBlock className="h-6 w-40 rounded-lg" />
+          <SkeletonBlock className="h-3.5 w-64" />
+        </div>
+      </div>
+      <SkeletonBlock className="h-10 w-full rounded-xl sm:w-80" />
+      <div className="h-32 animate-pulse rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900" />
+      <div className="h-56 animate-pulse rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900" />
+    </div>
+  );
+}

@@ -15,7 +15,6 @@ import {
   Sparkles,
   TrendingUp,
   Wallet,
-  X,
 } from "lucide-react";
 import {
   Area,
@@ -44,7 +43,12 @@ import {
   suggestFixedIncomeConfig,
 } from "@/lib/domain/fixed-income";
 import type { FixedIncomeInitialData } from "@/lib/fixed-income-loader";
+import {
+  type PropSyncOverride,
+  resolvePropSyncedValue,
+} from "@/lib/formatters";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
+import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import {
@@ -52,6 +56,8 @@ import {
   useChartZoom,
 } from "@/components/zoomable-chart";
 import { MASKED_COMPACT, maskBRL } from "@/lib/privacy";
+import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 
 const getProjectionRangeLabel = (pt: FixedIncomeProjectionPoint) =>
@@ -227,10 +233,13 @@ export function FixedIncomeProjectionView({
 }: FixedIncomeProjectionViewProps) {
   const router = useRouter();
   const { isPrivate } = usePrivacy();
+  const { isOffline } = useNetworkStatus();
   const { themeDefinition } = useTheme();
   const { chartPalette } = themeDefinition;
 
-  const [data, setData] = useState<FixedIncomeInitialData>(initialData);
+  const [overrideData, setOverrideData] =
+    useState<PropSyncOverride<FixedIncomeInitialData> | null>(null);
+  const data = resolvePropSyncedValue(initialData, overrideData);
   const [refreshingBcb, setRefreshingBcb] = useState(false);
   const [simulatorOpen, setSimulatorOpen] = useState(false);
 
@@ -348,23 +357,29 @@ export function FixedIncomeProjectionView({
   const hasAnyMaturity = projection.maxMaturityMonths !== null;
 
   async function reloadFixedIncome(forceRefresh = false) {
-    if (forceRefresh) setRefreshingBcb(true);
+    if (!forceRefresh) {
+      // Pattern 1: a single router.refresh() re-renders the server snapshot.
+      router.refresh();
+      return;
+    }
+    setRefreshingBcb(true);
     try {
-      const res = await fetch(
-        forceRefresh ? "/api/fixed-income?refresh=true" : "/api/fixed-income"
-      );
+      const res = await fetch("/api/fixed-income?refresh=true");
       if (res.ok) {
-        const next: FixedIncomeInitialData = await res.json();
-        setData(next);
-        if (forceRefresh) {
+        const next = (await res
+          .json()
+          .catch(() => null)) as FixedIncomeInitialData | null;
+        if (next) {
+          setOverrideData({ base: initialData, value: next });
           setSelicInput(String(next.benchmarks.selic));
           setCdiInput(String(next.benchmarks.cdi));
           setIpcaInput(String(next.benchmarks.ipca));
         }
-        router.refresh();
       }
+    } catch {
+      // Ignore refresh network error; user keeps last rendered snapshot
     } finally {
-      if (forceRefresh) setRefreshingBcb(false);
+      setRefreshingBcb(false);
     }
   }
 
@@ -432,7 +447,10 @@ export function FixedIncomeProjectionView({
       }
 
       setConfigModal(null);
+      emitAuditHistoryChanged();
       await reloadFixedIncome(false);
+    } catch {
+      setConfigError("Erro de conexão ao salvar configuração.");
     } finally {
       setSavingConfig(false);
     }
@@ -511,7 +529,7 @@ export function FixedIncomeProjectionView({
             <button
               type="button"
               onClick={() => reloadFixedIncome(true)}
-              disabled={refreshingBcb}
+              disabled={refreshingBcb || isOffline}
               title="Atualizar taxas do Banco Central"
               aria-label="Atualizar taxas do Banco Central"
               className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
@@ -552,7 +570,7 @@ export function FixedIncomeProjectionView({
                 inputMode="decimal"
                 value={selicInput}
                 onChange={(e) => setSelicInput(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-base sm:text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
               />
             </label>
             <label className="block">
@@ -564,7 +582,7 @@ export function FixedIncomeProjectionView({
                 inputMode="decimal"
                 value={cdiInput}
                 onChange={(e) => setCdiInput(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-base sm:text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
               />
             </label>
             <label className="block">
@@ -576,7 +594,7 @@ export function FixedIncomeProjectionView({
                 inputMode="decimal"
                 value={ipcaInput}
                 onChange={(e) => setIpcaInput(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-base sm:text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
               />
             </label>
             <label className="block">
@@ -589,7 +607,7 @@ export function FixedIncomeProjectionView({
                 value={monthlyContributionInput}
                 onChange={(e) => setMonthlyContributionInput(e.target.value)}
                 placeholder="0"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-base sm:text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
               />
             </label>
           </div>
@@ -628,7 +646,7 @@ export function FixedIncomeProjectionView({
             onChange={(e) =>
               setHorizon(e.target.value as FixedIncomeHorizonKey)
             }
-            className="h-8 appearance-none rounded-xl border border-slate-200 bg-white pl-7 pr-6 text-xs font-semibold text-slate-700 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            className="h-8 appearance-none rounded-xl border border-slate-200 bg-white pl-7 pr-6 text-base sm:text-sm font-semibold text-slate-700 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             {horizonOptions.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -670,6 +688,7 @@ export function FixedIncomeProjectionView({
             id: "fi-balance",
             label: "Saldo Atual",
             value: maskBRL(activeTotals.totalValueBRL, isPrivate),
+            copyValue: activeTotals.totalValueBRL,
             icon: (
               <Wallet className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
             ),
@@ -682,6 +701,7 @@ export function FixedIncomeProjectionView({
             id: "fi-monthly",
             label: "Líquido / mês",
             value: `+${maskBRL(activeTotals.monthlyNetBRL, isPrivate)}`,
+            copyValue: activeTotals.monthlyNetBRL,
             icon: (
               <Coins className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
             ),
@@ -691,6 +711,7 @@ export function FixedIncomeProjectionView({
             id: "fi-annual",
             label: "Líquido / ano",
             value: `+${maskBRL(activeTotals.annualNetBRL, isPrivate)}`,
+            copyValue: activeTotals.annualNetBRL,
             icon: (
               <TrendingUp className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
             ),
@@ -700,6 +721,7 @@ export function FixedIncomeProjectionView({
             id: "fi-final",
             label: `Final (${projection.horizonMonths}m)`,
             value: maskBRL(projection.finalPoint.netValueBRL, isPrivate),
+            copyValue: projection.finalPoint.netValueBRL,
             icon: (
               <Landmark className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
             ),
@@ -831,29 +853,16 @@ export function FixedIncomeProjectionView({
       )}
 
       {/* Inline Configuration Modal */}
-      {configModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs"
-          onClick={() => !savingConfig && setConfigModal(null)}
-        >
-          <div
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {configModal.asset.ticker}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setConfigModal(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveConfig} className="mt-4 space-y-3.5">
+      <Modal
+        open={Boolean(configModal)}
+        onClose={() => setConfigModal(null)}
+        title={configModal?.asset.ticker ?? ""}
+        size="md"
+        mobileVariant="sheet"
+        preventClose={savingConfig}
+      >
+        {configModal && (
+          <form onSubmit={handleSaveConfig} className="space-y-3.5">
               {configError && (
                 <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
                   {configError}
@@ -873,7 +882,7 @@ export function FixedIncomeProjectionView({
                         fixedIncomeIndex: e.target.value as FixedIncomeIndexKey,
                       })
                     }
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     {FIXED_INCOME_INDEXES.map((idx) => (
                       <option key={idx} value={idx}>
@@ -901,7 +910,7 @@ export function FixedIncomeProjectionView({
                     placeholder={getRateInputPlaceholder(
                       configModal.fixedIncomeIndex
                     )}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm tabular-nums text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm tabular-nums text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </label>
               </div>
@@ -919,7 +928,7 @@ export function FixedIncomeProjectionView({
                       maturityDate: e.target.value,
                     })
                   }
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </label>
 
@@ -956,9 +965,8 @@ export function FixedIncomeProjectionView({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   );
 }

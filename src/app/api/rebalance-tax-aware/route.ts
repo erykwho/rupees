@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authErrorResponse, requireUser } from "@/lib/auth";
 import { computeTaxAwareRebalancePlan } from "@/lib/domain/calculations";
 import type { InvestmentClassKey } from "@/lib/domain/types";
-import { loadUserPortfolio } from "@/lib/portfolio-loader";
+import { loadCachedUserPortfolio } from "@/lib/portfolio-loader";
 
 const investmentClassEnum = z.enum([
   "FIXED_INCOME",
@@ -44,7 +44,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { summary, taxContext } = await loadUserPortfolio(user.id);
+    const { summary, taxContext } = await loadCachedUserPortfolio(user.id);
     const plan = computeTaxAwareRebalancePlan({
       summary,
       taxContext,

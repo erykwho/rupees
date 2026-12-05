@@ -6,6 +6,7 @@ import type { PensionSummaryWidgetOptions } from "@/lib/domain/dashboard-config"
 import type { PensionHomeSummary } from "@/lib/domain/pension";
 import { formatPct } from "@/lib/domain/types";
 import { WidgetCard } from "@/components/dashboard-widgets/widget-card";
+import { CopyableValue } from "@/components/copyable-value";
 import { maskBRL, maskSignedBRL } from "@/lib/privacy";
 import { cn } from "@/lib/utils";
 
@@ -108,14 +109,16 @@ export function PensionSummaryWidget({
               </p>
             )}
           </div>
-          <p
+          <CopyableValue
+            value={summary.grossBalanceBRL}
+            display={maskBRL(summary.grossBalanceBRL, isPrivate)}
+            isPrivate={isPrivate}
+            label="Saldo Bruto Previdência"
             className={cn(
               "mt-0.5 font-mono font-bold tracking-tight text-slate-900 tabular-nums dark:text-slate-100",
               options.showNetValue ? "text-lg sm:text-base" : "text-base"
             )}
-          >
-            {maskBRL(summary.grossBalanceBRL, isPrivate)}
-          </p>
+          />
           <p
             className={cn(
               "truncate font-mono text-[10px] text-slate-400 tabular-nums dark:text-slate-500",
@@ -132,9 +135,13 @@ export function PensionSummaryWidget({
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Líquido est.
             </p>
-            <p className="mt-0.5 font-mono text-sm font-bold text-cyan-700 tabular-nums dark:text-cyan-400">
-              {maskBRL(summary.netBalanceBRL, isPrivate)}
-            </p>
+            <CopyableValue
+              value={summary.netBalanceBRL}
+              display={maskBRL(summary.netBalanceBRL, isPrivate)}
+              isPrivate={isPrivate}
+              label="Saldo Líquido Previdência"
+              className="mt-0.5 font-mono text-sm font-bold text-pension-700 tabular-nums dark:text-pension-400"
+            />
             <p className="truncate font-mono text-[10px] text-slate-400 tabular-nums dark:text-slate-500">
               Após IR estimado
             </p>
@@ -197,19 +204,19 @@ export function PensionSummaryWidget({
               </strong>{" "}
               / {maskBRL(summary.pgblBenefit.deductibleCapBRL!, isPrivate)}
             </span>
-            <span className="shrink-0 font-mono font-semibold text-cyan-700 tabular-nums dark:text-cyan-400">
+            <span className="shrink-0 font-mono font-semibold text-pension-700 tabular-nums dark:text-pension-400">
               {formatPct(summary.pgblBenefit.currentCoveragePct ?? 0, 0)}
             </span>
           </div>
           <div className="relative mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
             {pgblProjectedPct > pgblCurrentPct && (
               <div
-                className="absolute inset-y-0 left-0 rounded-full bg-cyan-300/60 dark:bg-cyan-700/50"
+                className="absolute inset-y-0 left-0 rounded-full bg-pension-300/60 dark:bg-pension-700/50"
                 style={{ width: `${pgblProjectedPct}%` }}
               />
             )}
             <div
-              className="relative h-full rounded-full bg-cyan-600 transition-[width] dark:bg-cyan-400"
+              className="relative h-full rounded-full bg-pension-600 transition-[width] dark:bg-pension-400"
               style={{ width: `${Math.max(2, pgblCurrentPct)}%` }}
             />
           </div>

@@ -3,7 +3,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Calendar,
   ChevronDown,
@@ -50,6 +49,7 @@ import {
   getAssetClassColor,
 } from "@/lib/domain/types";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
+import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import {
@@ -184,8 +184,8 @@ interface DividendsViewProps {
 }
 
 export function DividendsView({ initialData }: DividendsViewProps) {
-  const router = useRouter();
   const { isPrivate } = usePrivacy();
+  const { isOffline } = useNetworkStatus();
   const { theme } = useTheme();
   const chartPalette = THEME_DEFINITIONS[theme].chartPalette;
 
@@ -234,7 +234,8 @@ export function DividendsView({ initialData }: DividendsViewProps) {
           setOverrideData({ base: initialData, value: json.data });
         }
       }
-      router.refresh();
+      // The API already invalidated the per-user cache; render the fresh
+      // payload directly instead of a second server render via router.refresh().
     } catch {
       // Surface via global NetworkStatusBar
     } finally {
@@ -473,7 +474,7 @@ export function DividendsView({ initialData }: DividendsViewProps) {
           <button
             type="button"
             onClick={handleRefresh}
-            disabled={refreshing}
+            disabled={refreshing || isOffline}
             title="Atualizar proventos (B3 + Yahoo)"
             aria-label="Atualizar proventos"
             className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-2xs transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
@@ -517,9 +518,15 @@ export function DividendsView({ initialData }: DividendsViewProps) {
       )}
 
       {/* Main 3-Tab Switcher (single-row mobile-first, identical to /evolucao) */}
-      <div className="grid w-full grid-cols-3 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900">
+      <div
+        role="tablist"
+        aria-label="Seções de Proventos"
+        className="grid w-full grid-cols-3 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "VISAO_GERAL"}
           onClick={() => setActiveTab("VISAO_GERAL")}
           className={cn(
             "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold transition sm:px-3.5",
@@ -533,6 +540,8 @@ export function DividendsView({ initialData }: DividendsViewProps) {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "AGENDA"}
           onClick={() => setActiveTab("AGENDA")}
           className={cn(
             "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold transition sm:px-3.5",
@@ -544,13 +553,15 @@ export function DividendsView({ initialData }: DividendsViewProps) {
           <Calendar className="h-3.5 w-3.5 shrink-0" />
           <span>Agenda</span>
           {data.kpis.upcomingCount > 0 && (
-            <span className="rounded-full bg-emerald-100 px-1.5 py-0.2 font-mono text-[10px] font-bold text-emerald-800 tabular-nums dark:bg-emerald-950/80 dark:text-emerald-300">
+            <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-800 tabular-nums dark:bg-emerald-950/80 dark:text-emerald-300">
               {data.kpis.upcomingCount}
             </span>
           )}
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "SIMULADOR"}
           onClick={() => setActiveTab("SIMULADOR")}
           className={cn(
             "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold transition sm:px-3.5",
@@ -604,6 +615,7 @@ export function DividendsView({ initialData }: DividendsViewProps) {
                 id: "est-monthly",
                 label: "Média Mensal Est.",
                 value: maskBRL(estMonthly, isPrivate),
+                copyValue: estMonthly,
                 icon: (
                   <Coins className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                 ),
@@ -615,6 +627,7 @@ export function DividendsView({ initialData }: DividendsViewProps) {
                 id: "received-12m",
                 label: "Recebido 12M",
                 value: maskBRL(received12m, isPrivate),
+                copyValue: received12m,
                 icon: <Calendar className="h-3.5 w-3.5 text-slate-400" />,
                 subtext: `No ano (YTD): ${maskBRL(receivedYtd, isPrivate)}`,
               },
@@ -670,7 +683,7 @@ export function DividendsView({ initialData }: DividendsViewProps) {
                     setPinnedPeriodKey(null);
                     historyZoom.resetZoom();
                   }}
-                  className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 sm:hidden dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-base sm:text-sm font-semibold text-slate-700 sm:hidden dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
                   {RANGE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -799,12 +812,12 @@ export function DividendsView({ initialData }: DividendsViewProps) {
                       />
                       <XAxis
                         dataKey="label"
-                        tick={{ fontSize: 10, fill: chartPalette.axisTick }}
+                        tick={{ fontSize: 11, fill: chartPalette.axisTick }}
                         tickLine={false}
                         axisLine={false}
                       />
                       <YAxis
-                        tick={{ fontSize: 10, fill: chartPalette.axisTick }}
+                        tick={{ fontSize: 11, fill: chartPalette.axisTick }}
                         tickLine={false}
                         axisLine={false}
                         width={56}
@@ -1050,14 +1063,14 @@ export function DividendsView({ initialData }: DividendsViewProps) {
                     value={assetQuery}
                     onChange={(e) => setAssetQuery(e.target.value)}
                     placeholder="Buscar ticker..."
-                    className="h-8 w-full rounded-lg border border-slate-200 bg-white pl-8 pr-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-8 w-full rounded-lg border border-slate-200 bg-white pl-8 pr-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
                 <select
                   aria-label="Ordenar ativos por"
                   value={assetSort}
                   onChange={(e) => setAssetSort(e.target.value as AssetSortKey)}
-                  className="h-8 shrink-0 rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  className="h-8 shrink-0 rounded-lg border border-slate-200 bg-white px-2 text-base sm:text-sm font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
                   <option value="EST_INCOME">Renda est.</option>
                   <option value="RECEIVED_12M">Recebido 12M</option>
@@ -1240,7 +1253,7 @@ export function DividendsView({ initialData }: DividendsViewProps) {
                                         <span className="font-mono">
                                           {formatDateBR(ev.effectiveDate)}
                                         </span>
-                                        <span className="rounded bg-slate-200/70 px-1 py-0.2 text-[10px] font-medium text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+                                        <span className="rounded bg-slate-200/70 px-1 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-slate-700 dark:text-slate-200">
                                           {
                                             DIVIDEND_EVENT_TYPE_LABELS[
                                               ev.eventType

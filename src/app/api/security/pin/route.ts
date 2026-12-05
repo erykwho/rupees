@@ -6,7 +6,11 @@ import {
   hashPin,
   verifyPin,
 } from "@/lib/app-lock";
-import { authErrorResponse, requireUser } from "@/lib/auth";
+import {
+  authErrorResponse,
+  getUserAppLockPinHash,
+  requireUser,
+} from "@/lib/auth";
 import {
   normalizeTimeoutMinutes,
   validatePinFormat,
@@ -87,14 +91,18 @@ export async function POST(request: Request) {
       return attachUnlockCookie(response, user.id, timeoutMinutes);
     }
 
-    if (!user.appLockEnabled || !user.appLockPinHash) {
+    const pinHash =
+      (user as { appLockPinHash?: string | null }).appLockPinHash ??
+      (await getUserAppLockPinHash(user.id));
+
+    if (!user.appLockEnabled || !pinHash) {
       return NextResponse.json(
         { error: "O bloqueio do aplicativo não está ativado." },
         { status: 400 }
       );
     }
 
-    if (!verifyPin(input.currentPin, user.appLockPinHash)) {
+    if (!verifyPin(input.currentPin, pinHash)) {
       return NextResponse.json(
         { error: "PIN atual incorreto." },
         { status: 400 }

@@ -1,9 +1,11 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, Suspense, use, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertCircle,
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
@@ -13,7 +15,6 @@ import {
   Pencil,
   Plus,
   Search,
-  SlidersHorizontal,
   Trash2,
   X,
 } from "lucide-react";
@@ -45,14 +46,142 @@ import {
   getExpectedExchangeLabel,
   normalizeTicker,
 } from "@/lib/domain/ticker-validation";
+import { getTodayLocalDateISO } from "@/lib/formatters";
+import { CopyableValue } from "@/components/copyable-value";
 import { usePrivacy } from "@/components/privacy-provider";
-import { maskBRL, maskQty } from "@/lib/privacy";
+import { maskBRL, maskCurrency, maskQty } from "@/lib/privacy";
 import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
+
+const PortfolioBalanceModal = dynamic(
+  () =>
+    import("@/components/portfolio/portfolio-balance-modal").then(
+      (mod) => mod.PortfolioBalanceModal
+    ),
+  { ssr: false }
+);
 
 interface PortfolioManagerProps {
   initialSummary: PortfolioSummary;
   dividendMetrics?: Record<string, AssetDividendMetrics>;
+  dividendMetricsPromise?: Promise<Record<string, AssetDividendMetrics>>;
+}
+
+function useResolvedDividendMetrics(
+  dividendMetrics: Record<string, AssetDividendMetrics>,
+  dividendMetricsPromise?: Promise<Record<string, AssetDividendMetrics>>
+): Record<string, AssetDividendMetrics> {
+  if (dividendMetricsPromise) {
+    return use(dividendMetricsPromise);
+  }
+  return dividendMetrics;
+}
+
+function MobileDividendMetricsSlot({
+  assetId,
+  quantity,
+  isPrivate,
+  dividendMetrics,
+  dividendMetricsPromise,
+}: {
+  assetId: string;
+  quantity: number;
+  isPrivate: boolean;
+  dividendMetrics: Record<string, AssetDividendMetrics>;
+  dividendMetricsPromise?: Promise<Record<string, AssetDividendMetrics>>;
+}) {
+  const metricsMap = useResolvedDividendMetrics(
+    dividendMetrics,
+    dividendMetricsPromise
+  );
+  const metrics = metricsMap[assetId];
+  if (!metrics?.hasData) return null;
+  return (
+    <div className="grid grid-cols-3 gap-2 border-t border-slate-200/70 pt-2.5 font-mono tabular-nums dark:border-slate-700/60">
+      <div>
+        <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
+          DY 12M (líq.)
+        </p>
+        <p className="mt-0.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+          {formatPct(metrics.dy12mNetPct, 2)}
+        </p>
+      </div>
+      <div>
+        <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
+          Yield on Cost
+        </p>
+        <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+          {quantity > 0 ? formatPct(metrics.yoc12mNetPct, 2) : "—"}
+        </p>
+      </div>
+      <div>
+        <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
+          Proventos 12M
+        </p>
+        <p className="mt-0.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+          {quantity > 0 ? maskBRL(metrics.estimatedAnnualNetBRL, isPrivate) : "—"}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function MobileDividendLinkSlot({
+  assetId,
+  dividendMetrics,
+  dividendMetricsPromise,
+}: {
+  assetId: string;
+  dividendMetrics: Record<string, AssetDividendMetrics>;
+  dividendMetricsPromise?: Promise<Record<string, AssetDividendMetrics>>;
+}) {
+  const metricsMap = useResolvedDividendMetrics(
+    dividendMetrics,
+    dividendMetricsPromise
+  );
+  if (!metricsMap[assetId]?.hasData) return null;
+  return (
+    <Link
+      href="/proventos"
+      onClick={(e) => e.stopPropagation()}
+      className="mr-auto inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
+    >
+      <Coins className="h-3.5 w-3.5" />
+      Proventos
+    </Link>
+  );
+}
+
+function DesktopDividendMetricsSlot({
+  assetId,
+  quantity,
+  dividendMetrics,
+  dividendMetricsPromise,
+}: {
+  assetId: string;
+  quantity: number;
+  dividendMetrics: Record<string, AssetDividendMetrics>;
+  dividendMetricsPromise?: Promise<Record<string, AssetDividendMetrics>>;
+}) {
+  const metricsMap = useResolvedDividendMetrics(
+    dividendMetrics,
+    dividendMetricsPromise
+  );
+  const metrics = metricsMap[assetId];
+  if (!metrics?.hasData) return null;
+  return (
+    <p className="mt-0.5 font-mono text-[11px] text-emerald-700/90 tabular-nums dark:text-emerald-400/90">
+      DY {formatPct(metrics.dy12mNetPct, 1)}
+      {quantity > 0 && (
+        <span className="text-slate-400 dark:text-slate-500">
+          {" "}
+          · YoC {formatPct(metrics.yoc12mNetPct, 1)}
+        </span>
+      )}
+    </p>
+  );
 }
 
 interface TickerSearchResult {
@@ -105,23 +234,21 @@ const EMPTY_FORM: AssetFormState = {
 export function PortfolioManager({
   initialSummary,
   dividendMetrics = {},
+  dividendMetricsPromise,
 }: PortfolioManagerProps) {
   const router = useRouter();
+  const [, startRefreshTransition] = useTransition();
   const { isPrivate } = usePrivacy();
 
-  const [overrideSummary, setOverrideSummary] = useState<{
-    base: PortfolioSummary;
-    value: PortfolioSummary;
-  } | null>(null);
-  const summary =
-    overrideSummary && overrideSummary.base === initialSummary
-      ? overrideSummary.value
-      : initialSummary;
+  const summary = initialSummary;
   const [selectedClass, setSelectedClass] = useState<AssetClassKey | "ALL">(
     "ALL"
   );
   const [query, setQuery] = useState("");
   const [showInactive, setShowInactive] = useState(false);
+  const [sortBy, setSortBy] = useState<"value" | "diff" | "profit" | "ticker">(
+    "value"
+  );
   const [expandedAssetId, setExpandedAssetId] = useState<string | null>(null);
   const [alertsExpanded, setAlertsExpanded] = useState(false);
 
@@ -156,16 +283,17 @@ export function PortfolioManager({
     useState<AssetSummary | null>(null);
   const [newBalanceValue, setNewBalanceValue] = useState("");
   const [savingBalance, setSavingBalance] = useState(false);
+  const [balanceError, setBalanceError] = useState<string | null>(null);
   const [quickUpdatingId, setQuickUpdatingId] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
 
-  async function reloadPortfolio() {
-    const res = await fetch("/api/portfolio");
-    if (res.ok) {
-      const data = await res.json();
-      setOverrideSummary({ base: initialSummary, value: data.summary });
-    }
+  // A single router.refresh() re-renders the server snapshot; the prop-synced
+  // override is discarded automatically when initialSummary changes.
+  function reloadPortfolio() {
     emitAuditHistoryChanged();
-    router.refresh();
+    startRefreshTransition(() => {
+      router.refresh();
+    });
   }
 
   async function handleQuickThesisUpdate(
@@ -176,15 +304,21 @@ export function PortfolioManager({
     }
   ) {
     setQuickUpdatingId(assetId);
+    setPageError(null);
     try {
       const res = await fetch(`/api/assets/${assetId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
       });
-      if (res.ok) {
-        await reloadPortfolio();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPageError(data.error ?? "Erro ao atualizar tese do ativo.");
+        return;
       }
+      await reloadPortfolio();
+    } catch {
+      setPageError("Erro de conexão ao atualizar tese do ativo.");
     } finally {
       setQuickUpdatingId(null);
     }
@@ -279,8 +413,13 @@ export function PortfolioManager({
         }
         return true;
       })
-      .sort((a, b) => b.currentValueBRL - a.currentValueBRL);
-  }, [summary.assets, selectedClass, query, showInactive]);
+      .sort((a, b) => {
+        if (sortBy === "ticker") return a.ticker.localeCompare(b.ticker);
+        if (sortBy === "profit") return b.profitLossPct - a.profitLossPct;
+        if (sortBy === "diff") return b.balanceNeededBRL - a.balanceNeededBRL;
+        return b.currentValueBRL - a.currentValueBRL;
+      });
+  }, [summary.assets, selectedClass, query, showInactive, sortBy]);
 
   const classTargetIssues = useMemo(() => {
     return summary.classes.filter(
@@ -452,6 +591,8 @@ export function PortfolioManager({
       setInlineSectorName("");
       setInlineSectorTarget("");
       await reloadPortfolio();
+    } catch {
+      setError("Erro de conexão ao criar setor.");
     } finally {
       setSavingInlineSector(false);
     }
@@ -525,6 +666,8 @@ export function PortfolioManager({
 
       setModalOpen(false);
       await reloadPortfolio();
+    } catch {
+      setError("Erro de conexão ao salvar ativo.");
     } finally {
       setSaving(false);
     }
@@ -535,19 +678,35 @@ export function PortfolioManager({
     await submitAsset(false);
   }
 
-  async function handleDeleteAsset(asset: AssetSummary) {
-    const confirmed = window.confirm(
-      `Excluir ${asset.ticker} e todos os seus lançamentos? Se preferir manter o histórico, edite o ativo e desmarque "Ativo na carteira".`
-    );
-    if (!confirmed) return;
+  const [confirmDeleteAsset, setConfirmDeleteAsset] =
+    useState<AssetSummary | null>(null);
+  const [deletingAsset, setDeletingAsset] = useState(false);
 
-    const res = await fetch(`/api/assets/${asset.id}`, { method: "DELETE" });
-    if (res.ok) {
+  function handleDeleteAsset(asset: AssetSummary) {
+    setConfirmDeleteAsset(asset);
+  }
+
+  async function executeDeleteAsset(asset: AssetSummary) {
+    setDeletingAsset(true);
+    setPageError(null);
+    try {
+      const res = await fetch(`/api/assets/${asset.id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPageError(data.error ?? "Erro ao excluir ativo.");
+        return;
+      }
+      setConfirmDeleteAsset(null);
       await reloadPortfolio();
+    } catch {
+      setPageError("Erro de conexão ao excluir ativo.");
+    } finally {
+      setDeletingAsset(false);
     }
   }
 
   function openBalanceModal(asset: AssetSummary) {
+    setBalanceError(null);
     setBalanceModalAsset(asset);
     setNewBalanceValue(asset.currentValueBRL.toFixed(2));
   }
@@ -556,9 +715,13 @@ export function PortfolioManager({
     e.preventDefault();
     if (!balanceModalAsset) return;
     setSavingBalance(true);
+    setBalanceError(null);
     try {
       const targetVal = Number(newBalanceValue.replace(",", "."));
-      if (!Number.isFinite(targetVal) || targetVal < 0) return;
+      if (!Number.isFinite(targetVal) || targetVal < 0) {
+        setBalanceError("Informe um saldo válido (≥ 0).");
+        return;
+      }
 
       const delta = Number(
         (targetVal - balanceModalAsset.currentValueBRL).toFixed(4)
@@ -573,7 +736,7 @@ export function PortfolioManager({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           assetId: balanceModalAsset.id,
-          date: new Date().toISOString().slice(0, 10),
+          date: getTodayLocalDateISO(),
           type: "BALANCE_ADJUSTMENT",
           quantity: delta,
           unitPrice: 1,
@@ -582,10 +745,16 @@ export function PortfolioManager({
         }),
       });
 
-      if (res.ok) {
-        setBalanceModalAsset(null);
-        await reloadPortfolio();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setBalanceError(data.error ?? "Erro ao atualizar saldo.");
+        return;
       }
+
+      setBalanceModalAsset(null);
+      await reloadPortfolio();
+    } catch {
+      setBalanceError("Erro de conexão ao atualizar saldo.");
     } finally {
       setSavingBalance(false);
     }
@@ -608,6 +777,26 @@ export function PortfolioManager({
           <span>Ativo</span>
         </button>
       </div>
+
+      {pageError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{pageError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPageError(null)}
+            aria-label="Fechar aviso de erro"
+            className="rounded-lg p-0.5 text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-900/50"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Consolidated Collapsible Alerts (only shown when real issues exist) */}
       {(bandBreachClasses.length > 0 ||
@@ -735,7 +924,7 @@ export function PortfolioManager({
                               markReviewedNow: true,
                             })
                           }
-                          className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                          className="rounded bg-brand-600 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
                         >
                           Tese OK
                         </button>
@@ -854,7 +1043,7 @@ export function PortfolioManager({
             onChange={(e) =>
               setSelectedClass(e.target.value as AssetClassKey | "ALL")
             }
-            className="h-9 appearance-none rounded-xl border border-slate-200 bg-white pl-2.5 pr-7 text-xs font-semibold text-slate-700 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            className="h-9 appearance-none rounded-xl border border-slate-200 bg-white pl-2.5 pr-7 text-base sm:text-sm font-semibold text-slate-700 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             <option value="ALL">Todas</option>
             {ALL_ASSET_CLASSES.map((cls) => (
@@ -876,9 +1065,23 @@ export function PortfolioManager({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar..."
-            className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-8 pr-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+            className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-8 pr-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
           />
         </div>
+
+        <select
+          aria-label="Ordenar ativos"
+          value={sortBy}
+          onChange={(e) =>
+            setSortBy(e.target.value as "value" | "diff" | "profit" | "ticker")
+          }
+          className="h-9 shrink-0 rounded-xl border border-slate-200 bg-white px-2 text-base font-medium text-slate-700 focus:border-brand-500 focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+        >
+          <option value="value">Valor</option>
+          <option value="diff">Falta p/ meta</option>
+          <option value="profit">Retorno %</option>
+          <option value="ticker">A–Z</option>
+        </select>
 
         <button
           type="button"
@@ -935,9 +1138,24 @@ export function PortfolioManager({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar ticker ou setor..."
-              className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+              className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
           </div>
+          <select
+            aria-label="Ordenar ativos"
+            value={sortBy}
+            onChange={(e) =>
+              setSortBy(
+                e.target.value as "value" | "diff" | "profit" | "ticker"
+              )
+            }
+            className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-base font-medium text-slate-700 focus:border-brand-500 focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <option value="value">Maior valor</option>
+            <option value="diff">Falta p/ meta</option>
+            <option value="profit">Maior retorno %</option>
+            <option value="ticker">Ticker (A–Z)</option>
+          </select>
           <button
             type="button"
             onClick={() => setShowInactive((prev) => !prev)}
@@ -1012,7 +1230,7 @@ export function PortfolioManager({
                                 e.stopPropagation();
                                 toggleExpanded();
                               }}
-                              className="inline-flex items-center gap-1 text-left font-mono font-bold text-slate-900 focus:outline-none dark:text-slate-100"
+                              className="inline-flex items-center gap-1 text-left font-mono font-bold text-slate-900 focus-visible:ring-2 focus-visible:ring-brand-500/40 focus:outline-none dark:text-slate-100"
                             >
                               <span>{a.ticker}</span>
                               <ChevronDown
@@ -1129,7 +1347,11 @@ export function PortfolioManager({
                                     </p>
                                     <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
                                       {a.quantity > 0
-                                        ? formatCurrency(a.avgPriceNative, a.currency)
+                                        ? maskCurrency(
+                                            a.avgPriceNative,
+                                            a.currency,
+                                            isPrivate
+                                          )
                                         : "—"}
                                     </p>
                                   </div>
@@ -1151,47 +1373,16 @@ export function PortfolioManager({
                                   </div>
                                 </div>
 
-                                {dividendMetrics[a.id]?.hasData && (
-                                  <div className="grid grid-cols-3 gap-2 border-t border-slate-200/70 pt-2.5 font-mono tabular-nums dark:border-slate-700/60">
-                                    <div>
-                                      <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                                        DY 12M (líq.)
-                                      </p>
-                                      <p className="mt-0.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
-                                        {formatPct(
-                                          dividendMetrics[a.id].dy12mNetPct,
-                                          2
-                                        )}
-                                      </p>
-                                    </div>
-                                    <div>
-                                      <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                                        Yield on Cost
-                                      </p>
-                                      <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                                        {a.quantity > 0
-                                          ? formatPct(
-                                              dividendMetrics[a.id].yoc12mNetPct,
-                                              2
-                                            )
-                                          : "—"}
-                                      </p>
-                                    </div>
-                                    <div>
-                                      <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                                        Proventos 12M
-                                      </p>
-                                      <p className="mt-0.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
-                                        {a.quantity > 0
-                                          ? maskBRL(
-                                              dividendMetrics[a.id]
-                                                .estimatedAnnualNetBRL,
-                                              isPrivate
-                                            )
-                                          : "—"}
-                                      </p>
-                                    </div>
-                                  </div>
+                                {!isFixedOrReserve && (
+                                  <Suspense fallback={null}>
+                                    <MobileDividendMetricsSlot
+                                      assetId={a.id}
+                                      quantity={a.quantity}
+                                      isPrivate={isPrivate}
+                                      dividendMetrics={dividendMetrics}
+                                      dividendMetricsPromise={dividendMetricsPromise}
+                                    />
+                                  </Suspense>
                                 )}
 
                                 {/* Thesis & Periodic Review Strip */}
@@ -1271,17 +1462,15 @@ export function PortfolioManager({
                                   "border-t border-slate-200/70 pt-2.5 dark:border-slate-700/70"
                               )}
                             >
-                              {!isFixedOrReserve &&
-                                dividendMetrics[a.id]?.hasData && (
-                                  <Link
-                                    href="/proventos"
-                                    onClick={(e) => e.stopPropagation()}
-                                    className="mr-auto inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
-                                  >
-                                    <Coins className="h-3.5 w-3.5" />
-                                    Proventos
-                                  </Link>
-                                )}
+                              {!isFixedOrReserve && (
+                                <Suspense fallback={null}>
+                                  <MobileDividendLinkSlot
+                                    assetId={a.id}
+                                    dividendMetrics={dividendMetrics}
+                                    dividendMetricsPromise={dividendMetricsPromise}
+                                  />
+                                </Suspense>
+                              )}
                               {isFixedOrReserve && (
                                 <button
                                   type="button"
@@ -1437,20 +1626,15 @@ export function PortfolioManager({
                             {a.thesisSummary}
                           </p>
                         )}
-                        {!isFixedOrReserve && dividendMetrics[a.id]?.hasData && (
-                          <p className="mt-0.5 font-mono text-[11px] text-emerald-700/90 tabular-nums dark:text-emerald-400/90">
-                            DY {formatPct(dividendMetrics[a.id].dy12mNetPct, 1)}
-                            {a.quantity > 0 && (
-                              <span className="text-slate-400 dark:text-slate-500">
-                                {" "}
-                                · YoC{" "}
-                                {formatPct(
-                                  dividendMetrics[a.id].yoc12mNetPct,
-                                  1
-                                )}
-                              </span>
-                            )}
-                          </p>
+                        {!isFixedOrReserve && (
+                          <Suspense fallback={null}>
+                            <DesktopDividendMetricsSlot
+                              assetId={a.id}
+                              quantity={a.quantity}
+                              dividendMetrics={dividendMetrics}
+                              dividendMetricsPromise={dividendMetricsPromise}
+                            />
+                          </Suspense>
                         )}
                       </td>
 
@@ -1466,7 +1650,11 @@ export function PortfolioManager({
                           <div className="text-xs text-slate-500 dark:text-slate-400">
                             PM{" "}
                             {a.quantity > 0
-                              ? formatCurrency(a.avgPriceNative, a.currency)
+                              ? maskCurrency(
+                                  a.avgPriceNative,
+                                  a.currency,
+                                  isPrivate
+                                )
                               : "—"}
                           </div>
                         )}
@@ -1479,7 +1667,12 @@ export function PortfolioManager({
 
                       <td className="whitespace-nowrap px-2 py-3.5 text-right font-mono tabular-nums xl:px-3">
                         <div className="font-semibold text-slate-900 dark:text-slate-100">
-                          {maskBRL(a.currentValueBRL, isPrivate)}
+                          <CopyableValue
+                            value={a.currentValueBRL}
+                            display={maskBRL(a.currentValueBRL, isPrivate)}
+                            isPrivate={isPrivate}
+                            label={`Saldo ${a.ticker}`}
+                          />
                         </div>
                         {a.quantity > 0 && !isFixedOrReserve && (
                           <div
@@ -1573,27 +1766,19 @@ export function PortfolioManager({
       </div>
 
       {/* Create / Edit Asset Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs dark:bg-slate-950/70">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                {form.id ? `Editar ${form.ticker}` : "Adicionar ativo"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:text-slate-500 dark:hover:bg-slate-800"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {error && (
-              <div className="mb-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
-                {error}
-              </div>
-            )}
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={form.id ? `Editar ${form.ticker}` : "Adicionar ativo"}
+        size="md"
+        mobileVariant="sheet"
+        preventClose={saving}
+      >
+        {error && (
+          <div className="mb-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+            {error}
+          </div>
+        )}
 
             {yahooUnavailableError && (
               <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
@@ -1663,7 +1848,7 @@ export function PortfolioManager({
                             ? "Ex: WEGE3, HGLG11..."
                             : "Ex: VOO, AAPL, O..."
                       }
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 pr-8 font-mono text-sm uppercase text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 pr-8 font-mono text-base sm:text-sm uppercase text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                     />
                     {searchingTickers && (
                       <Loader2 className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-slate-400" />
@@ -1780,7 +1965,7 @@ export function PortfolioManager({
                         manualPrice: isFixed ? form.manualPrice || "1" : "",
                       });
                     }}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     {ALL_ASSET_CLASSES.map((cls) => (
                       <option key={cls} value={cls}>
@@ -1837,7 +2022,7 @@ export function PortfolioManager({
                           value={inlineSectorName}
                           onChange={(e) => setInlineSectorName(e.target.value)}
                           placeholder="Nome do novo setor (ex: Transporte)"
-                          className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                          className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                         />
                         <input
                           type="number"
@@ -1847,7 +2032,7 @@ export function PortfolioManager({
                           value={inlineSectorTarget}
                           onChange={(e) => setInlineSectorTarget(e.target.value)}
                           placeholder="Meta %"
-                          className="w-20 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                          className="w-20 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                         />
                       </div>
                       <div className="flex items-center justify-between gap-2">
@@ -1869,7 +2054,7 @@ export function PortfolioManager({
                       required
                       value={form.sector}
                       onChange={(e) => setForm({ ...form, sector: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     >
                       <option value="" disabled>
                         Selecione um setor...
@@ -1888,7 +2073,7 @@ export function PortfolioManager({
                     value={form.sector}
                     onChange={(e) => setForm({ ...form, sector: e.target.value })}
                     placeholder="Ex: Tesouro IPCA, CDB, Reserva..."
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                   />
                 )}
               </div>
@@ -1907,7 +2092,7 @@ export function PortfolioManager({
                     onChange={(e) =>
                       setForm({ ...form, targetPctInClass: e.target.value })
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
 
@@ -1923,7 +2108,7 @@ export function PortfolioManager({
                         priceMode: e.target.value as PriceModeKey,
                       })
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     <option value="AUTO_YAHOO">Automática (Yahoo)</option>
                     <option value="MANUAL">Manual / Fixa</option>
@@ -1945,7 +2130,7 @@ export function PortfolioManager({
                       setForm({ ...form, manualPrice: e.target.value })
                     }
                     placeholder="1.00"
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                   />
                 </div>
               )}
@@ -1970,7 +2155,7 @@ export function PortfolioManager({
                               | "",
                           })
                         }
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                       >
                         <option value="">Não configurado</option>
                         {FIXED_INCOME_INDEXES.map((idx) => (
@@ -1992,7 +2177,7 @@ export function PortfolioManager({
                           setForm({ ...form, fixedIncomeRate: e.target.value })
                         }
                         placeholder="Ex: 100 ou 6,5"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                       />
                     </div>
                   </div>
@@ -2006,7 +2191,7 @@ export function PortfolioManager({
                       onChange={(e) =>
                         setForm({ ...form, maturityDate: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     />
                   </div>
                   <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
@@ -2040,7 +2225,7 @@ export function PortfolioManager({
                           thesisStatus: e.target.value as AssetThesisStatusKey,
                         })
                       }
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     >
                       {ASSET_THESIS_STATUSES.map((st) => (
                         <option key={st} value={st}>
@@ -2065,7 +2250,7 @@ export function PortfolioManager({
                         setForm({ ...form, thesisSummary: e.target.value })
                       }
                       placeholder="Ex: Banco líder em ROE e dividendos; revisar se inadimplência ou payout deteriorarem."
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                     />
                   </div>
 
@@ -2084,7 +2269,7 @@ export function PortfolioManager({
                             markReviewedNow: false,
                           })
                         }
-                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                       />
                     </div>
                     <button
@@ -2092,7 +2277,7 @@ export function PortfolioManager({
                       onClick={() =>
                         setForm({
                           ...form,
-                          lastReviewedAt: new Date().toISOString().slice(0, 10),
+                          lastReviewedAt: getTodayLocalDateISO(),
                           markReviewedNow: true,
                         })
                       }
@@ -2134,73 +2319,43 @@ export function PortfolioManager({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+      </Modal>
+
+      {/* Quick Balance Update Modal (Fixed Income / Reserve, lazy-loaded) */}
+      {balanceModalAsset && (
+        <PortfolioBalanceModal
+          ticker={balanceModalAsset.ticker}
+          currentValueBRL={balanceModalAsset.currentValueBRL}
+          isPrivate={isPrivate}
+          newBalanceValue={newBalanceValue}
+          onChangeBalanceValue={setNewBalanceValue}
+          savingBalance={savingBalance}
+          balanceError={balanceError}
+          onClose={() => setBalanceModalAsset(null)}
+          onSubmit={handleUpdateFixedIncomeBalance}
+        />
       )}
 
-      {/* Quick Balance Update Modal (Fixed Income / Reserve) */}
-      {balanceModalAsset && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs dark:bg-slate-950/70">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900">
-            <div className="mb-3 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <SlidersHorizontal className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                  Saldo — {balanceModalAsset.ticker}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setBalanceModalAsset(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:text-slate-500 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
-              Atual:{" "}
-              <strong className="font-mono text-slate-800 dark:text-slate-200">
-                {maskBRL(balanceModalAsset.currentValueBRL, isPrivate)}
-              </strong>
-            </p>
-            <form
-              onSubmit={handleUpdateFixedIncomeBalance}
-              className="space-y-4"
-            >
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Novo saldo (R$)
-                </label>
-                <input
-                  required
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={newBalanceValue}
-                  onChange={(e) => setNewBalanceValue(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-base font-semibold text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                />
-              </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setBalanceModalAsset(null)}
-                  className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingBalance}
-                  className="rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
-                >
-                  {savingBalance ? "Salvando..." : "Salvar"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={Boolean(confirmDeleteAsset)}
+        onClose={() => setConfirmDeleteAsset(null)}
+        onConfirm={() => {
+          if (confirmDeleteAsset) {
+            void executeDeleteAsset(confirmDeleteAsset);
+          }
+        }}
+        title={
+          confirmDeleteAsset ? `Excluir ${confirmDeleteAsset.ticker}?` : ""
+        }
+        description={
+          confirmDeleteAsset
+            ? `Excluir ${confirmDeleteAsset.ticker} e todos os seus lançamentos? Se preferir manter o histórico, edite o ativo e desmarque "Ativo na carteira".`
+            : ""
+        }
+        confirmLabel="Excluir ativo"
+        tone="danger"
+        loading={deletingAsset}
+      />
     </div>
   );
 }

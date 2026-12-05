@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertCircle,
   ArrowLeft,
   Check,
   CheckCircle2,
@@ -783,7 +784,7 @@ export function SettingsView({
       {/* Feedback Banner */}
       {feedback && (
         <div
-          role="status"
+          role={feedback.type === "error" ? "alert" : "status"}
           className={cn(
             "flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium",
             feedback.type === "success"
@@ -791,7 +792,11 @@ export function SettingsView({
               : "border-rose-200 bg-rose-50/90 text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
           )}
         >
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          {feedback.type === "error" ? (
+            <AlertCircle className="h-4 w-4 shrink-0" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+          )}
           <span>{feedback.text}</span>
         </div>
       )}

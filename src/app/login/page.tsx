@@ -15,8 +15,8 @@ export default async function LoginPage(props: {
   }
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center bg-[var(--background)] px-4 py-12 dark:bg-slate-950">
-      <div className="absolute right-4 top-4">
+    <div className="pt-safe relative flex min-h-dvh flex-col items-center justify-center bg-[var(--background)] px-4 py-12 dark:bg-slate-950">
+      <div className="pt-safe absolute right-4 top-4">
         <ThemeToggle className="h-9 w-9 rounded-xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900" />
       </div>
 

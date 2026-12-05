@@ -11,7 +11,8 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Lock, RefreshCw, X } from "lucide-react";
+import { Lock, RefreshCw } from "lucide-react";
+import { useToast } from "@/components/ui/toast-provider";
 import {
   clearAllUserOfflineRecords,
   enqueueMutation,
@@ -182,10 +183,12 @@ export function NetworkStatusProvider({
   const [lastPrewarmAt, setLastPrewarmAt] = useState<string | null>(null);
   const [prewarmProgress, setPrewarmProgress] =
     useState<PrewarmProgress | null>(null);
-  const [syncToast, setSyncToast] = useState<string | null>(null);
+  const { showToast, setSuppressed } = useToast();
 
   const probeInFlightRef = useRef(false);
-  const syncToastTimerRef = useRef<number | null>(null);
+  const lastSyncedSessionKeyRef = useRef<string | null>(null);
+  const lastWrittenIdbSessionKeyRef = useRef<string | null>(null);
+  const sessionUpdatedAtMsRef = useRef<number>(0);
 
   const status = deriveNetworkStatus(telemetry);
   const isOffline = status === "offline";
@@ -199,20 +202,32 @@ export function NetworkStatusProvider({
   });
   const isLockedOffline = lockState.isLockedOffline;
 
-  const showSyncToast = useCallback((message: string) => {
-    if (syncToastTimerRef.current !== null) {
-      window.clearTimeout(syncToastTimerRef.current);
-    }
-    setSyncToast(message);
-    syncToastTimerRef.current = window.setTimeout(() => {
-      setSyncToast(null);
-      syncToastTimerRef.current = null;
-    }, 4000);
-  }, []);
+  // Invariant #2 (fail-closed offline App Lock): suppress global toasts and
+  // clear active ARIA live announcements immediately while locked offline.
+  useEffect(() => {
+    setSuppressed(isLockedOffline);
+    return () => {
+      setSuppressed(false);
+    };
+  }, [isLockedOffline, setSuppressed]);
+
+  const showSyncToast = useCallback(
+    (message: string) => {
+      showToast({
+        channel: "sync",
+        kind: "success",
+        title: message,
+        durationMs: 3500,
+      });
+    },
+    [showToast]
+  );
 
   const refreshOutbox = useCallback(async () => {
     const items = await listMutationsForUser(userId);
-    setOutboxItems(items);
+    setOutboxItems((prev) =>
+      prev.length === 0 && items.length === 0 ? prev : items
+    );
   }, [userId]);
 
   const refreshCacheStats = useCallback(async () => {
@@ -225,26 +240,48 @@ export function NetworkStatusProvider({
   }, [userId]);
 
   const syncSessionToStorageAndSw = useCallback(
-    async (nextExpiresAtMs: number | null, slowMode: boolean) => {
-      await writeSessionMeta({
-        activeUserId: userId,
-        appLockEnabled,
-        appLockExpiresAtMs: nextExpiresAtMs,
-        updatedAt: new Date().toISOString(),
-      });
-      await postMessageToServiceWorker({
-        type: "SET_SESSION_CONTEXT",
-        userId,
-        appLockEnabled,
-        appLockExpiresAtMs: nextExpiresAtMs,
-        slowMode,
-      });
+    async (
+      nextExpiresAtMs: number | null,
+      slowMode: boolean,
+      options?: { skipIdbWrite?: boolean; forceSwPost?: boolean }
+    ) => {
+      if (sessionUpdatedAtMsRef.current === 0) {
+        sessionUpdatedAtMsRef.current = Date.now();
+      }
+      const idbKey = `${userId}|${appLockEnabled}|${nextExpiresAtMs ?? "null"}`;
+      if (
+        !options?.skipIdbWrite &&
+        lastWrittenIdbSessionKeyRef.current !== idbKey
+      ) {
+        lastWrittenIdbSessionKeyRef.current = idbKey;
+        await writeSessionMeta({
+          activeUserId: userId,
+          appLockEnabled,
+          appLockExpiresAtMs: nextExpiresAtMs,
+          updatedAt: new Date(sessionUpdatedAtMsRef.current).toISOString(),
+        });
+      }
+      const swKey = `${idbKey}|${slowMode}`;
+      if (options?.forceSwPost || lastSyncedSessionKeyRef.current !== swKey) {
+        const delivered = await postMessageToServiceWorker({
+          type: "SET_SESSION_CONTEXT",
+          userId,
+          appLockEnabled,
+          appLockExpiresAtMs: nextExpiresAtMs,
+          slowMode,
+          sessionUpdatedAtMs: sessionUpdatedAtMsRef.current,
+        });
+        if (delivered) {
+          lastSyncedSessionKeyRef.current = swKey;
+        }
+      }
     },
     [userId, appLockEnabled]
   );
 
   const updateAppLockExpiration = useCallback(
     (expiresAtMs: number | null) => {
+      sessionUpdatedAtMsRef.current = Date.now();
       setAppLockExpiresAtMs(expiresAtMs);
       void syncSessionToStorageAndSw(expiresAtMs, isSlow);
     },
@@ -255,6 +292,12 @@ export function NetworkStatusProvider({
     async (options?: { includeFailed?: boolean }) => {
       if (isLockedOffline) return null;
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        return null;
+      }
+
+      const pendingItems = await listMutationsForUser(userId);
+      if (pendingItems.length === 0) {
+        setOutboxItems((prev) => (prev.length === 0 ? prev : []));
         return null;
       }
 
@@ -366,24 +409,30 @@ export function NetworkStatusProvider({
       if (!cancelled) {
         setSwReady(true);
       }
-      // Immediately cache the currently open page so going offline right away works,
-      // without stamping lastPrewarmAt (so the full 2-tier background prewarm still runs).
+      // Opportunistically cache the currently open page only if it is not already in
+      // Cache Storage (avoiding a duplicate SSR on normal loads), without stamping
+      // lastPrewarmAt so the full 2-tier background prewarm still runs.
       if (
         !cancelled &&
         typeof window !== "undefined" &&
         navigator.onLine !== false
       ) {
+        const currentPathname = window.location.pathname;
         const currentRoute = `${window.location.pathname}${window.location.search}`;
-        if (currentRoute && currentRoute !== "/offline") {
-          void prewarmOfflineRoutes({
-            routes: [currentRoute],
-            concurrency: 1,
-            markComplete: false,
-          }).then(() => {
-            if (!cancelled) {
-              void refreshCacheStats();
-            }
-          });
+        if (currentPathname && currentPathname !== "/offline") {
+          const existingCached = await listCachedRoutesFromCacheStorage(userId);
+          if (!cancelled && !existingCached.includes(currentPathname)) {
+            void prewarmOfflineRoutes({
+              routes: [currentRoute],
+              userId,
+              concurrency: 1,
+              markComplete: false,
+            }).then(() => {
+              if (!cancelled) {
+                void refreshCacheStats();
+              }
+            });
+          }
         }
       }
     };
@@ -402,6 +451,7 @@ export function NetworkStatusProvider({
 
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
       const handleControllerChange = () => {
+        lastSyncedSessionKeyRef.current = null;
         void onSwControlling();
       };
       navigator.serviceWorker.addEventListener(
@@ -449,6 +499,7 @@ export function NetworkStatusProvider({
     refreshOutbox,
     syncSessionToStorageAndSw,
     triggerSync,
+    userId,
   ]);
 
   // Global capture-phase click interceptor: while offline, route ALL internal links
@@ -504,16 +555,12 @@ export function NetworkStatusProvider({
     };
   }, [isOffline]);
 
-  // Keep SW informed when slow-mode toggles
+  // Keep SW informed when slow-mode or lock context changes (deduplicated)
   useEffect(() => {
-    void postMessageToServiceWorker({
-      type: "SET_SESSION_CONTEXT",
-      userId,
-      appLockEnabled,
-      appLockExpiresAtMs,
-      slowMode: isSlow,
+    void syncSessionToStorageAndSw(appLockExpiresAtMs, isSlow, {
+      skipIdbWrite: true,
     });
-  }, [userId, appLockEnabled, appLockExpiresAtMs, isSlow]);
+  }, [appLockExpiresAtMs, isSlow, syncSessionToStorageAndSw]);
 
   // Listen to browser online/offline, Network Information API, fetch telemetry, and outbox changes
   useEffect(() => {
@@ -548,7 +595,9 @@ export function NetworkStatusProvider({
 
     function handleVisibilityChange() {
       if (document.visibilityState === "visible") {
-        setNowTickMs(Date.now());
+        if (appLockEnabled) {
+          setNowTickMs(Date.now());
+        }
         if (navigator.onLine) {
           void triggerSync();
         }
@@ -575,6 +624,7 @@ export function NetworkStatusProvider({
         setTelemetry((prev) => recordRequestFailure(prev, "network"));
         void probeConnection();
       } else if (event.type === "app_locked") {
+        sessionUpdatedAtMsRef.current = Date.now();
         setAppLockExpiresAtMs(0);
         void syncSessionToStorageAndSw(0, false);
       } else if (event.type === "unauthorized") {
@@ -596,6 +646,7 @@ export function NetworkStatusProvider({
       unsubscribeOutbox();
     };
   }, [
+    appLockEnabled,
     probeConnection,
     refreshOutbox,
     syncSessionToStorageAndSw,
@@ -636,11 +687,14 @@ export function NetworkStatusProvider({
 
     const runPrewarm = () => {
       if (controller.signal.aborted) return;
+      const currentPathname =
+        typeof window !== "undefined" ? window.location.pathname : "";
       void maybeRunBackgroundPrewarm({
         userId,
         isOnline: !isOffline,
         isLockedOffline,
         connectionHint: readBrowserConnectionHint(),
+        skipRoutes: currentPathname ? [currentPathname] : undefined,
         signal: controller.signal,
       }).then((warmed) => {
         if (warmed.length > 0) {
@@ -651,11 +705,11 @@ export function NetworkStatusProvider({
 
     const timerId = window.setTimeout(() => {
       if (typeof window.requestIdleCallback === "function") {
-        idleId = window.requestIdleCallback(runPrewarm, { timeout: 2000 });
+        idleId = window.requestIdleCallback(runPrewarm, { timeout: 5000 });
       } else {
         runPrewarm();
       }
-    }, 800);
+    }, 3500);
 
     return () => {
       window.clearTimeout(timerId);
@@ -669,14 +723,6 @@ export function NetworkStatusProvider({
     };
   }, [isLockedOffline, isOffline, isSlow, refreshCacheStats, swReady, userId]);
 
-  // Clean up toast timer on unmount
-  useEffect(() => {
-    return () => {
-      if (syncToastTimerRef.current !== null) {
-        window.clearTimeout(syncToastTimerRef.current);
-      }
-    };
-  }, []);
 
   const enqueueOfflineMutation = useCallback(
     async (input: EnqueueOfflineMutationInput): Promise<OfflineMutationItem> => {
@@ -873,28 +919,6 @@ export function NetworkStatusProvider({
         </div>
       ) : (
         children
-      )}
-
-      {/* Brief floating toast after offline outbox sync */}
-      {syncToast && !isLockedOffline && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-1/2 z-[62] flex w-full max-w-[calc(100vw-1.5rem)] -translate-x-1/2 justify-center lg:bottom-6"
-        >
-          <div className="pointer-events-auto inline-flex items-center gap-2 rounded-2xl border border-emerald-700/70 bg-slate-900/95 px-3.5 py-2 text-xs text-slate-100 shadow-lg backdrop-blur-md">
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-            <span className="font-medium">{syncToast}</span>
-            <button
-              type="button"
-              onClick={() => setSyncToast(null)}
-              aria-label="Fechar aviso de sincronização"
-              className="rounded-md p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
       )}
     </NetworkStatusContext.Provider>
   );

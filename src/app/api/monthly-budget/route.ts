@@ -3,7 +3,10 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { authErrorResponse, requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { loadUserMonthlyBudgetPageData } from "@/lib/monthly-budget-loader";
+import {
+  loadCachedUserMonthlyBudgetPageData,
+  loadUserMonthlyBudgetPageData,
+} from "@/lib/monthly-budget-loader";
 import {
   buildClonedMonthPayload,
   type MonthlyAllocationKindKey,
@@ -42,7 +45,7 @@ export async function GET(request: Request) {
       );
     }
 
-    const data = await loadUserMonthlyBudgetPageData(user.id, {
+    const data = await loadCachedUserMonthlyBudgetPageData(user.id, {
       year,
       month,
     });
@@ -75,16 +78,34 @@ export async function POST(request: Request) {
     const { year, month, checkingBalance, reportDate, cloneFromBudgetId } =
       parsed.data;
 
-    const existing = await prisma.monthlyBudget.findUnique({
-      where: {
-        userId_year_month: {
-          userId: user.id,
-          year,
-          month,
+    const [existing, sourceBudget, activeGoals] = await Promise.all([
+      prisma.monthlyBudget.findUnique({
+        where: {
+          userId_year_month: {
+            userId: user.id,
+            year,
+            month,
+          },
         },
-      },
-      select: { id: true },
-    });
+        select: { id: true },
+      }),
+      cloneFromBudgetId
+        ? prisma.monthlyBudget.findFirst({
+            where: { id: cloneFromBudgetId, userId: user.id },
+            include: {
+              incomes: { orderBy: { sortOrder: "asc" } },
+              expenses: { orderBy: { sortOrder: "asc" } },
+              allocations: { orderBy: { sortOrder: "asc" } },
+            },
+          })
+        : Promise.resolve(null),
+      cloneFromBudgetId
+        ? prisma.savingsGoal.findMany({
+            where: { userId: user.id, isClosed: false },
+            select: { id: true },
+          })
+        : Promise.resolve([]),
+    ]);
 
     if (existing) {
       return NextResponse.json(
@@ -93,34 +114,14 @@ export async function POST(request: Request) {
       );
     }
 
-    let sourceBudget = null;
-    if (cloneFromBudgetId) {
-      sourceBudget = await prisma.monthlyBudget.findFirst({
-        where: { id: cloneFromBudgetId, userId: user.id },
-        include: {
-          incomes: { orderBy: { sortOrder: "asc" } },
-          expenses: { orderBy: { sortOrder: "asc" } },
-          allocations: { orderBy: { sortOrder: "asc" } },
-        },
-      });
-      if (!sourceBudget) {
-        return NextResponse.json(
-          { error: "Mês de origem para clonagem não encontrado" },
-          { status: 404 }
-        );
-      }
+    if (cloneFromBudgetId && !sourceBudget) {
+      return NextResponse.json(
+        { error: "Mês de origem para clonagem não encontrado" },
+        { status: 404 }
+      );
     }
 
-    const activeGoalIds = sourceBudget
-      ? new Set(
-          (
-            await prisma.savingsGoal.findMany({
-              where: { userId: user.id, isClosed: false },
-              select: { id: true },
-            })
-          ).map((g) => g.id)
-        )
-      : new Set<string>();
+    const activeGoalIds = new Set(activeGoals.map((g) => g.id));
 
     const cloned = sourceBudget
       ? buildClonedMonthPayload(

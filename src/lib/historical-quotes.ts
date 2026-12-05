@@ -1,4 +1,4 @@
-import YahooFinance from "yahoo-finance2";
+import { getYahooFinanceClient } from "@/lib/yahoo-client";
 import { prisma } from "@/lib/prisma";
 import { scheduleBackgroundWork } from "@/lib/background-work";
 import { type AssetClassKey, getYahooSymbol } from "@/lib/domain/types";
@@ -9,9 +9,7 @@ const CONCURRENCY_LIMIT = 5;
 const SYNC_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours
 const CHART_FETCH_TIMEOUT_MS = 5000;
 
-const yahooFinance = new YahooFinance({
-  suppressNotices: ["yahooSurvey"],
-});
+const yahooFinance = getYahooFinanceClient();
 
 export interface HistoricalQuotesResult {
   prices: Record<string, Record<string, number>>;

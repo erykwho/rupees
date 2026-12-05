@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -21,7 +20,6 @@ import {
   TrendingDown,
   TrendingUp,
   Wallet,
-  X,
 } from "lucide-react";
 import {
   Area,
@@ -38,7 +36,6 @@ import {
 import {
   ALL_ASSET_CLASSES,
   INVESTMENT_CLASSES,
-  formatBRL,
   formatPct,
 } from "@/lib/domain/types";
 import {
@@ -54,15 +51,29 @@ import {
   getEvolutionSeriesColor,
 } from "@/lib/domain/evolution";
 import type { FixedIncomeInitialData } from "@/lib/fixed-income-loader";
+import {
+  type PropSyncOverride,
+  resolvePropSyncedValue,
+} from "@/lib/formatters";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
+import {
+  ContributionMobileReadout,
+  ContributionTooltip,
+  EvolutionMobileReadout,
+  EvolutionTooltip,
+  formatCompactBRL,
+} from "@/components/evolution/evolution-chart-tooltips";
+import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import {
   ZoomableChartContainer,
   useChartZoom,
 } from "@/components/zoomable-chart";
+import type { BenchmarkRates } from "@/lib/domain/fixed-income";
 import { MASKED_COMPACT, maskBRL, maskSignedBRL } from "@/lib/privacy";
-import type { ThemeId } from "@/lib/themes";
+import { InlineAlert } from "@/components/ui/inline-alert";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 
 const TabLoadingFallback = () => (
@@ -116,404 +127,49 @@ const CHART_MODES: Array<{ value: EvolutionChartMode; label: string }> = [
   { value: "RENTABILIDADE", label: "Retorno (%)" },
 ];
 
-function formatCompactBRL(value: number): string {
-  const abs = Math.abs(value);
-  const sign = value < 0 ? "-" : "";
-  if (abs >= 1_000_000) {
-    return `${sign}R$ ${(abs / 1_000_000).toLocaleString("pt-BR", {
-      maximumFractionDigits: 1,
-    })}M`;
-  }
-  if (abs >= 1_000) {
-    return `${sign}R$ ${(abs / 1_000).toLocaleString("pt-BR", {
-      maximumFractionDigits: 0,
-    })}k`;
-  }
-  return `${sign}R$ ${abs.toFixed(0)}`;
-}
-
-interface EvolutionTooltipProps {
-  active?: boolean;
-  payload?: Array<{ payload?: AggregatedEvolutionPoint }>;
-  splitByClass?: boolean;
-  activeClasses?: EvolutionSeriesKey[];
-  chartMode?: EvolutionChartMode;
-  isPrivate?: boolean;
-  theme?: ThemeId;
-}
-
-function EvolutionTooltip({
-  active,
-  payload,
-  splitByClass = false,
-  activeClasses = [],
-  chartMode = "PATRIMONIO",
-  isPrivate = false,
-  theme = "light",
-}: EvolutionTooltipProps) {
-  if (!active || !payload || payload.length === 0) return null;
-  const pt = payload[0]?.payload;
-  if (!pt) return null;
-
-  const isPositive = pt.profitLossBRL >= 0;
-
-  return (
-    <div className="pointer-events-none hidden min-w-[180px] max-w-[240px] rounded-lg border border-slate-200/90 bg-white/95 px-2.5 py-2 text-[11px] shadow-md backdrop-blur-xs sm:block dark:border-slate-700 dark:bg-slate-900/95">
-      <div className="mb-1.5 flex items-baseline justify-between gap-3 border-b border-slate-100 pb-1 dark:border-slate-800">
-        <span className="font-semibold text-slate-800 dark:text-slate-100">
-          {pt.tooltipLabel}
-        </span>
-        <span className="text-[10px] text-slate-400 tabular-nums dark:text-slate-500">
-          USD {formatBRL(pt.usdBrl)}
-        </span>
-      </div>
-      <div className="space-y-1 tabular-nums">
-        {splitByClass && activeClasses.length > 1 && (
-          <div className="space-y-0.5 border-b border-slate-100 pb-1 dark:border-slate-800">
-            {activeClasses.map((cls) => {
-              const value =
-                chartMode === "PATRIMONIO"
-                  ? pt.classMarketValue[cls]
-                  : chartMode === "GANHO"
-                    ? pt.classProfitLoss[cls]
-                    : pt.classProfitLossPct[cls];
-              const isPos = value >= 0;
-              return (
-                <div
-                  key={cls}
-                  className="flex items-center justify-between gap-3"
-                >
-                  <span className="flex items-center gap-1 text-slate-600 dark:text-slate-400">
-                    <span
-                      className="h-1.5 w-1.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: getEvolutionSeriesColor(cls, theme) }}
-                    />
-                    <span className="truncate">{EVOLUTION_SERIES_LABELS[cls]}</span>
-                  </span>
-                  <span
-                    className={cn(
-                      "font-medium",
-                      chartMode === "PATRIMONIO"
-                        ? "text-slate-900 dark:text-slate-100"
-                        : isPos
-                          ? "text-emerald-700 dark:text-emerald-400"
-                          : "text-rose-600 dark:text-rose-400"
-                    )}
-                  >
-                    {chartMode === "RENTABILIDADE"
-                      ? `${isPos ? "+" : ""}${formatPct(value, 1)}`
-                      : chartMode === "GANHO"
-                        ? maskSignedBRL(value, isPrivate)
-                        : maskBRL(value, isPrivate)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        <div className="flex items-center justify-between gap-3">
-          <span className="flex items-center gap-1 text-slate-600 dark:text-slate-400">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
-            {splitByClass ? "Total" : "Patrimônio"}
-          </span>
-          <span className="font-semibold text-slate-900 dark:text-slate-100">
-            {maskBRL(pt.marketValueBRL, isPrivate)}
-          </span>
-        </div>
-        <div className="flex items-center justify-between gap-3">
-          <span className="flex items-center gap-1 text-slate-600 dark:text-slate-400">
-            <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-            Aportado
-          </span>
-          <span className="font-medium text-slate-700 dark:text-slate-300">
-            {maskBRL(pt.investedCostBRL, isPrivate)}
-          </span>
-        </div>
-        <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-1 dark:border-slate-800">
-          <span className="text-slate-600 dark:text-slate-400">Rendimento</span>
-          <span
-            className={cn(
-              "font-semibold",
-              isPositive
-                ? "text-emerald-700 dark:text-emerald-400"
-                : "text-rose-600 dark:text-rose-400"
-            )}
-          >
-            {maskSignedBRL(pt.profitLossBRL, isPrivate)} ({isPositive ? "+" : ""}
-            {formatPct(pt.profitLossPct, 1)})
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-interface EvolutionMobileReadoutProps {
-  point: AggregatedEvolutionPoint | null;
-  isPointActive: boolean;
-  splitByClass: boolean;
-  activeClasses: EvolutionSeriesKey[];
-  chartMode: EvolutionChartMode;
-  isPrivate: boolean;
-  theme: ThemeId;
-}
-
-function EvolutionMobileReadout({
-  point,
-  isPointActive,
-  splitByClass,
-  activeClasses,
-  chartMode,
-  isPrivate,
-  theme,
-}: EvolutionMobileReadoutProps) {
-  if (!point) return null;
-  const isPositive = point.profitLossBRL >= 0;
-
-  if (splitByClass && activeClasses.length > 1) {
-    return (
-      <div
-        className={cn(
-          "rounded-lg border px-2.5 py-1.5 text-[11px] tabular-nums transition-colors",
-          isPointActive
-            ? "border-brand-200 bg-brand-50/50 dark:border-brand-800/70 dark:bg-brand-950/25"
-            : "border-slate-200/80 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-800/40"
-        )}
-      >
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-          <span className="font-semibold text-slate-800 dark:text-slate-100">
-            {point.tooltipLabel}
-          </span>
-          {activeClasses.map((cls) => {
-            const value =
-              chartMode === "PATRIMONIO"
-                ? point.classMarketValue[cls]
-                : chartMode === "GANHO"
-                  ? point.classProfitLoss[cls]
-                  : point.classProfitLossPct[cls];
-            const isPos = value >= 0;
-            return (
-              <span
-                key={cls}
-                className="inline-flex items-center gap-1 text-[10px]"
-              >
-                <span
-                  className="h-1.5 w-1.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: getEvolutionSeriesColor(cls, theme) }}
-                />
-                <span
-                  className={cn(
-                    "font-semibold",
-                    chartMode === "PATRIMONIO"
-                      ? "text-slate-800 dark:text-slate-200"
-                      : isPos
-                        ? "text-emerald-700 dark:text-emerald-400"
-                        : "text-rose-600 dark:text-rose-400"
-                  )}
-                >
-                  {chartMode === "RENTABILIDADE"
-                    ? `${isPos ? "+" : ""}${formatPct(value, 1)}`
-                    : chartMode === "GANHO"
-                      ? maskSignedBRL(value, isPrivate)
-                      : maskBRL(value, isPrivate)}
-                </span>
-              </span>
-            );
-          })}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      className={cn(
-        "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] tabular-nums transition-colors",
-        isPointActive
-          ? "border-emerald-200 bg-emerald-50/50 dark:border-emerald-800/70 dark:bg-emerald-950/25"
-          : "border-slate-200/80 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-800/40"
-      )}
-    >
-      <span className="truncate font-semibold text-slate-700 dark:text-slate-200">
-        {point.tooltipLabel}
-      </span>
-      <div className="flex shrink-0 items-center gap-2">
-        {chartMode === "PATRIMONIO" && (
-          <>
-            <span className="font-semibold text-slate-900 dark:text-slate-100">
-              {maskBRL(point.marketValueBRL, isPrivate)}
-            </span>
-            <span className="text-slate-400 dark:text-slate-500">
-              / {maskBRL(point.investedCostBRL, isPrivate)}
-            </span>
-          </>
-        )}
-        {chartMode === "GANHO" && (
-          <span
-            className={cn(
-              "font-semibold",
-              isPositive
-                ? "text-emerald-700 dark:text-emerald-400"
-                : "text-rose-600 dark:text-rose-400"
-            )}
-          >
-            {maskSignedBRL(point.profitLossBRL, isPrivate)}
-          </span>
-        )}
-        {chartMode === "RENTABILIDADE" && (
-          <span
-            className={cn(
-              "font-semibold",
-              isPositive
-                ? "text-emerald-700 dark:text-emerald-400"
-                : "text-rose-600 dark:text-rose-400"
-            )}
-          >
-            {isPositive ? "+" : ""}
-            {formatPct(point.profitLossPct, 1)}
-          </span>
-        )}
-      </div>
-    </div>
-  );
-}
-
-interface ContributionTooltipProps {
-  active?: boolean;
-  payload?: Array<{ payload?: AggregatedContributionPoint }>;
-  activeClasses: EvolutionSeriesKey[];
-  isPrivate?: boolean;
-  theme?: ThemeId;
-}
-
-function ContributionTooltip({
-  active,
-  payload,
-  activeClasses,
-  isPrivate = false,
-  theme = "light",
-}: ContributionTooltipProps) {
-  if (!active || !payload || payload.length === 0) return null;
-  const row = payload[0]?.payload;
-  if (!row) return null;
-
-  const nonZeroClasses = activeClasses.filter(
-    (cls) => Math.abs(row[cls]) > 0.005
-  );
-
-  return (
-    <div className="pointer-events-none hidden min-w-[165px] max-w-[225px] rounded-lg border border-slate-200/90 bg-white/95 px-2.5 py-2 text-[11px] shadow-md backdrop-blur-xs sm:block dark:border-slate-700 dark:bg-slate-900/95">
-      <div className="mb-1.5 flex items-baseline justify-between gap-3 border-b border-slate-100 pb-1 dark:border-slate-800">
-        <span className="font-semibold text-slate-800 dark:text-slate-100">
-          {row.tooltipLabel}
-        </span>
-        <span
-          className={cn(
-            "font-semibold tabular-nums",
-            row.totalBRL >= 0
-              ? "text-emerald-700 dark:text-emerald-400"
-              : "text-rose-600 dark:text-rose-400"
-          )}
-        >
-          {maskSignedBRL(row.totalBRL, isPrivate)}
-        </span>
-      </div>
-      <div className="space-y-0.5 tabular-nums">
-        {nonZeroClasses.length === 0 ? (
-          <p className="text-slate-400 dark:text-slate-500">Sem movimentação</p>
-        ) : (
-          nonZeroClasses.map((cls) => {
-            const val = row[cls];
-            return (
-              <div
-                key={cls}
-                className="flex items-center justify-between gap-3"
-              >
-                <span className="flex items-center gap-1 text-slate-600 dark:text-slate-400">
-                  <span
-                    className="h-1.5 w-1.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: getEvolutionSeriesColor(cls, theme) }}
-                  />
-                  <span className="truncate">{EVOLUTION_SERIES_LABELS[cls]}</span>
-                </span>
-                <span
-                  className={cn(
-                    "font-medium",
-                    val >= 0
-                      ? "text-slate-900 dark:text-slate-100"
-                      : "text-rose-600 dark:text-rose-400"
-                  )}
-                >
-                  {maskSignedBRL(val, isPrivate)}
-                </span>
-              </div>
-            );
-          })
-        )}
-      </div>
-    </div>
-  );
-}
-
-interface ContributionMobileReadoutProps {
-  row: AggregatedContributionPoint | null;
-  isPointActive: boolean;
-  isPrivate: boolean;
-}
-
-function ContributionMobileReadout({
-  row,
-  isPointActive,
-  isPrivate,
-}: ContributionMobileReadoutProps) {
-  if (!row) return null;
-
-  return (
-    <div
-      className={cn(
-        "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] tabular-nums transition-colors",
-        isPointActive
-          ? "border-emerald-200 bg-emerald-50/50 dark:border-emerald-800/70 dark:bg-emerald-950/25"
-          : "border-slate-200/80 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-800/40"
-      )}
-    >
-      <span className="font-semibold text-slate-700 dark:text-slate-200">
-        {row.tooltipLabel}
-      </span>
-      <span
-        className={cn(
-          "font-semibold",
-          row.totalBRL >= 0
-            ? "text-emerald-700 dark:text-emerald-400"
-            : "text-rose-600 dark:text-rose-400"
-        )}
-      >
-        {maskSignedBRL(row.totalBRL, isPrivate)}
-      </span>
-    </div>
-  );
-}
+const FALLBACK_BENCHMARKS: BenchmarkRates = {
+  selic: 14.25,
+  cdi: 14.15,
+  ipca: 4.5,
+  updatedAt: null,
+  source: "fallback",
+};
 
 interface EvolutionViewProps {
   initialData: EvolutionData;
-  initialFixedIncome: FixedIncomeInitialData;
+  initialBenchmarks?: BenchmarkRates;
+  initialFixedIncome?: FixedIncomeInitialData | null;
 }
 
 export function EvolutionView({
   initialData,
-  initialFixedIncome,
+  initialBenchmarks,
+  initialFixedIncome = null,
 }: EvolutionViewProps) {
-  const router = useRouter();
   const { theme, themeDefinition } = useTheme();
   const { isPrivate } = usePrivacy();
+  const { isOffline } = useNetworkStatus();
   const { chartPalette } = themeDefinition;
 
   const [activeTab, setActiveTab] = useState<
     "HISTORICO" | "PROJECAO" | "RENDA_FIXA"
   >("HISTORICO");
-  const [data, setData] = useState<EvolutionData>(initialData);
+  const [overrideData, setOverrideData] =
+    useState<PropSyncOverride<EvolutionData> | null>(null);
+  const data = resolvePropSyncedValue(initialData, overrideData);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Lazy-loaded Fixed Income projection data (Tab 3)
+  const [loadedFixedIncome, setLoadedFixedIncome] =
+    useState<FixedIncomeInitialData | null>(initialFixedIncome);
+  const [loadingFixedIncome, setLoadingFixedIncome] = useState(false);
+  const [fixedIncomeError, setFixedIncomeError] = useState<string | null>(null);
+
+  // On-demand Private Pension evolution series (Tab 1 + Tab 2 toggle)
+  const [loadingPensionSeries, setLoadingPensionSeries] = useState(false);
+  const [pensionSeriesError, setPensionSeriesError] = useState<string | null>(
+    null
+  );
 
   // Filters
   const [selectedClasses, setSelectedClasses] = useState<EvolutionSeriesKey[]>(
@@ -528,7 +184,19 @@ export function EvolutionView({
   const [classesSheetOpen, setClassesSheetOpen] = useState(false);
 
   const hasPensionData = Boolean(data.hasPensionData);
+  const hasLoadedPensionPoints = useMemo(
+    () =>
+      data.points.some(
+        (pt) =>
+          pt.pension !== undefined &&
+          (pt.pension.marketValueBRL > 0 || pt.pension.investedCostBRL > 0)
+      ),
+    [data.points]
+  );
   const effectiveIncludePension = includePension && hasPensionData;
+
+  const effectiveBenchmarks =
+    loadedFixedIncome?.benchmarks ?? initialBenchmarks ?? FALLBACK_BENCHMARKS;
 
   const eligibleClasses: EvolutionSeriesKey[] = useMemo(() => {
     const base: EvolutionSeriesKey[] = includeReserve
@@ -547,24 +215,66 @@ export function EvolutionView({
     return `${selectedClasses.length} classes`;
   }, [isTotalSelected, selectedClasses]);
 
-  useEffect(() => {
-    if (!classesSheetOpen) return;
-
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setClassesSheetOpen(false);
+  async function ensureFixedIncomeLoaded() {
+    if (loadedFixedIncome || loadingFixedIncome) return;
+    setLoadingFixedIncome(true);
+    setFixedIncomeError(null);
+    try {
+      const { resilientFetch } = await import("@/lib/offline/resilient-fetch");
+      const res = await resilientFetch("/api/fixed-income");
+      if (!res.ok) {
+        setFixedIncomeError(
+          "Os dados de Projeção RF exigem conexão (ou uma consulta prévia salva offline)."
+        );
+        return;
       }
+      const json = (await res.json()) as FixedIncomeInitialData;
+      setLoadedFixedIncome(json);
+    } catch {
+      setFixedIncomeError(
+        "Sem conexão no momento. A aba Projeção RF é carregada sob demanda — reconecte-se para consultá-la (Histórico e Projeção continuam disponíveis offline)."
+      );
+    } finally {
+      setLoadingFixedIncome(false);
     }
+  }
 
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [classesSheetOpen]);
+  async function ensurePensionSeriesLoaded() {
+    if (!hasPensionData || hasLoadedPensionPoints || loadingPensionSeries) {
+      return;
+    }
+    setLoadingPensionSeries(true);
+    setPensionSeriesError(null);
+    try {
+      const { resilientFetch } = await import("@/lib/offline/resilient-fetch");
+      const res = await resilientFetch("/api/evolution?includePension=1");
+      if (!res.ok) {
+        setPensionSeriesError(
+          "A série de Previdência é carregada sob demanda e exige conexão (ou uma consulta prévia salva offline)."
+        );
+        return;
+      }
+      const json = (await res.json().catch(() => null)) as {
+        evolution?: EvolutionData;
+      } | null;
+      if (json?.evolution) {
+        setOverrideData({ base: initialData, value: json.evolution });
+      }
+    } catch {
+      setPensionSeriesError(
+        "Sem conexão para carregar a série de Previdência sob demanda. O restante da Evolução continua funcionando offline."
+      );
+    } finally {
+      setLoadingPensionSeries(false);
+    }
+  }
+
+  function handleSelectTab(tab: "HISTORICO" | "PROJECAO" | "RENDA_FIXA") {
+    setActiveTab(tab);
+    if (tab === "RENDA_FIXA") {
+      void ensureFixedIncomeLoaded();
+    }
+  }
 
   function toggleClass(cls: EvolutionSeriesKey) {
     setSelectedClasses((prev) => {
@@ -590,13 +300,14 @@ export function EvolutionView({
   }
 
   function handleTogglePension() {
-    setIncludePension((prev) => {
-      const next = !prev;
-      if (!next) {
-        setSelectedClasses((curr) => curr.filter((c) => c !== "PENSION"));
-      }
-      return next;
-    });
+    const next = !includePension;
+    setIncludePension(next);
+    if (!next) {
+      setSelectedClasses((curr) => curr.filter((c) => c !== "PENSION"));
+      setPensionSeriesError(null);
+    } else {
+      void ensurePensionSeriesLoaded();
+    }
   }
 
   async function handleRefresh() {
@@ -604,13 +315,18 @@ export function EvolutionView({
     setRefreshing(true);
     try {
       const { resilientFetch } = await import("@/lib/offline/resilient-fetch");
-      const res = await resilientFetch("/api/evolution?refresh=1");
+      const url = includePension
+        ? "/api/evolution?refresh=1&includePension=1"
+        : "/api/evolution?refresh=1";
+      const res = await resilientFetch(url);
       if (res.ok) {
-        const json = await res.json();
-        if (json.evolution) {
-          setData(json.evolution);
+        const json = (await res.json().catch(() => null)) as {
+          evolution?: EvolutionData;
+        } | null;
+        if (json?.evolution) {
+          setOverrideData({ base: initialData, value: json.evolution });
         }
-        router.refresh();
+        // The API already invalidated the per-user cache; no router.refresh().
       }
     } catch {
       // Surface via global NetworkStatusBar
@@ -703,7 +419,7 @@ export function EvolutionView({
           <button
             type="button"
             onClick={handleRefresh}
-            disabled={refreshing}
+            disabled={refreshing || isOffline}
             title="Atualizar dados históricos"
             aria-label="Atualizar dados históricos"
             className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-2xs transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
@@ -716,9 +432,15 @@ export function EvolutionView({
       </div>
 
       {/* Main View Tabs */}
-      <div className="grid w-full grid-cols-3 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900">
+      <div
+        role="tablist"
+        aria-label="Seções de Evolução"
+        className="grid w-full grid-cols-3 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "HISTORICO"}
           onClick={() => setActiveTab("HISTORICO")}
           className={cn(
             "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold transition sm:px-3.5",
@@ -732,6 +454,8 @@ export function EvolutionView({
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "PROJECAO"}
           onClick={() => setActiveTab("PROJECAO")}
           className={cn(
             "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold transition sm:px-3.5",
@@ -745,7 +469,9 @@ export function EvolutionView({
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab("RENDA_FIXA")}
+          role="tab"
+          aria-selected={activeTab === "RENDA_FIXA"}
+          onClick={() => handleSelectTab("RENDA_FIXA")}
           className={cn(
             "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold transition sm:px-3.5",
             activeTab === "RENDA_FIXA"
@@ -758,12 +484,42 @@ export function EvolutionView({
         </button>
       </div>
 
+      {pensionSeriesError && activeTab !== "RENDA_FIXA" && (
+        <InlineAlert
+          tone="info"
+          onDismiss={() => setPensionSeriesError(null)}
+        >
+          {pensionSeriesError}
+        </InlineAlert>
+      )}
+
       {activeTab === "RENDA_FIXA" ? (
-        <FixedIncomeProjectionView initialData={initialFixedIncome} />
+        loadedFixedIncome ? (
+          <FixedIncomeProjectionView initialData={loadedFixedIncome} />
+        ) : fixedIncomeError ? (
+          <InlineAlert
+            tone="info"
+            title="Projeção RF indisponível offline"
+            action={
+              <button
+                type="button"
+                onClick={() => void ensureFixedIncomeLoaded()}
+                className="rounded-lg border border-sky-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-sky-800 hover:bg-sky-50 dark:border-sky-800 dark:bg-slate-900 dark:text-sky-200"
+              >
+                Tentar novamente
+              </button>
+            }
+          >
+            {fixedIncomeError}
+          </InlineAlert>
+        ) : (
+          <TabLoadingFallback />
+        )
       ) : activeTab === "PROJECAO" ? (
         <LongTermProjectionView
           evolutionData={data}
-          benchmarks={initialFixedIncome.benchmarks}
+          benchmarks={effectiveBenchmarks}
+          onRequestPensionSeries={() => void ensurePensionSeriesLoaded()}
         />
       ) : data.points.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-slate-700 dark:bg-slate-900">
@@ -842,7 +598,7 @@ export function EvolutionView({
                   )}
                   {effectiveIncludePension && (
                     <Landmark
-                      className="h-3 w-3 text-cyan-600 dark:text-cyan-400"
+                      className="h-3 w-3 text-pension-600 dark:text-pension-400"
                       aria-label="Previdência incluída"
                     />
                   )}
@@ -860,7 +616,7 @@ export function EvolutionView({
                   aria-label="Período"
                   value={range}
                   onChange={(e) => setRange(e.target.value as EvolutionRange)}
-                  className="h-8 appearance-none rounded-lg border border-slate-200 bg-white pl-7 pr-6 text-xs font-semibold text-slate-700 transition-colors focus:border-brand-500 focus:outline-none dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200"
+                  className="h-8 appearance-none rounded-lg border border-slate-200 bg-white pl-7 pr-6 text-base sm:text-sm font-semibold text-slate-700 transition-colors focus:border-brand-500 focus:outline-none dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200"
                 >
                   {RANGE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -960,7 +716,7 @@ export function EvolutionView({
                     className={cn(
                       "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors",
                       effectiveIncludePension
-                        ? "border-cyan-600/60 bg-cyan-50 text-cyan-900 dark:border-cyan-500/60 dark:bg-cyan-950/50 dark:text-cyan-200"
+                        ? "border-pension-600/60 bg-pension-50 text-pension-900 dark:border-pension-500/60 dark:bg-pension-950/50 dark:text-pension-200"
                         : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                     )}
                   >
@@ -968,7 +724,7 @@ export function EvolutionView({
                       className={cn(
                         "h-3.5 w-3.5",
                         effectiveIncludePension
-                          ? "text-cyan-600 dark:text-cyan-400"
+                          ? "text-pension-600 dark:text-pension-400"
                           : "text-slate-400 dark:text-slate-500"
                       )}
                     />
@@ -1062,6 +818,7 @@ export function EvolutionView({
                 id: "market-value",
                 label: "Patrimônio Atual",
                 value: maskBRL(kpis.currentMarketValueBRL, isPrivate),
+                copyValue: kpis.currentMarketValueBRL,
                 icon: (
                   <Wallet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                 ),
@@ -1078,6 +835,9 @@ export function EvolutionView({
                     : kpis.totalInvestedCostBRL,
                   isPrivate
                 ),
+                copyValue: kpis.isSubPeriod
+                  ? kpis.periodContributionBRL
+                  : kpis.totalInvestedCostBRL,
                 icon: (
                   <Coins className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
                 ),
@@ -1091,6 +851,7 @@ export function EvolutionView({
                   ? "Rendimento no Período"
                   : "Rendimento Acumulado",
                 value: maskSignedBRL(gainValue, isPrivate),
+                copyValue: gainValue,
                 icon: isGainPositive ? (
                   <TrendingUp className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                 ) : (
@@ -1659,43 +1420,26 @@ export function EvolutionView({
       </div>
 
       {/* Mobile Classes Bottom Sheet */}
-      {activeTab === "HISTORICO" && classesSheetOpen && (
-        <div className="fixed inset-0 z-50 md:hidden">
-          <div
+      <Modal
+        open={activeTab === "HISTORICO" && classesSheetOpen}
+        onClose={() => setClassesSheetOpen(false)}
+        title="Classes de Ativo"
+        subtitle={selectionDescription}
+        ariaLabel="Selecionar classes de ativo"
+        size="md"
+        mobileVariant="sheet"
+        bodyClassName="space-y-1.5"
+        footer={
+          <button
+            type="button"
             onClick={() => setClassesSheetOpen(false)}
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs dark:bg-slate-950/70"
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Selecionar classes de ativo"
-            className="pb-safe fixed inset-x-0 bottom-0 flex max-h-[82vh] flex-col rounded-t-2xl border-t border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+            className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200"
           >
-            <div className="flex justify-center pt-2.5 pb-1">
-              <span className="h-1 w-10 rounded-full bg-slate-200 dark:bg-slate-700" />
-            </div>
-
-            <div className="flex items-center justify-between border-b border-slate-100 px-4 pb-3 pt-1 dark:border-slate-800">
-              <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Classes de Ativo
-                </h2>
-                <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                  {selectionDescription}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setClassesSheetOpen(false)}
-                aria-label="Fechar filtro de classes"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 space-y-1.5 overflow-y-auto px-4 py-3">
-              {/* Total option */}
+            Concluir
+          </button>
+        }
+      >
+        {/* Total option */}
               <button
                 type="button"
                 onClick={() => setSelectedClasses([])}
@@ -1785,7 +1529,7 @@ export function EvolutionView({
                         className={cn(
                           "h-4 w-4 shrink-0",
                           effectiveIncludePension
-                            ? "text-cyan-600 dark:text-cyan-400"
+                            ? "text-pension-600 dark:text-pension-400"
                             : "text-slate-400 dark:text-slate-500"
                         )}
                       />
@@ -1802,7 +1546,7 @@ export function EvolutionView({
                       className={cn(
                         "relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors",
                         effectiveIncludePension
-                          ? "bg-cyan-600"
+                          ? "bg-pension-600"
                           : "bg-slate-300 dark:bg-slate-600"
                       )}
                     >
@@ -1863,20 +1607,7 @@ export function EvolutionView({
                   </span>
                 </button>
               </div>
-            </div>
-
-            <div className="border-t border-slate-100 px-4 py-3 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => setClassesSheetOpen(false)}
-                className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200"
-              >
-                Concluir
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      </Modal>
     </>
   );
 }

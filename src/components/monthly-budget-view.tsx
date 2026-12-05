@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -57,10 +57,7 @@ import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { SortableReorderList } from "@/components/sortable-reorder";
 import { getSnapshot } from "@/lib/offline/db";
-import {
-  generateOfflineId,
-  subscribeOutboxSynced,
-} from "@/lib/offline/outbox";
+import { generateOfflineId } from "@/lib/offline/outbox";
 import {
   getFriendlyNetworkErrorMessage,
   isNetworkUnavailableError,
@@ -68,10 +65,13 @@ import {
 } from "@/lib/offline/resilient-fetch";
 import { usePersistOfflineSnapshot } from "@/lib/offline/snapshot-hooks";
 import { maskBRL } from "@/lib/privacy";
+import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
 import {
-  emitAuditHistoryChanged,
-  subscribeAuditHistoryApplied,
-} from "@/lib/undo-history-bus";
+  type PropSyncOverride,
+  resolvePropSyncedValue,
+} from "@/lib/formatters";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 
 interface MonthlyBudgetViewProps {
@@ -185,6 +185,12 @@ function formatDatePtBR(iso: string): string {
 
 function getTodayDateInput(): string {
   return new Date().toLocaleDateString("en-CA");
+}
+
+/** Current calendar year/month in the device's local timezone. */
+function getLocalYearMonth(): { year: number; month: number } {
+  const now = new Date();
+  return { year: now.getFullYear(), month: now.getMonth() + 1 };
 }
 
 function getCategoryBadgeClass(cat: MonthlyExpenseCategoryKey): string {
@@ -339,7 +345,26 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
   const { isPrivate } = usePrivacy();
   const { userId, isOffline, enqueueOfflineMutation } = useNetworkStatus();
 
-  const [data, setData] = useState<MonthlyBudgetPageData>(initialData);
+  // Prop-synced view state: optimistic/local overrides are discarded as soon as
+  // router.refresh() delivers a fresh server snapshot (new initialData reference).
+  const [dataOverride, setDataOverride] =
+    useState<PropSyncOverride<MonthlyBudgetPageData> | null>(null);
+  const data = resolvePropSyncedValue(initialData, dataOverride);
+  const setData = useCallback(
+    (
+      next:
+        | MonthlyBudgetPageData
+        | ((prev: MonthlyBudgetPageData) => MonthlyBudgetPageData)
+    ) => {
+      setDataOverride((prevOverride) => {
+        const current = resolvePropSyncedValue(initialData, prevOverride);
+        const value = typeof next === "function" ? next(current) : next;
+        return { base: initialData, value };
+      });
+    },
+    [initialData]
+  );
+  const [, startRefreshTransition] = useTransition();
   usePersistOfflineSnapshot(
     userId,
     `monthly-budget:${data.selectedYear}-${data.selectedMonth}`,
@@ -435,33 +460,45 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     data.selectedMonth
   );
 
-  const regularExpenseSummary = computeMonthlySectionSummary(
-    budget?.regularExpenses ?? [],
-    (e) => e.amount,
-    (e) => e.isPaid
-  );
-  const unexpectedExpenseSummary = computeMonthlySectionSummary(
-    budget?.unexpectedExpenses ?? [],
-    (e) => e.amount,
-    (e) => e.isPaid
-  );
-  const incomeSummary = computeMonthlySectionSummary(
-    budget?.incomes ?? [],
-    (i) => i.amount,
-    (i) => i.isReceived
-  );
-  const depositAllocSummary = computeMonthlySectionSummary(
-    budget?.depositAllocations ?? [],
-    (a) => a.amount,
-    (a) => a.isExecuted
-  );
-  const depositBreakdown = computeDepositAllocationBreakdown(
-    budget?.depositAllocations ?? []
-  );
-  const withdrawalAllocSummary = computeMonthlySectionSummary(
-    budget?.withdrawalAllocations ?? [],
-    (a) => a.amount,
-    (a) => a.isExecuted
+  const {
+    regularExpenseSummary,
+    unexpectedExpenseSummary,
+    incomeSummary,
+    depositAllocSummary,
+    depositBreakdown,
+    withdrawalAllocSummary,
+  } = useMemo(
+    () => ({
+      regularExpenseSummary: computeMonthlySectionSummary(
+        budget?.regularExpenses ?? [],
+        (e) => e.amount,
+        (e) => e.isPaid
+      ),
+      unexpectedExpenseSummary: computeMonthlySectionSummary(
+        budget?.unexpectedExpenses ?? [],
+        (e) => e.amount,
+        (e) => e.isPaid
+      ),
+      incomeSummary: computeMonthlySectionSummary(
+        budget?.incomes ?? [],
+        (i) => i.amount,
+        (i) => i.isReceived
+      ),
+      depositAllocSummary: computeMonthlySectionSummary(
+        budget?.depositAllocations ?? [],
+        (a) => a.amount,
+        (a) => a.isExecuted
+      ),
+      depositBreakdown: computeDepositAllocationBreakdown(
+        budget?.depositAllocations ?? []
+      ),
+      withdrawalAllocSummary: computeMonthlySectionSummary(
+        budget?.withdrawalAllocations ?? [],
+        (a) => a.amount,
+        (a) => a.isExecuted
+      ),
+    }),
+    [budget]
   );
 
   function applyOptimisticBudgetUpdate(
@@ -511,6 +548,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       if (res.ok) {
         const next = (await res.json()) as MonthlyBudgetPageData;
         setData(next);
+        syncMonthToUrl(next.selectedYear, next.selectedMonth);
         if (!cloneSourceId && next.availableMonths[0]?.id) {
           setCloneSourceId(next.availableMonths[0].id);
         }
@@ -523,6 +561,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
         );
         if (cached?.data) {
           setData(cached.data);
+          syncMonthToUrl(year, month);
           setFeedback({
             type: "success",
             message: `Exibindo ${formatMonthShortPtBR(year, month)} salvo offline.`,
@@ -544,72 +583,41 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     }
   }
 
-  async function reloadCurrentMonth() {
-    await loadMonth(data.selectedYear, data.selectedMonth);
-    router.refresh();
+  /**
+   * Keeps `?year=&month=` in sync with the displayed month so router.refresh(),
+   * pull-to-refresh, and reloads re-render the same month. Uses the native
+   * History API (integrated with the Next.js router) to avoid a second RSC
+   * round-trip and to stay fully functional offline.
+   */
+  function syncMonthToUrl(year: number, month: number) {
+    if (typeof window === "undefined") return;
+    try {
+      const url = new URL(window.location.href);
+      const current = getLocalYearMonth();
+      if (year === current.year && month === current.month) {
+        url.searchParams.delete("year");
+        url.searchParams.delete("month");
+      } else {
+        url.searchParams.set("year", String(year));
+        url.searchParams.set("month", String(month));
+      }
+      const nextHref = `${url.pathname}${url.search}${url.hash}`;
+      const currentHref = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      if (nextHref !== currentHref) {
+        window.history.replaceState(window.history.state, "", nextHref);
+      }
+    } catch {
+      // Ignore History API failures (e.g., sandboxed iframes)
+    }
   }
 
-  const selectedPeriodRef = useRef({
-    year: data.selectedYear,
-    month: data.selectedMonth,
-  });
-  useEffect(() => {
-    selectedPeriodRef.current = {
-      year: data.selectedYear,
-      month: data.selectedMonth,
-    };
-  }, [data.selectedYear, data.selectedMonth]);
-
-  useEffect(() => {
-    const unsubAudit = subscribeAuditHistoryApplied((detail) => {
-      if (
-        detail.entityType === "MONTHLY_BUDGET" ||
-        detail.entityType === "SAVINGS_MOVEMENT" ||
-        detail.entityType === "SAVINGS_GOAL"
-      ) {
-        const { year, month } = selectedPeriodRef.current;
-        void (async () => {
-          try {
-            const res = await resilientFetch(
-              `/api/monthly-budget?year=${year}&month=${month}`,
-              { cache: "no-store" }
-            );
-            if (res.ok) {
-              const next = (await res.json()) as MonthlyBudgetPageData;
-              setData(next);
-            }
-          } catch {
-            // Ignore transient refresh errors
-          }
-        })();
-      }
+  // Single source of truth after mutations: one router.refresh() re-renders the
+  // server snapshot for the URL-synced month (no extra client fetch).
+  function reloadCurrentMonth() {
+    startRefreshTransition(() => {
+      router.refresh();
     });
-
-    const unsubOutbox = subscribeOutboxSynced((detail) => {
-      if (detail.pillars.includes("TODAY") || detail.pillars.includes("TOMORROW")) {
-        const { year, month } = selectedPeriodRef.current;
-        void (async () => {
-          try {
-            const res = await resilientFetch(
-              `/api/monthly-budget?year=${year}&month=${month}`,
-              { cache: "no-store" }
-            );
-            if (res.ok) {
-              const next = (await res.json()) as MonthlyBudgetPageData;
-              setData(next);
-            }
-          } catch {
-            // Ignore transient refresh errors
-          }
-        })();
-      }
-    });
-
-    return () => {
-      unsubAudit();
-      unsubOutbox();
-    };
-  }, []);
+  }
 
   function handleStepMonth(delta: number) {
     const next = getAdjacentYearMonth(
@@ -618,6 +626,15 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       delta
     );
     void loadMonth(next.year, next.month);
+  }
+
+  const todayYM = getLocalYearMonth();
+  const isViewingCurrentMonth =
+    data.selectedYear === todayYM.year && data.selectedMonth === todayYM.month;
+
+  function handleGoToCurrentMonth() {
+    const current = getLocalYearMonth();
+    void loadMonth(current.year, current.month);
   }
 
   async function handleCreateMonth(withClone: boolean) {
@@ -652,6 +669,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
         return;
       }
       setData(resData as MonthlyBudgetPageData);
+      syncMonthToUrl(data.selectedYear, data.selectedMonth);
       setFeedback({
         type: "success",
         message: withClone
@@ -1037,7 +1055,48 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     setPendingBalanceConfirm(target);
   }
 
-  async function handleDeleteIncome(item: MonthlyIncomeItem) {
+  const [confirmDeleteItem, setConfirmDeleteItem] = useState<{
+    kind: "income" | "expense" | "allocation";
+    id: string;
+    name: string;
+  } | null>(null);
+  const [deletingMonthlyItem, setDeletingMonthlyItem] = useState(false);
+
+  async function executeDeleteMonthlyItem(target: {
+    kind: "income" | "expense" | "allocation";
+    id: string;
+    name: string;
+  }) {
+    setDeletingMonthlyItem(true);
+    try {
+      const endpoint =
+        target.kind === "income"
+          ? `/api/monthly-budget/incomes/${target.id}`
+          : target.kind === "expense"
+            ? `/api/monthly-budget/expenses/${target.id}`
+            : `/api/monthly-budget/allocations/${target.id}`;
+      const res = await resilientFetch(endpoint, { method: "DELETE" });
+      if (res.ok) {
+        setConfirmDeleteItem(null);
+        await reloadCurrentMonth();
+      } else {
+        const payload = await res.json().catch(() => ({}));
+        setFeedback({
+          type: "error",
+          message: payload.error ?? "Erro ao excluir item.",
+        });
+      }
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message: getFriendlyNetworkErrorMessage(err),
+      });
+    } finally {
+      setDeletingMonthlyItem(false);
+    }
+  }
+
+  function handleDeleteIncome(item: MonthlyIncomeItem) {
     if (isOffline || item.id.startsWith("off_")) {
       setFeedback({
         type: "error",
@@ -1045,20 +1104,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       });
       return;
     }
-    if (!window.confirm(`Excluir a receita "${item.name}"?`)) return;
-    try {
-      const res = await resilientFetch(`/api/monthly-budget/incomes/${item.id}`, {
-        method: "DELETE",
-      });
-      if (res.ok) {
-        await reloadCurrentMonth();
-      }
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        message: getFriendlyNetworkErrorMessage(err),
-      });
-    }
+    setConfirmDeleteItem({ kind: "income", id: item.id, name: item.name });
   }
 
   // --- EXPENSES ---
@@ -1215,7 +1261,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     setPendingBalanceConfirm(target);
   }
 
-  async function handleDeleteExpense(item: MonthlyExpenseWithShare) {
+  function handleDeleteExpense(item: MonthlyExpenseWithShare) {
     if (isOffline || item.id.startsWith("off_")) {
       setFeedback({
         type: "error",
@@ -1223,20 +1269,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       });
       return;
     }
-    if (!window.confirm(`Excluir a despesa "${item.name}"?`)) return;
-    try {
-      const res = await resilientFetch(`/api/monthly-budget/expenses/${item.id}`, {
-        method: "DELETE",
-      });
-      if (res.ok) {
-        await reloadCurrentMonth();
-      }
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        message: getFriendlyNetworkErrorMessage(err),
-      });
-    }
+    setConfirmDeleteItem({ kind: "expense", id: item.id, name: item.name });
   }
 
   // --- ALLOCATIONS ---
@@ -1413,7 +1446,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     setPendingBalanceConfirm(target);
   }
 
-  async function handleDeleteAllocation(item: MonthlyAllocationItem) {
+  function handleDeleteAllocation(item: MonthlyAllocationItem) {
     if (isOffline || item.id.startsWith("off_")) {
       setFeedback({
         type: "error",
@@ -1421,23 +1454,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       });
       return;
     }
-    if (!window.confirm(`Excluir "${item.name}" do plano do mês?`)) return;
-    try {
-      const res = await resilientFetch(
-        `/api/monthly-budget/allocations/${item.id}`,
-        {
-          method: "DELETE",
-        }
-      );
-      if (res.ok) {
-        await reloadCurrentMonth();
-      }
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        message: getFriendlyNetworkErrorMessage(err),
-      });
-    }
+    setConfirmDeleteItem({ kind: "allocation", id: item.id, name: item.name });
   }
 
   function openAssistedExecuteModal(item: MonthlyAllocationItem) {
@@ -1488,6 +1505,11 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       if (createdId) setExecVehicleId(createdId);
       setQuickVehicleName("");
       setQuickVehicleOpen(false);
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Erro de conexão ao criar produto.",
+      });
     } finally {
       setSavingQuickVehicle(false);
     }
@@ -1549,6 +1571,11 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
             : `${baseMsg}.`,
       });
       await reloadCurrentMonth();
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Erro de conexão ao lançar na caixinha.",
+      });
     } finally {
       setExecutingAlloc(false);
     }
@@ -1593,6 +1620,11 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
         });
       }
       await reloadCurrentMonth();
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Erro de conexão ao marcar item como executado.",
+      });
     } finally {
       setExecutingAlloc(false);
     }
@@ -2148,6 +2180,17 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
           >
             <ChevronRight className="h-4 w-4" />
           </button>
+          {!isViewingCurrentMonth && (
+            <button
+              type="button"
+              onClick={handleGoToCurrentMonth}
+              disabled={loadingMonth}
+              aria-label="Voltar para o mês atual"
+              className="ml-0.5 inline-flex h-7 items-center rounded-lg px-2 text-[11px] font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-40 dark:text-amber-300 dark:hover:bg-amber-950/60"
+            >
+              Hoje
+            </button>
+          )}
         </div>
       </div>
 
@@ -2193,7 +2236,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   aria-label="Mês de origem para clonagem"
                   value={cloneSourceId || data.availableMonths[0].id}
                   onChange={(e) => setCloneSourceId(e.target.value)}
-                  className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm font-semibold text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
                   {data.availableMonths.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -2497,7 +2540,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                         autoFocus
                         value={balanceInput}
                         onChange={(e) => setBalanceInput(e.target.value)}
-                        className="h-7 w-28 rounded-lg border border-brand-400 bg-white px-2 font-mono text-xs font-bold text-slate-900 outline-none dark:border-brand-700 dark:bg-slate-800 dark:text-slate-100"
+                        className="h-7 w-28 rounded-lg border border-brand-400 bg-white px-2 font-mono text-base sm:text-sm font-bold text-slate-900 outline-none dark:border-brand-700 dark:bg-slate-800 dark:text-slate-100"
                       />
                       <button
                         type="submit"
@@ -2715,7 +2758,11 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
           </div>
 
           {/* Single-row 3-Tab Switcher */}
-          <div className="grid w-full grid-cols-3 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900">
+          <div
+            role="tablist"
+            aria-label="Seções do Controle do Mês"
+            className="grid w-full grid-cols-3 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-900"
+          >
             {(
               [
                 {
@@ -2738,6 +2785,8 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
               <button
                 key={tab.id}
                 type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
                 onClick={() => setActiveTab(tab.id)}
                 className={cn(
                   "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-4",
@@ -2748,7 +2797,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
               >
                 <span>{tab.label}</span>
                 {tab.pending > 0 && (
-                  <span className="rounded-full bg-slate-200/80 px-1.5 py-0.2 font-mono text-[10px] font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+                  <span className="rounded-full bg-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-200">
                     {tab.pending}
                   </span>
                 )}
@@ -3099,22 +3148,15 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       )}
 
       {/* MODAL: INCOME */}
-      {incomeModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-          <div className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {editingIncome ? "Editar receita" : "Nova receita"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setIncomeModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveIncome} className="mt-4 space-y-3.5">
+      <Modal
+        open={incomeModalOpen}
+        onClose={() => setIncomeModalOpen(false)}
+        title={editingIncome ? "Editar receita" : "Nova receita"}
+        size="md"
+        mobileVariant="sheet"
+        preventClose={savingIncome}
+      >
+            <form onSubmit={handleSaveIncome} className="space-y-3.5">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   Descrição
@@ -3125,7 +3167,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   value={incName}
                   onChange={(e) => setIncName(e.target.value)}
                   placeholder="Ex.: Remuneração meio mês, Reembolso"
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
               <div>
@@ -3139,7 +3181,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   value={incAmount}
                   onChange={(e) => setIncAmount(e.target.value)}
                   placeholder="0,00"
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
               <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200/80 px-3 py-2.5 text-xs font-medium text-slate-700 dark:border-slate-800 dark:text-slate-300">
@@ -3168,27 +3210,18 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* MODAL: EXPENSE */}
-      {expenseModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-          <div className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {editingExpense ? "Editar despesa" : "Nova despesa"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setExpenseModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveExpense} className="mt-4 space-y-3.5">
+      <Modal
+        open={expenseModalOpen}
+        onClose={() => setExpenseModalOpen(false)}
+        title={editingExpense ? "Editar despesa" : "Nova despesa"}
+        size="md"
+        mobileVariant="sheet"
+        preventClose={savingExpense}
+      >
+            <form onSubmit={handleSaveExpense} className="space-y-3.5">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   Descrição
@@ -3199,7 +3232,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   value={expName}
                   onChange={(e) => setExpName(e.target.value)}
                   placeholder="Ex.: Aluguel, Cartão de Crédito, DARF"
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2.5">
@@ -3212,7 +3245,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     onChange={(e) =>
                       setExpCategory(e.target.value as MonthlyExpenseCategoryKey)
                     }
-                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     {(
                       Object.keys(
@@ -3236,7 +3269,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     value={expAmount}
                     onChange={(e) => setExpAmount(e.target.value)}
                     placeholder="0,00"
-                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -3280,27 +3313,18 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* MODAL: ALLOCATION */}
-      {allocModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-          <div className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {editingAlloc ? "Editar aporte / saque" : "Novo aporte / saque"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setAllocModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveAlloc} className="mt-4 space-y-3.5">
+      <Modal
+        open={allocModalOpen}
+        onClose={() => setAllocModalOpen(false)}
+        title={editingAlloc ? "Editar aporte / saque" : "Novo aporte / saque"}
+        size="md"
+        mobileVariant="sheet"
+        preventClose={savingAlloc}
+      >
+            <form onSubmit={handleSaveAlloc} className="space-y-3.5">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   Tipo
@@ -3317,7 +3341,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                       setAllocRecurring(false);
                     }
                   }}
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   {(
                     Object.keys(
@@ -3345,7 +3369,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                       );
                       if (chosen) setAllocName(chosen.name);
                     }}
-                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     <option value="">Sem vínculo (definir depois)</option>
                     {data.activeSavingsGoals.map((g) => (
@@ -3368,7 +3392,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     value={allocName}
                     onChange={(e) => setAllocName(e.target.value)}
                     placeholder="Ex.: Longo prazo"
-                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
                 <div className="min-w-0">
@@ -3382,7 +3406,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     value={allocAmount}
                     onChange={(e) => setAllocAmount(e.target.value)}
                     placeholder="500,00"
-                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -3414,35 +3438,26 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* MODAL: ASSISTED 1-CLICK EXECUTE TO CAIXINHAS */}
-      {executeAlloc && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-          <div className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <PiggyBank className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                  {executeAlloc.kind === "SAVINGS_WITHDRAWAL"
-                    ? "Lançar saque na Caixinha"
-                    : "Lançar aporte na Caixinha"}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setExecuteAlloc(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
+      <Modal
+        open={Boolean(executeAlloc)}
+        onClose={() => setExecuteAlloc(null)}
+        title={
+          executeAlloc?.kind === "SAVINGS_WITHDRAWAL"
+            ? "Lançar saque na Caixinha"
+            : "Lançar aporte na Caixinha"
+        }
+        icon={<PiggyBank className="h-4 w-4 text-teal-600 dark:text-teal-400" />}
+        size="md"
+        mobileVariant="sheet"
+        preventClose={executingAlloc}
+      >
+        {executeAlloc && (
             <form
               onSubmit={handleConfirmExecuteToSavings}
-              className="mt-4 space-y-3"
+              className="space-y-3"
             >
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -3452,7 +3467,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   required
                   value={execGoalId}
                   onChange={(e) => setExecGoalId(e.target.value)}
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="">Selecione...</option>
                   {data.activeSavingsGoals.map((g) => (
@@ -3484,7 +3499,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                       value={quickVehicleName}
                       onChange={(e) => setQuickVehicleName(e.target.value)}
                       placeholder="Ex.: Tesouro Selic 2031"
-                      className="h-9 min-w-0 flex-1 rounded-xl border border-teal-300 bg-white px-3 text-xs text-slate-900 outline-none dark:border-teal-800 dark:bg-slate-800 dark:text-slate-100"
+                      className="h-9 min-w-0 flex-1 rounded-xl border border-teal-300 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none dark:border-teal-800 dark:bg-slate-800 dark:text-slate-100"
                     />
                     <button
                       type="button"
@@ -3501,7 +3516,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   required
                   value={execVehicleId}
                   onChange={(e) => setExecVehicleId(e.target.value)}
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="">Selecione...</option>
                   {data.activeSavingsVehicles.map((v) => (
@@ -3523,7 +3538,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     required
                     value={execAmount}
                     onChange={(e) => setExecAmount(e.target.value)}
-                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-base sm:text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
                 <div className="min-w-0">
@@ -3535,7 +3550,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     required
                     value={execDate}
                     onChange={(e) => setExecDate(e.target.value)}
-                    className="h-10 w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -3549,7 +3564,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   value={execNotes}
                   onChange={(e) => setExecNotes(e.target.value)}
                   placeholder={`Via Controle de ${selectedLabelShort}`}
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
 
@@ -3648,43 +3663,28 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+        )}
+      </Modal>
 
       {/* MODAL: CONFIRM CHECKING BALANCE ADJUSTMENT */}
-      {pendingBalanceConfirm && budget && balanceConfirmPreview && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="balance-confirm-title"
-            className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <Banknote className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <h2
-                  id="balance-confirm-title"
-                  className="truncate text-base font-bold text-slate-900 dark:text-slate-100"
-                >
-                  {pendingBalanceConfirm.nextCompleted
-                    ? "Ajustar dinheiro atual?"
-                    : "Reverter ajuste no saldo?"}
-                </h2>
-              </div>
-              <button
-                type="button"
-                disabled={confirmingBalanceAction}
-                onClick={() => setPendingBalanceConfirm(null)}
-                aria-label="Fechar"
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950/40">
+      <Modal
+        open={Boolean(pendingBalanceConfirm && budget && balanceConfirmPreview)}
+        onClose={() => setPendingBalanceConfirm(null)}
+        title={
+          pendingBalanceConfirm?.nextCompleted
+            ? "Ajustar dinheiro atual?"
+            : "Reverter ajuste no saldo?"
+        }
+        icon={
+          <Banknote className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+        }
+        size="md"
+        mobileVariant="sheet"
+        preventClose={confirmingBalanceAction}
+      >
+        {pendingBalanceConfirm && budget && balanceConfirmPreview && (
+          <>
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950/40">
               <div className="min-w-0">
                 <span className="inline-block rounded-md bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                   {getBalanceConfirmKindLabel(pendingBalanceConfirm.kind)}
@@ -3787,9 +3787,38 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 Cancelar
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteItem)}
+        onClose={() => setConfirmDeleteItem(null)}
+        onConfirm={() => {
+          if (confirmDeleteItem) {
+            void executeDeleteMonthlyItem(confirmDeleteItem);
+          }
+        }}
+        title={
+          confirmDeleteItem?.kind === "income"
+            ? "Excluir receita?"
+            : confirmDeleteItem?.kind === "expense"
+              ? "Excluir despesa?"
+              : "Excluir item do plano?"
+        }
+        description={
+          confirmDeleteItem
+            ? confirmDeleteItem.kind === "income"
+              ? `Excluir a receita "${confirmDeleteItem.name}"?`
+              : confirmDeleteItem.kind === "expense"
+                ? `Excluir a despesa "${confirmDeleteItem.name}"?`
+                : `Excluir "${confirmDeleteItem.name}" do plano do mês?`
+            : ""
+        }
+        confirmLabel="Excluir"
+        tone="danger"
+        loading={deletingMonthlyItem}
+      />
     </div>
   );
 }

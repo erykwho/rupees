@@ -2,11 +2,11 @@
 
 import {
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
+  useTransition,
 } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -24,11 +24,9 @@ import {
   Plus,
   RotateCcw,
   Shield,
-  Sparkles,
   Target,
   Trash2,
   TrendingUp,
-  Wallet,
   X,
 } from "lucide-react";
 import {
@@ -39,7 +37,6 @@ import {
   type SavingsMovementTypeKey,
   type SavingsSummary,
   type SavingsVehicleSummary,
-  evaluateEmergencyReserveCalculator,
   roundMoney,
 } from "@/lib/domain/savings";
 import {
@@ -52,16 +49,12 @@ import { CopyableValue } from "@/components/copyable-value";
 import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { SortableReorderList } from "@/components/sortable-reorder";
-import {
-  generateOfflineId,
-  subscribeOutboxSynced,
-} from "@/lib/offline/outbox";
+import { generateOfflineId } from "@/lib/offline/outbox";
 import {
   getFriendlyNetworkErrorMessage,
   isNetworkUnavailableError,
   resilientFetch,
 } from "@/lib/offline/resilient-fetch";
-import { usePersistOfflineSnapshot } from "@/lib/offline/snapshot-hooks";
 import { maskBRL, maskSignedBRL } from "@/lib/privacy";
 import {
   SAVINGS_SHOW_CLOSED_STORAGE_KEY,
@@ -69,6 +62,8 @@ import {
   writeShowClosedSavings,
 } from "@/lib/savings-preferences";
 import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 
 const EvolutionTabFallback = () => (
@@ -85,6 +80,16 @@ const EvolutionTabFallback = () => (
     <div className="h-72 animate-pulse rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900" />
   </div>
 );
+
+const SavingsReserveCalculatorModal = dynamic(
+  () =>
+    import("@/components/savings/savings-reserve-calculator-modal").then(
+      (mod) => mod.SavingsReserveCalculatorModal
+    ),
+  { ssr: false }
+);
+
+const INITIAL_VISIBLE_MOVEMENTS = 50;
 
 const SavingsEvolutionTab = dynamic(
   () =>
@@ -166,8 +171,9 @@ function getMovementBadgeClass(type: SavingsMovementTypeKey): string {
 
 export function SavingsView({ initialSummary }: SavingsViewProps) {
   const router = useRouter();
+  const [, startRefreshTransition] = useTransition();
   const { isPrivate } = usePrivacy();
-  const { userId, isOffline, enqueueOfflineMutation } = useNetworkStatus();
+  const { isOffline, enqueueOfflineMutation } = useNetworkStatus();
 
   const [overrideSummary, setOverrideSummary] = useState<{
     base: SavingsSummary;
@@ -178,8 +184,6 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
       ? overrideSummary.value
       : initialSummary;
 
-  usePersistOfflineSnapshot(userId, "savings", summary);
-
   const setSummary = useCallback(
     (next: SavingsSummary) => {
       setOverrideSummary({ base: initialSummary, value: next });
@@ -187,25 +191,6 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     [initialSummary]
   );
 
-  useEffect(() => {
-    return subscribeOutboxSynced((detail) => {
-      if (detail.pillars.includes("TOMORROW")) {
-        void (async () => {
-          try {
-            const res = await resilientFetch("/api/savings", {
-              cache: "no-store",
-            });
-            if (res.ok) {
-              const data = await res.json();
-              setSummary(data.summary as SavingsSummary);
-            }
-          } catch {
-            // Ignore transient refresh errors
-          }
-        })();
-      }
-    });
-  }, [setSummary]);
   const [activeTab, setActiveTab] = useState<SavingsTab>("GOALS");
   const showClosed = useSyncExternalStore(
     subscribeShowClosed,
@@ -223,6 +208,9 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
   // Movement filters
   const [filterGoalId, setFilterGoalId] = useState<string>("ALL");
   const [filterVehicleId, setFilterVehicleId] = useState<string>("ALL");
+  const [visibleMovementsCount, setVisibleMovementsCount] = useState(
+    INITIAL_VISIBLE_MOVEMENTS
+  );
 
   // Feedback banner
   const [feedback, setFeedback] = useState<{
@@ -341,13 +329,14 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     });
   }, [summary.movements, effectiveFilterGoalId, effectiveFilterVehicleId]);
 
-  const liveCalcPreview = useMemo(() => {
-    const expense = parseBrDecimal(calcMonthlyExpense);
-    return evaluateEmergencyReserveCalculator({
-      monthlyExpenseBRL: Number.isFinite(expense) ? expense : 0,
-      scenarios: calcScenarios,
-    });
-  }, [calcMonthlyExpense, calcScenarios]);
+  const visibleMovements = useMemo(
+    () => filteredMovements.slice(0, visibleMovementsCount),
+    [filteredMovements, visibleMovementsCount]
+  );
+  const remainingMovementsCount = Math.max(
+    0,
+    filteredMovements.length - visibleMovements.length
+  );
 
   const nonZeroVehiclesForMatrix = useMemo(() => {
     return summary.vehicles.filter((v) => {
@@ -364,16 +353,15 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     );
   }, [summary.matrixRows]);
 
-  async function refreshSummary() {
+  // A single router.refresh() re-renders the server snapshot; the prop-synced
+  // override is discarded automatically when initialSummary changes.
+  function refreshSummary() {
     goalReorderSeqRef.current += 1;
     vehicleReorderSeqRef.current += 1;
-    const res = await fetch("/api/savings", { cache: "no-store" });
-    if (res.ok) {
-      const data = await res.json();
-      setSummary(data.summary as SavingsSummary);
-    }
     emitAuditHistoryChanged();
-    router.refresh();
+    startRefreshTransition(() => {
+      router.refresh();
+    });
   }
 
   async function handleReorderActiveGoals(activeId: string, overId: string) {
@@ -547,6 +535,11 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
           : `Caixinha "${goalName.trim()}" criada.`,
       });
       await refreshSummary();
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Erro de conexão ao salvar caixinha.",
+      });
     } finally {
       setSavingGoal(false);
     }
@@ -554,48 +547,73 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
 
   async function handleToggleCloseGoal(goal: SavingsGoalSummary) {
     setFeedback(null);
-    const res = await fetch(`/api/savings/goals/${goal.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isClosed: !goal.isClosed }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
+    try {
+      const res = await fetch(`/api/savings/goals/${goal.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isClosed: !goal.isClosed }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          message: data.error ?? "Erro ao atualizar status da caixinha.",
+        });
+        return;
+      }
+      setFeedback({
+        type: "success",
+        message: goal.isClosed
+          ? `Caixinha "${goal.name}" reaberta.`
+          : `Caixinha "${goal.name}" encerrada.`,
+      });
+      await refreshSummary();
+    } catch {
       setFeedback({
         type: "error",
-        message: data.error ?? "Erro ao atualizar status da caixinha.",
+        message: "Erro de conexão ao atualizar status da caixinha.",
       });
-      return;
     }
-    setFeedback({
-      type: "success",
-      message: goal.isClosed
-        ? `Caixinha "${goal.name}" reaberta.`
-        : `Caixinha "${goal.name}" encerrada.`,
-    });
-    await refreshSummary();
   }
 
-  async function handleDeleteGoal(goal: SavingsGoalSummary) {
-    if (!window.confirm(`Excluir a caixinha "${goal.name}"?`)) return;
+  const [confirmDeleteGoal, setConfirmDeleteGoal] =
+    useState<SavingsGoalSummary | null>(null);
+  const [deletingGoal, setDeletingGoal] = useState(false);
+
+  function handleDeleteGoal(goal: SavingsGoalSummary) {
+    setConfirmDeleteGoal(goal);
+  }
+
+  async function executeDeleteGoal(goal: SavingsGoalSummary) {
+    setDeletingGoal(true);
     setFeedback(null);
-    const res = await fetch(`/api/savings/goals/${goal.id}`, {
-      method: "DELETE",
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
+    try {
+      const res = await fetch(`/api/savings/goals/${goal.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          message: data.error ?? "Não foi possível excluir a caixinha.",
+        });
+        return;
+      }
+      setConfirmDeleteGoal(null);
+      setGoalModalOpen(false);
+      setFeedback({
+        type: "success",
+        message: `Caixinha "${goal.name}" excluída.`,
+      });
+      await refreshSummary();
+    } catch {
       setFeedback({
         type: "error",
-        message: data.error ?? "Não foi possível excluir a caixinha.",
+        message: "Erro de conexão ao excluir a caixinha.",
       });
-      return;
+    } finally {
+      setDeletingGoal(false);
     }
-    setGoalModalOpen(false);
-    setFeedback({
-      type: "success",
-      message: `Caixinha "${goal.name}" excluída.`,
-    });
-    await refreshSummary();
   }
 
   function openMovementModal(options?: {
@@ -654,6 +672,11 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
       }
       setQuickVehicleName("");
       setQuickVehicleOpen(false);
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Erro de conexão ao criar produto.",
+      });
     } finally {
       setSavingQuickVehicle(false);
     }
@@ -891,7 +914,10 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     }
   }
 
-  async function handleDeleteMovement(movement: SavingsMovementDTO) {
+  const [confirmDeleteMovement, setConfirmDeleteMovement] =
+    useState<SavingsMovementDTO | null>(null);
+
+  function handleDeleteMovement(movement: SavingsMovementDTO) {
     if (isOffline || movement.id.startsWith("off_")) {
       setFeedback({
         type: "error",
@@ -900,11 +926,10 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
       });
       return;
     }
-    const confirmMsg = movement.transferGroupId
-      ? "Esta movimentação faz parte de uma transferência. Excluir os dois lados da transferência?"
-      : `Excluir ${SAVINGS_MOVEMENT_TYPE_LABELS[movement.type].toLowerCase()} de ${movement.goalName}?`;
-    if (!window.confirm(confirmMsg)) return;
+    setConfirmDeleteMovement(movement);
+  }
 
+  async function executeDeleteMovement(movement: SavingsMovementDTO) {
     setDeletingMovementId(movement.id);
     setFeedback(null);
     try {
@@ -919,6 +944,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
         });
         return;
       }
+      setConfirmDeleteMovement(null);
       setFeedback({ type: "success", message: "Movimentação excluída." });
       await refreshSummary();
     } catch (err) {
@@ -973,6 +999,11 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
         message: editingVehicle ? "Produto atualizado." : "Produto criado.",
       });
       await refreshSummary();
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Erro de conexão ao salvar produto.",
+      });
     } finally {
       setSavingVehicle(false);
     }
@@ -980,26 +1011,33 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
 
   async function handleToggleArchiveVehicle(vehicle: SavingsVehicleSummary) {
     setFeedback(null);
-    const res = await fetch(`/api/savings/vehicles/${vehicle.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isArchived: !vehicle.isArchived }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
+    try {
+      const res = await fetch(`/api/savings/vehicles/${vehicle.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isArchived: !vehicle.isArchived }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          message: data.error ?? "Erro ao atualizar status do produto.",
+        });
+        return;
+      }
+      setFeedback({
+        type: "success",
+        message: vehicle.isArchived
+          ? `Produto "${vehicle.name}" reativado.`
+          : `Produto "${vehicle.name}" arquivado.`,
+      });
+      await refreshSummary();
+    } catch {
       setFeedback({
         type: "error",
-        message: data.error ?? "Erro ao atualizar status do produto.",
+        message: "Erro de conexão ao atualizar status do produto.",
       });
-      return;
     }
-    setFeedback({
-      type: "success",
-      message: vehicle.isArchived
-        ? `Produto "${vehicle.name}" reativado.`
-        : `Produto "${vehicle.name}" arquivado.`,
-    });
-    await refreshSummary();
   }
 
   function openReserveCalculator() {
@@ -1010,19 +1048,6 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     );
     setCalcScenarios(summary.reserveCalculator.scenarios.map((s) => ({ ...s })));
     setCalcModalOpen(true);
-  }
-
-  function addCalculatorScenario() {
-    setCalcScenarios((prev) => [
-      ...prev,
-      {
-        id: `scenario-${Date.now()}`,
-        label: "Novo evento",
-        mode: "FIXED",
-        months: null,
-        fixedAmount: 0,
-      },
-    ]);
   }
 
   async function handleSaveReserveCalculator(applyToReserveGoal: boolean) {
@@ -1064,6 +1089,11 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
           : "Cálculo da reserva salvo.",
       });
       await refreshSummary();
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Erro de conexão ao salvar calculadora da reserva.",
+      });
     } finally {
       setSavingCalc(false);
     }
@@ -1550,7 +1580,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
               aria-label="Filtrar por caixinha"
               value={effectiveFilterGoalId}
               onChange={(e) => setFilterGoalId(e.target.value)}
-              className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm font-semibold text-slate-700 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <option value="ALL">Todas caixinhas</option>
               {filterGoalOptions.map((g) => (
@@ -1565,7 +1595,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
               aria-label="Filtrar por produto"
               value={effectiveFilterVehicleId}
               onChange={(e) => setFilterVehicleId(e.target.value)}
-              className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm font-semibold text-slate-700 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <option value="ALL">Todos produtos</option>
               {filterVehicleOptions.map((v) => (
@@ -1584,7 +1614,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
               </div>
             ) : (
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredMovements.map((mov) => (
+                {visibleMovements.map((mov) => (
                   <div
                     key={mov.id}
                     className="flex items-center justify-between gap-3 px-4 py-3"
@@ -1635,6 +1665,26 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+            {remainingMovementsCount > 0 && (
+              <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                <span className="tabular-nums">
+                  Exibindo {visibleMovements.length} de{" "}
+                  {filteredMovements.length} movimentações
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVisibleMovementsCount(
+                      (prev) => prev + INITIAL_VISIBLE_MOVEMENTS
+                    )
+                  }
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  Mostrar mais (
+                  {Math.min(INITIAL_VISIBLE_MOVEMENTS, remainingMovementsCount)})
+                </button>
               </div>
             )}
           </section>
@@ -1966,24 +2016,15 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
       )}
 
       {/* MODAL: CREATE / EDIT GOAL */}
-      {goalModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-          <div className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {editingGoal ? "Editar caixinha" : "Nova caixinha"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setGoalModalOpen(false)}
-                aria-label="Fechar"
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveGoal} className="mt-4 space-y-3.5">
+      <Modal
+        open={goalModalOpen}
+        onClose={() => setGoalModalOpen(false)}
+        title={editingGoal ? "Editar caixinha" : "Nova caixinha"}
+        size="md"
+        mobileVariant="sheet"
+        preventClose={savingGoal}
+      >
+            <form onSubmit={handleSaveGoal} className="space-y-3.5">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   Nome da caixinha
@@ -1994,7 +2035,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   value={goalName}
                   onChange={(e) => setGoalName(e.target.value)}
                   placeholder="Ex.: Reserva de Emergência, Viagem, Reforma"
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
 
@@ -2009,7 +2050,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                     value={goalTargetAmount}
                     onChange={(e) => setGoalTargetAmount(e.target.value)}
                     placeholder="Sem meta"
-                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
                 <div className="min-w-0">
@@ -2020,7 +2061,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                     type="date"
                     value={goalTargetDate}
                     onChange={(e) => setGoalTargetDate(e.target.value)}
-                    className="h-10 w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -2079,30 +2120,19 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                 </div>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* MODAL: NEW MOVEMENT (DEPOSIT | WITHDRAWAL | TRANSFER | YIELD) */}
-      {movementModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-          <div className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                Movimentar caixinha
-              </h2>
-              <button
-                type="button"
-                onClick={() => setMovementModalOpen(false)}
-                aria-label="Fechar"
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
+      <Modal
+        open={movementModalOpen}
+        onClose={() => setMovementModalOpen(false)}
+        title="Movimentar caixinha"
+        size="md"
+        mobileVariant="sheet"
+        preventClose={savingMovement}
+      >
             {/* 4-mode single-row selector */}
-            <div className="mt-3 grid grid-cols-4 gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-950/60">
+            <div className="grid grid-cols-4 gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-950/60">
               {(
                 [
                   { id: "DEPOSIT", label: "Aporte" },
@@ -2136,7 +2166,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   required
                   value={movGoalId}
                   onChange={(e) => setMovGoalId(e.target.value)}
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="">Selecione...</option>
                   {modalGoalOptions.map((g) => (
@@ -2171,7 +2201,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                       value={quickVehicleName}
                       onChange={(e) => setQuickVehicleName(e.target.value)}
                       placeholder="Ex.: Tesouro Selic 2031"
-                      className="h-9 min-w-0 flex-1 rounded-xl border border-brand-300 bg-white px-3 text-xs text-slate-900 outline-none dark:border-brand-800 dark:bg-slate-800 dark:text-slate-100"
+                      className="h-9 min-w-0 flex-1 rounded-xl border border-brand-300 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none dark:border-brand-800 dark:bg-slate-800 dark:text-slate-100"
                     />
                     <button
                       type="button"
@@ -2189,7 +2219,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   required
                   value={movVehicleId}
                   onChange={(e) => setMovVehicleId(e.target.value)}
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="">Selecione...</option>
                   {modalVehicleOptions.map((v) => (
@@ -2211,7 +2241,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                       required
                       value={movDestGoalId}
                       onChange={(e) => setMovDestGoalId(e.target.value)}
-                      className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     >
                       <option value="">Selecione...</option>
                       {modalGoalOptions.map((g) => (
@@ -2231,7 +2261,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                       required
                       value={movDestVehicleId}
                       onChange={(e) => setMovDestVehicleId(e.target.value)}
-                      className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     >
                       <option value="">Selecione...</option>
                       {modalVehicleOptions.map((v) => (
@@ -2261,7 +2291,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                     placeholder={
                       movementMode === "YIELD_ADJUSTMENT" ? "Ex.: 45,20 ou -10" : "500,00"
                     }
-                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
                 <div className="min-w-0">
@@ -2273,7 +2303,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                     required
                     value={movDate}
                     onChange={(e) => setMovDate(e.target.value)}
-                    className="h-10 w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-10 w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -2287,7 +2317,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   value={movNotes}
                   onChange={(e) => setMovNotes(e.target.value)}
                   placeholder="Ex.: Aporte do mês, troca de título..."
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
 
@@ -2308,29 +2338,18 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* MODAL: VEHICLE CREATE / EDIT */}
-      {vehicleModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-          <div className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {editingVehicle ? "Editar produto" : "Novo produto de custódia"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setVehicleModalOpen(false)}
-                aria-label="Fechar"
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveVehicle} className="mt-4 space-y-3.5">
+      <Modal
+        open={vehicleModalOpen}
+        onClose={() => setVehicleModalOpen(false)}
+        title={editingVehicle ? "Editar produto" : "Novo produto de custódia"}
+        size="md"
+        mobileVariant="sheet"
+        preventClose={savingVehicle}
+      >
+            <form onSubmit={handleSaveVehicle} className="space-y-3.5">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   Nome do título / CDB
@@ -2341,7 +2360,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   value={vehicleName}
                   onChange={(e) => setVehicleName(e.target.value)}
                   placeholder="Ex.: Tesouro Selic 2031, CDB Inter"
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
 
@@ -2354,7 +2373,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   value={vehicleInstitution}
                   onChange={(e) => setVehicleInstitution(e.target.value)}
                   placeholder="Ex.: Inter, Itaú, XP, Tesouro Direto"
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
 
@@ -2387,225 +2406,66 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
-      {/* MODAL: EMERGENCY RESERVE CALCULATOR */}
+      {/* MODAL: EMERGENCY RESERVE CALCULATOR (lazy-loaded) */}
       {calcModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4 dark:bg-slate-950/70">
-          <div className="max-h-[92vh] w-full max-w-lg overflow-x-hidden overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Shield className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                  Calculadora da Reserva de Emergência
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCalcModalOpen(false)}
-                aria-label="Fechar"
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-4 space-y-4">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  Gasto mensal médio (R$)
-                </label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={calcMonthlyExpense}
-                  onChange={(e) => setCalcMonthlyExpense(e.target.value)}
-                  placeholder="20000"
-                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    Eventos para proteger (meta = maior cenário)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={addCalculatorScenario}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:underline dark:text-teal-400"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Cenário
-                  </button>
-                </div>
-
-                {calcScenarios.map((scenario, idx) => {
-                  const evaluated = liveCalcPreview.scenarios[idx];
-                  return (
-                    <div
-                      key={scenario.id}
-                      className="space-y-2 rounded-xl border border-slate-200/80 p-3 dark:border-slate-800"
-                    >
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          value={scenario.label}
-                          onChange={(e) =>
-                            setCalcScenarios((prev) =>
-                              prev.map((s, i) =>
-                                i === idx ? { ...s, label: e.target.value } : s
-                              )
-                            )
-                          }
-                          className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                        />
-                        {calcScenarios.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setCalcScenarios((prev) =>
-                                prev.filter((_, i) => i !== idx)
-                              )
-                            }
-                            aria-label="Remover cenário"
-                            className="rounded-lg p-1 text-slate-400 hover:text-rose-600"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <select
-                          value={scenario.mode}
-                          onChange={(e) => {
-                            const nextMode = e.target.value as "MONTHS" | "FIXED";
-                            setCalcScenarios((prev) =>
-                              prev.map((s, i) =>
-                                i === idx
-                                  ? {
-                                      ...s,
-                                      mode: nextMode,
-                                      months: nextMode === "MONTHS" ? (s.months ?? 6) : null,
-                                      fixedAmount:
-                                        nextMode === "FIXED"
-                                          ? (s.fixedAmount ?? 0)
-                                          : null,
-                                    }
-                                  : s
-                              )
-                            );
-                          }}
-                          className="h-8 min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                        >
-                          <option value="MONTHS">Meses de gasto</option>
-                          <option value="FIXED">Valor fixo (R$)</option>
-                        </select>
-
-                        {scenario.mode === "MONTHS" ? (
-                          <input
-                            type="number"
-                            min={0}
-                            max={120}
-                            value={scenario.months ?? 0}
-                            onChange={(e) =>
-                              setCalcScenarios((prev) =>
-                                prev.map((s, i) =>
-                                  i === idx
-                                    ? { ...s, months: Number(e.target.value) || 0 }
-                                    : s
-                                )
-                              )
-                            }
-                            className="h-8 w-20 min-w-0 rounded-lg border border-slate-200 bg-white px-2 font-mono text-xs text-slate-900 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                          />
-                        ) : (
-                          <input
-                            type="number"
-                            min={0}
-                            step="100"
-                            value={scenario.fixedAmount ?? 0}
-                            onChange={(e) =>
-                              setCalcScenarios((prev) =>
-                                prev.map((s, i) =>
-                                  i === idx
-                                    ? {
-                                        ...s,
-                                        fixedAmount: Number(e.target.value) || 0,
-                                      }
-                                    : s
-                                )
-                              )
-                            }
-                            className="h-8 w-28 min-w-0 rounded-lg border border-slate-200 bg-white px-2 font-mono text-xs text-slate-900 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                          />
-                        )}
-
-                        <CopyableValue
-                          value={evaluated?.computedAmountBRL ?? 0}
-                          display={maskBRL(
-                            evaluated?.computedAmountBRL ?? 0,
-                            isPrivate
-                          )}
-                          isPrivate={isPrivate}
-                          label={scenario.label || "Cenário da reserva"}
-                          className="ml-auto font-mono text-xs font-bold text-slate-800 tabular-nums dark:text-slate-200"
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="flex items-center justify-between rounded-xl border border-teal-200 bg-teal-50/70 px-3.5 py-3 dark:border-teal-900/60 dark:bg-teal-950/30">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-                  <span className="text-xs font-semibold text-teal-900 dark:text-teal-200">
-                    Valor máximo da reserva
-                  </span>
-                </div>
-                <CopyableValue
-                  value={liveCalcPreview.recommendedTargetBRL}
-                  display={maskBRL(
-                    liveCalcPreview.recommendedTargetBRL,
-                    isPrivate
-                  )}
-                  isPrivate={isPrivate}
-                  label="Valor máximo da reserva"
-                  className="font-mono text-base font-bold text-teal-800 tabular-nums dark:text-teal-300"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => handleSaveReserveCalculator(false)}
-                  disabled={savingCalc}
-                  className="h-9 rounded-xl border border-slate-200 px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                >
-                  Salvar cálculo
-                </button>
-                {summary.emergencyReserveGoal && (
-                  <button
-                    type="button"
-                    onClick={() => handleSaveReserveCalculator(true)}
-                    disabled={
-                      savingCalc || liveCalcPreview.recommendedTargetBRL <= 0
-                    }
-                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-teal-600 px-4 text-xs font-semibold text-white hover:bg-teal-700 disabled:opacity-60"
-                  >
-                    <Wallet className="h-3.5 w-3.5" />
-                    Aplicar na Reserva
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+        <SavingsReserveCalculatorModal
+          open={calcModalOpen}
+          onClose={() => setCalcModalOpen(false)}
+          savingCalc={savingCalc}
+          calcMonthlyExpense={calcMonthlyExpense}
+          onChangeMonthlyExpense={setCalcMonthlyExpense}
+          calcScenarios={calcScenarios}
+          onChangeScenarios={setCalcScenarios}
+          hasEmergencyReserveGoal={Boolean(summary.emergencyReserveGoal)}
+          isPrivate={isPrivate}
+          onSave={handleSaveReserveCalculator}
+        />
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteGoal)}
+        onClose={() => setConfirmDeleteGoal(null)}
+        onConfirm={() => {
+          if (confirmDeleteGoal) {
+            void executeDeleteGoal(confirmDeleteGoal);
+          }
+        }}
+        title="Excluir caixinha?"
+        description={
+          confirmDeleteGoal
+            ? `Excluir a caixinha "${confirmDeleteGoal.name}"?`
+            : ""
+        }
+        confirmLabel="Excluir"
+        tone="danger"
+        loading={deletingGoal}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteMovement)}
+        onClose={() => setConfirmDeleteMovement(null)}
+        onConfirm={() => {
+          if (confirmDeleteMovement) {
+            void executeDeleteMovement(confirmDeleteMovement);
+          }
+        }}
+        title="Excluir movimentação?"
+        description={
+          confirmDeleteMovement
+            ? confirmDeleteMovement.transferGroupId
+              ? "Esta movimentação faz parte de uma transferência. Excluir os dois lados da transferência?"
+              : `Excluir ${SAVINGS_MOVEMENT_TYPE_LABELS[confirmDeleteMovement.type].toLowerCase()} de ${confirmDeleteMovement.goalName}?`
+            : ""
+        }
+        confirmLabel="Excluir"
+        tone="danger"
+        loading={
+          Boolean(confirmDeleteMovement) &&
+          deletingMovementId === confirmDeleteMovement?.id
+        }
+      />
     </div>
   );
 }

@@ -21,10 +21,18 @@ import {
 } from "@/lib/domain/pension-projection";
 import { formatPct } from "@/lib/domain/types";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
+import { PrivacyMaskedField } from "@/components/privacy-masked-field";
 import { useTheme } from "@/components/theme-provider";
+import {
+  ZoomableChartContainer,
+  useChartZoom,
+} from "@/components/zoomable-chart";
 import { MASKED_COMPACT, maskBRL } from "@/lib/privacy";
 import { getThemeDefinition } from "@/lib/themes";
 import { cn } from "@/lib/utils";
+
+const getSimRangeLabel = (pt: PensionProjectionYearPoint) =>
+  String(pt.calendarYear);
 
 interface PensionSimulatorTabProps {
   initialBalanceBRL: number;
@@ -79,7 +87,7 @@ function SimulatorTooltip({
           <span className="text-slate-500 dark:text-slate-400">
             Líquido est.:
           </span>
-          <span className="font-bold text-cyan-700 dark:text-cyan-400">
+          <span className="font-bold text-pension-700 dark:text-pension-400">
             {maskBRL(net, isPrivate)}
           </span>
         </div>
@@ -172,6 +180,10 @@ export function PensionSimulatorTab({
   );
 
   const { summary, points } = result;
+  const simZoom = useChartZoom(points, {
+    resetKey: `${horizonYears}-${valueBasis}`,
+    getRangeLabel: getSimRangeLabel,
+  });
   const totalRealComposition = Math.max(
     1,
     summary.totalEmployeeRealBRL +
@@ -210,7 +222,11 @@ export function PensionSimulatorTab({
                 : summary.finalNominalNetBRL,
               isPrivate
             ),
-            icon: <Sparkles className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />,
+            copyValue:
+              valueBasis === "REAL"
+                ? summary.finalRealNetBRL
+                : summary.finalNominalNetBRL,
+            icon: <Sparkles className="h-3.5 w-3.5 text-pension-600 dark:text-pension-400" />,
             subtext: `Bruto: ${maskBRL(
               valueBasis === "REAL"
                 ? summary.finalRealGrossBRL
@@ -229,6 +245,10 @@ export function PensionSimulatorTab({
                 : summary.estimatedMonthlyNetIncomeNominalBRL,
               isPrivate
             ),
+            copyValue:
+              valueBasis === "REAL"
+                ? summary.estimatedMonthlyNetIncomeRealBRL
+                : summary.estimatedMonthlyNetIncomeNominalBRL,
             icon: <Coins className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />,
             subtext:
               valueBasis === "REAL"
@@ -287,42 +307,66 @@ export function PensionSimulatorTab({
             <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Saldo inicial (R$)
             </label>
-            <input
-              type="number"
-              min={0}
-              step={1000}
-              value={initialBalance}
-              onChange={(e) => setInitialBalance(Math.max(0, Number(e.target.value) || 0))}
-              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-            />
+            <PrivacyMaskedField
+              isPrivate={isPrivate}
+              label="Saldo inicial (R$)"
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            >
+              <input
+                type="number"
+                min={0}
+                step={1000}
+                value={initialBalance}
+                onChange={(e) =>
+                  setInitialBalance(Math.max(0, Number(e.target.value) || 0))
+                }
+                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+            </PrivacyMaskedField>
           </div>
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Seu aporte / mês (R$)
             </label>
-            <input
-              type="number"
-              min={0}
-              step={100}
-              value={monthlyEmployee}
-              onChange={(e) => setMonthlyEmployee(Math.max(0, Number(e.target.value) || 0))}
-              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-            />
+            <PrivacyMaskedField
+              isPrivate={isPrivate}
+              label="Seu aporte / mês (R$)"
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            >
+              <input
+                type="number"
+                min={0}
+                step={100}
+                value={monthlyEmployee}
+                onChange={(e) =>
+                  setMonthlyEmployee(Math.max(0, Number(e.target.value) || 0))
+                }
+                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+            </PrivacyMaskedField>
           </div>
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Match empresa / mês (R$)
             </label>
-            <input
-              type="number"
-              min={0}
-              step={100}
-              value={monthlyEmployer}
-              onChange={(e) => setMonthlyEmployer(Math.max(0, Number(e.target.value) || 0))}
-              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-            />
+            <PrivacyMaskedField
+              isPrivate={isPrivate}
+              label="Match empresa / mês (R$)"
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            >
+              <input
+                type="number"
+                min={0}
+                step={100}
+                value={monthlyEmployer}
+                onChange={(e) =>
+                  setMonthlyEmployer(Math.max(0, Number(e.target.value) || 0))
+                }
+                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+            </PrivacyMaskedField>
           </div>
 
           <div>
@@ -336,7 +380,7 @@ export function PensionSimulatorTab({
               max={30}
               value={annualReturnPct}
               onChange={(e) => setAnnualReturnPct(Number(e.target.value) || 0)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </div>
 
@@ -351,7 +395,7 @@ export function PensionSimulatorTab({
               max={20}
               value={annualInflationPct}
               onChange={(e) => setAnnualInflationPct(Number(e.target.value) || 0)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </div>
         </div>
@@ -384,7 +428,7 @@ export function PensionSimulatorTab({
               aria-label="Modalidade"
               value={planType}
               onChange={(e) => setPlanType(e.target.value as PensionPlanTypeKey)}
-              className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-base sm:text-sm font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
             >
               <option value="PGBL">PGBL</option>
               <option value="VGBL">VGBL</option>
@@ -396,7 +440,7 @@ export function PensionSimulatorTab({
               onChange={(e) =>
                 setTaxRegime(e.target.value as PensionTaxRegimeKey)
               }
-              className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-base sm:text-sm font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
             >
               <option value="REGRESSIVE">Regressivo (35%→10%)</option>
               <option value="PROGRESSIVE">Progressivo (15% ref.)</option>
@@ -439,10 +483,35 @@ export function PensionSimulatorTab({
           </div>
         </div>
 
-        <div className="h-64 w-full sm:h-72">
+        <ZoomableChartContainer
+          containerRef={simZoom.containerRef}
+          isZoomed={simZoom.isZoomed}
+          isInteracting={simZoom.isInteracting}
+          rangeLabel={simZoom.rangeLabel}
+          onResetZoom={simZoom.resetZoom}
+          mobileReadout={
+            points.length > 0 ? (
+              <div className="mb-2 flex items-center justify-between rounded-xl border border-slate-200/70 bg-slate-50/70 px-3 py-1.5 text-[11px] dark:border-slate-800 dark:bg-slate-800/40">
+                <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
+                  {points[points.length - 1].calendarYear}
+                </span>
+                <span className="font-mono font-bold text-slate-900 tabular-nums dark:text-slate-100">
+                  Líq.{" "}
+                  {maskBRL(
+                    valueBasis === "REAL"
+                      ? points[points.length - 1].realNetBalanceBRL
+                      : points[points.length - 1].nominalNetBalanceBRL,
+                    isPrivate
+                  )}
+                </span>
+              </div>
+            ) : null
+          }
+          className="h-64 w-full sm:h-72"
+        >
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart
-              data={points}
+              data={simZoom.visibleData}
               margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
             >
               <defs>
@@ -516,7 +585,7 @@ export function PensionSimulatorTab({
               />
             </AreaChart>
           </ResponsiveContainer>
-        </div>
+        </ZoomableChartContainer>
 
         {/* Composition Bar */}
         <div className="mt-4 border-t border-slate-100 pt-3.5 dark:border-slate-800">
@@ -535,7 +604,7 @@ export function PensionSimulatorTab({
               title={`Match empresa: ${formatPct(employerSharePct, 1)}`}
             />
             <div
-              className="h-full bg-cyan-500"
+              className="h-full bg-pension-500"
               style={{ width: `${interestSharePct}%` }}
               title={`Juros compostos: ${formatPct(interestSharePct, 1)}`}
             />
@@ -561,10 +630,10 @@ export function PensionSimulatorTab({
             </div>
             <div className="flex items-center justify-between gap-2 sm:justify-start">
               <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-                <span className="h-2.5 w-2.5 rounded-xs bg-cyan-500" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-pension-500" />
                 Juros compostos ({formatPct(interestSharePct, 0)})
               </span>
-              <span className="font-mono font-semibold text-cyan-700 tabular-nums dark:text-cyan-400">
+              <span className="font-mono font-semibold text-pension-700 tabular-nums dark:text-pension-400">
                 {maskBRL(Math.max(0, summary.totalInterestRealBRL), isPrivate)}
               </span>
             </div>

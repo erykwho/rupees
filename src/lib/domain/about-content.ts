@@ -717,7 +717,7 @@ export function getAboutResourcesCatalog(): AboutResourceDoc[] {
       bullets: [
         `${themeCount} temas salvos localmente no dispositivo: ${themeNames}.`,
         "Cores semânticas consistentes em gráficos, classes de ativos e barra do navegador PWA.",
-        "Toque em valores no Controle do Mês, Caixinhas e seus widgets da Home para copiar o número limpo (ex.: 1234,56) sem interferir na ordenação por arraste.",
+        "Toque em valores no Controle do Mês, Caixinhas, Longo Prazo e widgets da Home para copiar o número limpo (ex.: 1234,56) sem interferir na ordenação por arraste.",
         "Modo Privacidade mascara valores monetários em todas as telas e bloqueia a cópia rápida enquanto ativo (os exemplos didáticos desta página usam apenas valores fictícios).",
       ],
       routes: [
@@ -755,7 +755,7 @@ export function getAboutResourcesCatalog(): AboutResourceDoc[] {
         "Consulte seus números, rode simuladores locais e registre movimentações do dia a dia mesmo em elevadores, metrô ou modo avião — com sincronização automática protegida contra duplicidades.",
       bullets: [
         "Service Worker e cache por usuário pré-carregam automaticamente em segundo plano todas as 13 telas de consulta do app ao abrir no Wi-Fi/4G (priorizando Início, Mês, Caixinhas, Carteira e Aporte), sem precisar visitá-las antes.",
-        "Simuladores de Plano de Aporte (Compra e IR), Proventos, Previdência, Projeções e esta página funcionam 100% no navegador com o último snapshot salvo.",
+        "Simuladores de Plano de Aporte (Compra e IR), Proventos, Previdência, Projeção de Longo Prazo e esta página funcionam no navegador com o último snapshot salvo (em Evolução, a aba Projeção RF e o filtro opcional de Previdência carregam sob demanda quando online ou via última consulta salva).",
         "Fila offline (Outbox) para ações do dia a dia no Controle do Mês, Caixinhas e Lançamentos, com preview imediato, respeito ao Modo Privacidade e proteção de idempotência no servidor.",
         "Integração fail-closed com o Bloqueio do App: mantém acesso durante a janela ativa e oculta imediatamente os dados em cache se o tempo expirar offline, além de painel de controle em Configurações.",
       ],

@@ -13,13 +13,15 @@ import type {
 
 export const dynamic = "force-dynamic";
 
+const INITIAL_PAGE_SIZE = 50;
+
 export default async function LancamentosPage(props: {
   searchParams: Promise<{ novo?: string }>;
 }) {
   const user = await requireUser();
   const searchParams = await props.searchParams;
 
-  const [txRows, assetRows] = await Promise.all([
+  const [txRows, totalCount, assetRows] = await Promise.all([
     prisma.transaction.findMany({
       where: { userId: user.id },
       include: {
@@ -35,7 +37,11 @@ export default async function LancamentosPage(props: {
           },
         },
       },
-      orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+      orderBy: [{ date: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+      take: INITIAL_PAGE_SIZE + 1,
+    }),
+    prisma.transaction.count({
+      where: { userId: user.id },
     }),
     prisma.asset.findMany({
       where: { userId: user.id },
@@ -51,7 +57,15 @@ export default async function LancamentosPage(props: {
     }),
   ]);
 
-  const initialTransactions: TransactionRow[] = txRows.map((t) => ({
+  const initialHasMore = txRows.length > INITIAL_PAGE_SIZE;
+  const pageRows = initialHasMore ? txRows.slice(0, INITIAL_PAGE_SIZE) : txRows;
+  const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
+  const initialNextCursor =
+    initialHasMore && lastRow
+      ? `${lastRow.date.toISOString()}_${lastRow.createdAt.toISOString()}_${lastRow.id}`
+      : null;
+
+  const initialTransactions: TransactionRow[] = pageRows.map((t) => ({
     id: t.id,
     assetId: t.assetId,
     date: t.date.toISOString(),
@@ -89,6 +103,9 @@ export default async function LancamentosPage(props: {
   return (
     <TransactionsManager
       initialTransactions={initialTransactions}
+      initialTotalCount={totalCount}
+      initialHasMore={initialHasMore}
+      initialNextCursor={initialNextCursor}
       assets={assets}
       openNewByDefault={searchParams.novo === "1"}
     />

@@ -1,4 +1,4 @@
-import YahooFinance from "yahoo-finance2";
+import { getYahooFinanceClient } from "@/lib/yahoo-client";
 import {
   type DividendDataSourceKey,
   type DividendEventTypeKey,
@@ -18,9 +18,7 @@ const B3_HISTORY_PAGE_SIZE = 100;
 const B3_USER_AGENT =
   "Mozilla/5.0 (compatible; RupeesPortfolioTracker/1.0; +https://rupees-two.vercel.app)";
 
-const yahooFinance = new YahooFinance({
-  suppressNotices: ["yahooSurvey"],
-});
+const yahooFinance = getYahooFinanceClient();
 
 export interface DividendProviderResult {
   symbol: string;

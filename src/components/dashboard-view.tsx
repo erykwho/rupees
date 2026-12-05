@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -17,7 +17,7 @@ import type {
 } from "@/lib/domain/dashboard-config";
 import type { DividendHomeSummary } from "@/lib/domain/dividends";
 import type { PensionHomeSummary } from "@/lib/domain/pension";
-import type { SavingsSummary } from "@/lib/domain/savings";
+import type { SavingsHomeSummary } from "@/lib/savings-loader";
 import {
   formatBRL,
   isVariableIncomeClass,
@@ -43,13 +43,12 @@ import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import { resilientFetch } from "@/lib/offline/resilient-fetch";
-import { usePersistOfflineSnapshot } from "@/lib/offline/snapshot-hooks";
 import { cn } from "@/lib/utils";
 
 interface DashboardViewProps {
   config: DashboardConfig;
   initialPortfolioSummary: PortfolioSummary | null;
-  savingsSummary: SavingsSummary | null;
+  savingsSummary: SavingsHomeSummary | null;
   monthlySummary: MonthlyBudgetHomeSummary | null;
   dividendsSummary?: DividendHomeSummary | null;
   pensionSummary?: PensionHomeSummary | null;
@@ -64,9 +63,10 @@ export function DashboardView({
   pensionSummary = null,
 }: DashboardViewProps) {
   const router = useRouter();
+  const [, startRefreshTransition] = useTransition();
   const { theme } = useTheme();
   const { isPrivate } = usePrivacy();
-  const { userId, isOffline } = useNetworkStatus();
+  const { isOffline } = useNetworkStatus();
 
   const [overridePortfolio, setOverridePortfolio] = useState<{
     base: PortfolioSummary | null;
@@ -78,14 +78,6 @@ export function DashboardView({
     overridePortfolio && overridePortfolio.base === initialPortfolioSummary
       ? overridePortfolio.value
       : initialPortfolioSummary;
-
-  usePersistOfflineSnapshot(userId, "home-summary", {
-    portfolioSummary,
-    savingsSummary,
-    monthlySummary,
-    dividendsSummary,
-    pensionSummary,
-  });
 
   const activeWidgets = useMemo(
     () => config.widgets.filter((widget) => widget.enabled),
@@ -116,8 +108,11 @@ export function DashboardView({
             });
           }
         }
+      } else {
+        startRefreshTransition(() => {
+          router.refresh();
+        });
       }
-      router.refresh();
     } catch {
       // Surface via global NetworkStatusBar
     } finally {

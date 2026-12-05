@@ -86,6 +86,16 @@ async function loadPortfolioInternal(
       }),
       prisma.transaction.findMany({
         where: { userId },
+        select: {
+          id: true,
+          assetId: true,
+          date: true,
+          type: true,
+          quantity: true,
+          unitPrice: true,
+          totalAmount: true,
+          fixedIncomeRate: true,
+        },
         orderBy: [{ date: "asc" }, { createdAt: "asc" }],
       }),
     ]);
@@ -172,7 +182,7 @@ async function loadPortfolioInternal(
     totalAmount: Number(t.totalAmount),
     fixedIncomeRate:
       t.fixedIncomeRate !== null ? Number(t.fixedIncomeRate) : null,
-    notes: t.notes,
+    notes: null,
   }));
 
   const configuredFiAssetIds = new Set(

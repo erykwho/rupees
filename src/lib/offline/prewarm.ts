@@ -1,10 +1,11 @@
 /**
  * Offline cache pre-warming and Service Worker bridge utilities.
  * - Background pre-warming warms all 13 readable screens in two lightweight tiers
- *   (Tier 1: 5 core routes `/`, `/mes`, `/caixinhas`, `/carteira`, `/aporte`;
- *   Tier 2: remaining 8 screens including `/eventos`) with bounded concurrency (2),
- *   low fetch priority, missing-route detection across deploys, and a 30-minute
- *   full-refresh cooldown (respecting `saveData`, 2G/slow-2G, and user toggle).
+ *   (Tier 1: 5 core routes `/`, `/mes`, `/caixinhas`, `/carteira`, `/aporte` with
+ *   concurrency 2; Tier 2: remaining 8 screens including `/eventos` with
+ *   concurrency 1 and 200ms yield), low fetch priority, missing-route detection
+ *   across deploys, and a 30-minute full-refresh cooldown (respecting `saveData`,
+ *   2G/slow-2G, and user toggle).
  * - Manual pre-warming (triggered from `/configuracoes`) refreshes all 13 routes
  *   immediately and reports real-time progress.
  */
@@ -42,6 +43,8 @@ export const FULL_PREWARM_ROUTES = [
 
 export const PREWARM_COOLDOWN_MS = 30 * 60 * 1000;
 export const DEFAULT_PREWARM_CONCURRENCY = 2;
+export const TIER2_PREWARM_CONCURRENCY = 1;
+export const TIER2_PREWARM_YIELD_MS = 200;
 
 export interface ShouldAutoPrewarmParams {
   isOnline: boolean;
@@ -197,35 +200,42 @@ export interface PrewarmProgress {
   succeededRoutes: string[];
 }
 
-/**
- * Fetches routes as HTML documents with bounded concurrency (default 2) and low
- * priority so the Service Worker caches their full SSR HTML and `/_next/static/**`
- * subresources under `rupees-pages-<userId>-<version>` and `rupees-static-<version>`.
- *
- * Pass `markComplete: false` for single-route opportunistic caching (e.g., current
- * page on initial load) so it does not stamp `lastPrewarmAt` and skip full prewarm.
- */
-export async function prewarmOfflineRoutes(params: {
+function waitWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal?.aborted) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timerId);
+      resolve();
+    };
+    const timerId = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function runPrewarmBatch(params: {
   routes: readonly string[];
-  concurrency?: number;
-  markComplete?: boolean;
-  pauseWhenHidden?: boolean;
+  concurrency: number;
+  pauseWhenHidden: boolean;
+  interItemDelayMs: number;
   signal?: AbortSignal;
   onProgress?: (progress: PrewarmProgress) => void;
-  fetchImpl?: typeof fetch;
-}): Promise<string[]> {
+  fetchImpl: typeof fetch;
+}): Promise<{ succeeded: string[]; abortedForAuthOrNetwork: boolean }> {
   const {
     routes,
-    concurrency = DEFAULT_PREWARM_CONCURRENCY,
-    markComplete = true,
-    pauseWhenHidden = false,
+    concurrency,
+    pauseWhenHidden,
+    interItemDelayMs,
     signal,
     onProgress,
-    fetchImpl = fetch,
+    fetchImpl,
   } = params;
 
   if (routes.length === 0) {
-    return [];
+    return { succeeded: [], abortedForAuthOrNetwork: false };
   }
 
   const effectiveConcurrency = Math.max(1, Math.min(concurrency, routes.length));
@@ -305,6 +315,15 @@ export async function prewarmOfflineRoutes(params: {
           succeededRoutes: [...succeeded],
         });
       }
+
+      if (
+        interItemDelayMs > 0 &&
+        nextIndex < routes.length &&
+        !abortedForAuthOrNetwork &&
+        !signal?.aborted
+      ) {
+        await waitWithAbort(interItemDelayMs, signal);
+      }
     }
   }
 
@@ -319,10 +338,70 @@ export async function prewarmOfflineRoutes(params: {
     succeededRoutes: [...succeeded],
   });
 
+  return { succeeded, abortedForAuthOrNetwork };
+}
+
+/**
+ * Fetches routes as HTML documents with bounded concurrency (default 2) and low
+ * priority so the Service Worker caches their full SSR HTML and `/_next/static/**`
+ * subresources under `rupees-pages-<userId>-<version>` and `rupees-static-<version>`.
+ *
+ * Pass `markComplete: false` for single-route opportunistic caching (e.g., current
+ * page on initial load) so it does not stamp `lastPrewarmAt` and skip full prewarm.
+ * When `liveCachedRoutes` or `userId` is provided, real Cache Storage entries are
+ * merged into `meta.prewarm` so skipped already-cached routes never prevent
+ * `allFullRoutesCached` or the 30-minute cooldown from completing.
+ */
+export async function prewarmOfflineRoutes(params: {
+  routes: readonly string[];
+  userId?: string;
+  liveCachedRoutes?: readonly string[];
+  concurrency?: number;
+  interItemDelayMs?: number;
+  markComplete?: boolean;
+  pauseWhenHidden?: boolean;
+  signal?: AbortSignal;
+  onProgress?: (progress: PrewarmProgress) => void;
+  fetchImpl?: typeof fetch;
+}): Promise<string[]> {
+  const {
+    routes,
+    userId,
+    liveCachedRoutes,
+    concurrency = DEFAULT_PREWARM_CONCURRENCY,
+    interItemDelayMs = 0,
+    markComplete = true,
+    pauseWhenHidden = false,
+    signal,
+    onProgress,
+    fetchImpl = fetch,
+  } = params;
+
+  if (routes.length === 0) {
+    return [];
+  }
+
+  const { succeeded, abortedForAuthOrNetwork } = await runPrewarmBatch({
+    routes,
+    concurrency,
+    pauseWhenHidden,
+    interItemDelayMs,
+    signal,
+    onProgress,
+    fetchImpl,
+  });
+
   if (succeeded.length > 0) {
-    const prev = await readPrewarmMeta();
+    const [prev, freshLiveCached] = await Promise.all([
+      readPrewarmMeta(),
+      liveCachedRoutes !== undefined
+        ? Promise.resolve(liveCachedRoutes)
+        : userId
+          ? listCachedRoutesFromCacheStorage(userId)
+          : Promise.resolve<readonly string[]>([]),
+    ]);
     const merged = Array.from(
-      new Set([...prev.cachedRoutes, ...succeeded])
+      new Set([...prev.cachedRoutes, ...freshLiveCached, ...succeeded])
     ).sort();
     const allFullRoutesCached = FULL_PREWARM_ROUTES.every((r) =>
       merged.includes(r)
@@ -344,7 +423,10 @@ export async function maybeRunBackgroundPrewarm(params: {
   isOnline: boolean;
   isLockedOffline: boolean;
   connectionHint: ConnectionHint | null;
+  skipRoutes?: readonly string[];
   signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+  tier2YieldMs?: number;
 }): Promise<string[]> {
   const prewarmEnabled = readOfflinePrewarmEnabled();
   const [meta, liveCachedRoutes] = await Promise.all([
@@ -367,11 +449,92 @@ export async function maybeRunBackgroundPrewarm(params: {
     return [];
   }
 
-  return prewarmOfflineRoutes({
-    routes: routesToWarm,
-    concurrency: DEFAULT_PREWARM_CONCURRENCY,
-    markComplete: true,
-    pauseWhenHidden: true,
-    signal: params.signal,
+  const skipSet = new Set(params.skipRoutes ?? []);
+  const liveSet = liveCachedRoutes ? new Set(liveCachedRoutes) : null;
+  // Only skip a route in skipRoutes when it is genuinely present in live Cache Storage
+  // (or when live Cache Storage inspection is unavailable and it is in meta.cachedRoutes).
+  const filteredRoutes = routesToWarm.filter((route) => {
+    if (!skipSet.has(route)) return true;
+    if (liveSet) return !liveSet.has(route);
+    return !meta.cachedRoutes.includes(route);
   });
+
+  const fetchImpl = params.fetchImpl ?? fetch;
+
+  if (filteredRoutes.length === 0) {
+    const merged = Array.from(
+      new Set([...meta.cachedRoutes, ...(liveCachedRoutes ?? [])])
+    ).sort();
+    const allFullRoutesCached = FULL_PREWARM_ROUTES.every((r) =>
+      merged.includes(r)
+    );
+    if (allFullRoutesCached) {
+      await writePrewarmMeta({
+        lastPrewarmAt: new Date().toISOString(),
+        cachedRoutes: merged,
+      });
+    }
+    return [];
+  }
+
+  const coreSet = new Set<string>(CORE_PREWARM_ROUTES);
+  const tier1Routes = filteredRoutes.filter((r) => coreSet.has(r));
+  const tier2Routes = filteredRoutes.filter((r) => !coreSet.has(r));
+
+  const tier1 = await runPrewarmBatch({
+    routes: tier1Routes,
+    concurrency: DEFAULT_PREWARM_CONCURRENCY,
+    pauseWhenHidden: true,
+    interItemDelayMs: 0,
+    signal: params.signal,
+    fetchImpl,
+  });
+
+  let tier2 = {
+    succeeded: [] as string[],
+    abortedForAuthOrNetwork: false,
+  };
+  if (
+    !tier1.abortedForAuthOrNetwork &&
+    !params.signal?.aborted &&
+    tier2Routes.length > 0
+  ) {
+    tier2 = await runPrewarmBatch({
+      routes: tier2Routes,
+      concurrency: TIER2_PREWARM_CONCURRENCY,
+      pauseWhenHidden: true,
+      interItemDelayMs: params.tier2YieldMs ?? TIER2_PREWARM_YIELD_MS,
+      signal: params.signal,
+      fetchImpl,
+    });
+  }
+
+  const allSucceeded = [...tier1.succeeded, ...tier2.succeeded];
+  const aborted =
+    tier1.abortedForAuthOrNetwork ||
+    tier2.abortedForAuthOrNetwork ||
+    Boolean(params.signal?.aborted);
+
+  if (allSucceeded.length > 0) {
+    const prev = await readPrewarmMeta();
+    const merged = Array.from(
+      new Set([
+        ...prev.cachedRoutes,
+        ...(liveCachedRoutes ?? []),
+        ...allSucceeded,
+      ])
+    ).sort();
+    const allFullRoutesCached = FULL_PREWARM_ROUTES.every((r) =>
+      merged.includes(r)
+    );
+    await writePrewarmMeta({
+      lastPrewarmAt:
+        !aborted && allFullRoutesCached
+          ? new Date().toISOString()
+          : prev.lastPrewarmAt,
+      cachedRoutes: merged,
+    });
+  }
+
+  return allSucceeded;
 }

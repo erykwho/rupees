@@ -12,6 +12,7 @@ import {
   computeCheckingBalanceDelta,
   formatMonthShortPtBR,
 } from "@/lib/domain/monthly-budget";
+import { withIdempotency } from "@/lib/idempotency";
 import { invalidateUserSavingsCaches } from "@/lib/server-cache";
 
 const executeToSavingsSchema = z.object({
@@ -38,6 +39,12 @@ export async function POST(
   try {
     const user = await requireUser();
     const { itemId } = await context.params;
+
+    return await withIdempotency({
+      userId: user.id,
+      request,
+      endpoint: `POST /api/monthly-budget/allocations/${itemId}/execute-to-savings`,
+      handler: async () => {
     const body = await request.json();
     const parsed = executeToSavingsSchema.safeParse(body);
 
@@ -222,6 +229,8 @@ export async function POST(
       },
       { status: 201 }
     );
+      },
+    });
   } catch (err) {
     const authRes = authErrorResponse(err);
     if (authRes) return authRes;

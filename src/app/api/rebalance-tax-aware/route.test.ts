@@ -28,7 +28,7 @@ vi.mock("@/lib/auth", () => ({
 }));
 
 vi.mock("@/lib/portfolio-loader", () => ({
-  loadUserPortfolio: loadUserPortfolioMock,
+  loadCachedUserPortfolio: loadUserPortfolioMock,
 }));
 
 vi.mock("@/lib/domain/calculations", () => ({

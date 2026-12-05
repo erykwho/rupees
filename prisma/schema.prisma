@@ -326,6 +326,7 @@ model AuditEvent {
   createdAt      DateTime        @default(now())
 
   @@index([userId, createdAt])
+  @@index([userId, entityId, createdAt])
   @@index([userId, entityType, entityId, createdAt])
   @@index([revertsEventId])
 }
@@ -389,7 +390,6 @@ model SavingsVehicle {
   movements   SavingsMovement[]
 
   @@unique([userId, name])
-  @@index([userId, isArchived])
   @@index([userId, isArchived, sortOrder])
 }
 
@@ -412,6 +412,7 @@ model SavingsMovement {
 
   @@unique([userId, externalKey])
   @@index([userId, date])
+  @@index([userId, goalId, date])
   @@index([goalId, date])
   @@index([vehicleId])
   @@index([transferGroupId])
@@ -442,7 +443,6 @@ model MonthlyBudget {
   allocations     MonthlyAllocation[]
 
   @@unique([userId, year, month])
-  @@index([userId, year, month])
 }
 
 model MonthlyIncome {

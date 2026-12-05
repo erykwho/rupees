@@ -33,6 +33,7 @@ import {
   extractProjectionBaseline,
 } from "@/lib/domain/long-term-projection";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
+import { PrivacyMaskedField } from "@/components/privacy-masked-field";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import {
@@ -209,11 +210,13 @@ function ProjectionMobileReadout({
 interface LongTermProjectionViewProps {
   evolutionData: EvolutionData;
   benchmarks: BenchmarkRates;
+  onRequestPensionSeries?: () => void;
 }
 
 export function LongTermProjectionView({
   evolutionData,
   benchmarks,
+  onRequestPensionSeries,
 }: LongTermProjectionViewProps) {
   const { themeDefinition } = useTheme();
   const { isPrivate } = usePrivacy();
@@ -422,13 +425,19 @@ export function LongTermProjectionView({
                   <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     Patrimônio inicial (R$)
                   </span>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={initialValueInput}
-                    onChange={(e) => setInitialValueOverride(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
-                  />
+                  <PrivacyMaskedField
+                    isPrivate={isPrivate}
+                    label="Patrimônio inicial (R$)"
+                    className="mt-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-semibold tabular-nums text-slate-900 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100"
+                  >
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={initialValueInput}
+                      onChange={(e) => setInitialValueOverride(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-base sm:text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                    />
+                  </PrivacyMaskedField>
                 </label>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1">
                   <button
@@ -447,11 +456,17 @@ export function LongTermProjectionView({
                   {evolutionData.hasPensionData && (
                     <button
                       type="button"
-                      onClick={() => setIncludePension((prev) => !prev)}
+                      onClick={() => {
+                        const next = !includePension;
+                        setIncludePension(next);
+                        if (next) {
+                          onRequestPensionSeries?.();
+                        }
+                      }}
                       className={cn(
                         "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition",
                         includePension
-                          ? "bg-cyan-100 text-cyan-800 dark:bg-cyan-950/70 dark:text-cyan-300"
+                          ? "bg-pension-100 text-pension-800 dark:bg-pension-950/70 dark:text-pension-300"
                           : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"
                       )}
                     >
@@ -468,15 +483,21 @@ export function LongTermProjectionView({
                   <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     Aporte mensal (R$)
                   </span>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={monthlyContributionInput}
-                    onChange={(e) =>
-                      setMonthlyContributionOverride(e.target.value)
-                    }
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
-                  />
+                  <PrivacyMaskedField
+                    isPrivate={isPrivate}
+                    label="Aporte mensal (R$)"
+                    className="mt-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-semibold tabular-nums text-slate-900 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100"
+                  >
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={monthlyContributionInput}
+                      onChange={(e) =>
+                        setMonthlyContributionOverride(e.target.value)
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-base sm:text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                    />
+                  </PrivacyMaskedField>
                 </label>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1">
                   {CONTRIBUTION_AVERAGE_WINDOWS.map((win) => {
@@ -513,7 +534,7 @@ export function LongTermProjectionView({
                     inputMode="decimal"
                     value={annualReturnInput}
                     onChange={(e) => setAnnualReturnOverride(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-base sm:text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
                   />
                 </label>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1">
@@ -589,7 +610,7 @@ export function LongTermProjectionView({
                     inputMode="decimal"
                     value={annualInflationInput}
                     onChange={(e) => setAnnualInflationOverride(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-base sm:text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
                   />
                 </label>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1">

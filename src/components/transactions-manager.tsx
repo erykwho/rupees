@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowDownLeft,
@@ -11,7 +11,6 @@ import {
   Search,
   SlidersHorizontal,
   Trash2,
-  X,
 } from "lucide-react";
 import {
   ALL_ASSET_CLASSES,
@@ -21,21 +20,21 @@ import {
   FIXED_INCOME_INDEX_LABELS,
   type FixedIncomeIndexKey,
   type TransactionTypeKey,
-  formatCurrency,
   isFixedIncomeClass,
 } from "@/lib/domain/types";
+import { getTodayLocalDateISO } from "@/lib/formatters";
 import { useNetworkStatus } from "@/components/network-status-provider";
+import { CopyableValue } from "@/components/copyable-value";
 import { usePrivacy } from "@/components/privacy-provider";
-import {
-  generateOfflineId,
-  subscribeOutboxSynced,
-} from "@/lib/offline/outbox";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Modal } from "@/components/ui/modal";
+import { useToast } from "@/components/ui/toast-provider";
+import { generateOfflineId } from "@/lib/offline/outbox";
 import {
   getFriendlyNetworkErrorMessage,
   isNetworkUnavailableError,
   resilientFetch,
 } from "@/lib/offline/resilient-fetch";
-import { usePersistOfflineSnapshot } from "@/lib/offline/snapshot-hooks";
 import { maskCurrency, maskQty } from "@/lib/privacy";
 import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
 import { cn } from "@/lib/utils";
@@ -74,6 +73,9 @@ export interface SimpleAssetOption {
 
 interface TransactionsManagerProps {
   initialTransactions: TransactionRow[];
+  initialTotalCount?: number;
+  initialHasMore?: boolean;
+  initialNextCursor?: string | null;
   assets: SimpleAssetOption[];
   openNewByDefault?: boolean;
 }
@@ -90,51 +92,117 @@ interface TxFormState {
   notes: string;
 }
 
+interface PaginatedOverrideState {
+  base: TransactionRow[];
+  value: TransactionRow[];
+  hasMore: boolean;
+  nextCursor: string | null;
+  totalCount: number | null;
+}
+
 export function TransactionsManager({
   initialTransactions,
+  initialTotalCount,
+  initialHasMore = false,
+  initialNextCursor = null,
   assets,
   openNewByDefault = false,
 }: TransactionsManagerProps) {
   const router = useRouter();
+  const [, startRefreshTransition] = useTransition();
   const { isPrivate } = usePrivacy();
-  const { userId, isOffline, enqueueOfflineMutation } = useNetworkStatus();
-  const [overrideTransactions, setOverrideTransactions] = useState<{
-    base: TransactionRow[];
-    value: TransactionRow[];
-  } | null>(null);
-  const transactions =
-    overrideTransactions && overrideTransactions.base === initialTransactions
-      ? overrideTransactions.value
-      : initialTransactions;
+  const { isOffline, enqueueOfflineMutation } = useNetworkStatus();
+  const [overrideTransactions, setOverrideTransactions] =
+    useState<PaginatedOverrideState | null>(null);
 
-  usePersistOfflineSnapshot(userId, "transactions", transactions);
+  const isOverrideActive =
+    overrideTransactions !== null &&
+    overrideTransactions.base === initialTransactions;
+  const transactions = isOverrideActive
+    ? overrideTransactions.value
+    : initialTransactions;
+  const hasMoreServer = isOverrideActive
+    ? overrideTransactions.hasMore
+    : initialHasMore;
+  const nextCursorServer = isOverrideActive
+    ? overrideTransactions.nextCursor
+    : initialNextCursor;
+  const totalCount =
+    isOverrideActive && overrideTransactions.totalCount !== null
+      ? overrideTransactions.totalCount
+      : (initialTotalCount ?? transactions.length);
 
-  useEffect(() => {
-    return subscribeOutboxSynced((detail) => {
-      if (detail.pillars.includes("LONG_TERM")) {
-        void (async () => {
-          try {
-            const res = await resilientFetch("/api/transactions");
-            if (res.ok) {
-              const data = await res.json();
-              setOverrideTransactions({
-                base: initialTransactions,
-                value: data.transactions,
-              });
-            }
-          } catch {
-            // Ignore transient refresh errors
-          }
-        })();
-      }
-    });
-  }, [initialTransactions]);
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<TransactionTypeKey | "ALL">(
     "ALL"
   );
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_COUNT);
   const [expandedTxId, setExpandedTxId] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [serverFilterState, setServerFilterState] = useState<{
+    key: string;
+    items: TransactionRow[];
+    hasMore: boolean;
+    nextCursor: string | null;
+  } | null>(null);
+  const [searchingServer, setSearchingServer] = useState(false);
+
+  const hasActiveFilter = query.trim().length > 0 || typeFilter !== "ALL";
+  const shouldUseServerFilter =
+    hasActiveFilter && initialHasMore && !isOffline;
+  const activeFilterKey = `${typeFilter}::${query.trim().toLowerCase()}`;
+
+  useEffect(() => {
+    if (!shouldUseServerFilter) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setSearchingServer(true);
+      const params = new URLSearchParams({
+        limit: String(INITIAL_VISIBLE_COUNT),
+      });
+      if (typeFilter !== "ALL") {
+        params.set("type", typeFilter);
+      }
+      if (query.trim()) {
+        params.set("q", query.trim());
+      }
+
+      void resilientFetch(`/api/transactions?${params.toString()}`, {
+        signal: controller.signal,
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const data = (await res.json()) as {
+            transactions: TransactionRow[];
+            hasMore?: boolean;
+            nextCursor?: string | null;
+          };
+          if (controller.signal.aborted) return;
+          setServerFilterState({
+            key: activeFilterKey,
+            items: data.transactions,
+            hasMore: Boolean(data.hasMore),
+            nextCursor: data.nextCursor ?? null,
+          });
+        })
+        .catch(() => {
+          // Ignore aborted or transient search errors; local filter stays visible
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setSearchingServer(false);
+          }
+        });
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [shouldUseServerFilter, typeFilter, query, activeFilterKey]);
 
   const [modalOpen, setModalOpen] = useState(
     openNewByDefault && assets.length > 0
@@ -148,7 +216,7 @@ export function TransactionsManager({
 
   const [form, setForm] = useState<TxFormState>({
     assetId: "",
-    date: new Date().toISOString().slice(0, 10),
+    date: getTodayLocalDateISO(),
     type: "BUY",
     quantity: "",
     unitPrice: "",
@@ -179,7 +247,15 @@ export function TransactionsManager({
     selectedAsset !== undefined &&
     isFixedIncomeClass(selectedAsset.assetClass);
 
+  const isServerFilterMatched =
+    shouldUseServerFilter &&
+    serverFilterState !== null &&
+    serverFilterState.key === activeFilterKey;
+
   const filtered = useMemo(() => {
+    if (isServerFilterMatched && serverFilterState) {
+      return serverFilterState.items;
+    }
     const q = query.trim().toLowerCase();
     return transactions.filter((t) => {
       if (typeFilter !== "ALL" && t.type !== typeFilter) return false;
@@ -192,28 +268,98 @@ export function TransactionsManager({
       }
       return true;
     });
-  }, [transactions, query, typeFilter]);
+  }, [
+    isServerFilterMatched,
+    serverFilterState,
+    transactions,
+    query,
+    typeFilter,
+  ]);
 
   const visibleTransactions = useMemo(
     () => filtered.slice(0, visibleCount),
     [filtered, visibleCount]
   );
-  const remainingCount = Math.max(
+  const localRemainingCount = Math.max(
     0,
     filtered.length - visibleTransactions.length
   );
+  const activeHasMoreServer = isServerFilterMatched
+    ? Boolean(serverFilterState?.hasMore)
+    : !hasActiveFilter && hasMoreServer;
+  const activeNextCursor = isServerFilterMatched
+    ? (serverFilterState?.nextCursor ?? null)
+    : nextCursorServer;
+  const canLoadMore =
+    localRemainingCount > 0 || (activeHasMoreServer && !isOffline);
 
-  async function reloadTransactions() {
-    const res = await fetch("/api/transactions");
-    if (res.ok) {
-      const data = await res.json();
-      setOverrideTransactions({
-        base: initialTransactions,
-        value: data.transactions,
-      });
+  async function handleLoadMore() {
+    if (localRemainingCount > 0) {
+      setVisibleCount((prev) => prev + INITIAL_VISIBLE_COUNT);
+      return;
     }
+    if (!activeHasMoreServer || !activeNextCursor || loadingMore || isOffline) {
+      return;
+    }
+
+    setLoadingMore(true);
+    try {
+      const params = new URLSearchParams({
+        limit: String(INITIAL_VISIBLE_COUNT),
+        cursor: activeNextCursor,
+      });
+      if (isServerFilterMatched) {
+        if (typeFilter !== "ALL") params.set("type", typeFilter);
+        if (query.trim()) params.set("q", query.trim());
+      }
+      const res = await resilientFetch(`/api/transactions?${params.toString()}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        transactions: TransactionRow[];
+        hasMore?: boolean;
+        nextCursor?: string | null;
+      };
+      if (isServerFilterMatched && serverFilterState) {
+        const seenIds = new Set(serverFilterState.items.map((t) => t.id));
+        const merged = [
+          ...serverFilterState.items,
+          ...data.transactions.filter((t) => !seenIds.has(t.id)),
+        ];
+        setServerFilterState({
+          key: serverFilterState.key,
+          items: merged,
+          hasMore: Boolean(data.hasMore),
+          nextCursor: data.nextCursor ?? null,
+        });
+      } else {
+        const seenIds = new Set(transactions.map((t) => t.id));
+        const merged = [
+          ...transactions,
+          ...data.transactions.filter((t) => !seenIds.has(t.id)),
+        ];
+        setOverrideTransactions({
+          base: initialTransactions,
+          value: merged,
+          hasMore: Boolean(data.hasMore),
+          nextCursor: data.nextCursor ?? null,
+          totalCount: initialTotalCount ?? null,
+        });
+      }
+      setVisibleCount((prev) => prev + INITIAL_VISIBLE_COUNT);
+    } catch {
+      // Ignore transient pagination errors
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  // A single router.refresh() re-renders the first SSR page; the prop-synced
+  // override is discarded automatically when initialTransactions changes.
+  function reloadTransactions() {
     emitAuditHistoryChanged();
-    router.refresh();
+    startRefreshTransition(() => {
+      router.refresh();
+    });
   }
 
   function openCreateModal() {
@@ -221,7 +367,7 @@ export function TransactionsManager({
     setAssetClassFilter("ALL");
     setForm({
       assetId: "",
-      date: new Date().toISOString().slice(0, 10),
+      date: getTodayLocalDateISO(),
       type: "BUY",
       quantity: "",
       unitPrice: "",
@@ -355,6 +501,9 @@ export function TransactionsManager({
       setOverrideTransactions({
         base: initialTransactions,
         value: [optimisticRow, ...transactions],
+        hasMore: hasMoreServer,
+        nextCursor: nextCursorServer,
+        totalCount: totalCount + 1,
       });
       setModalOpen(false);
     };
@@ -402,18 +551,27 @@ export function TransactionsManager({
     }
   }
 
-  async function handleDelete(tx: TransactionRow) {
+  const { showToast } = useToast();
+  const [confirmDeleteTx, setConfirmDeleteTx] = useState<TransactionRow | null>(
+    null
+  );
+  const [deletingTx, setDeletingTx] = useState(false);
+
+  function handleDelete(tx: TransactionRow) {
     if (isOffline || tx.id.startsWith("off_")) {
-      window.alert(
-        "Remover lançamentos requer internet (para itens criados offline, descarte pela fila offline)."
-      );
+      showToast({
+        channel: "mutation",
+        kind: "info",
+        title: "Remover lançamentos requer internet",
+        detail: "Para itens criados offline, descarte pela fila offline.",
+      });
       return;
     }
-    const confirmed = window.confirm(
-      `Remover lançamento de ${tx.asset.ticker} em ${new Date(tx.date).toLocaleDateString("pt-BR")}?`
-    );
-    if (!confirmed) return;
+    setConfirmDeleteTx(tx);
+  }
 
+  async function executeDelete(tx: TransactionRow) {
+    setDeletingTx(true);
     try {
       const res = await resilientFetch(`/api/transactions/${tx.id}`, {
         method: "DELETE",
@@ -422,12 +580,29 @@ export function TransactionsManager({
         setOverrideTransactions({
           base: initialTransactions,
           value: transactions.filter((item) => item.id !== tx.id),
+          hasMore: hasMoreServer,
+          nextCursor: nextCursorServer,
+          totalCount: Math.max(0, totalCount - 1),
         });
+        setConfirmDeleteTx(null);
         emitAuditHistoryChanged();
         router.refresh();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        showToast({
+          channel: "mutation",
+          kind: "error",
+          title: data.error || "Erro ao remover lançamento.",
+        });
       }
     } catch (err) {
-      window.alert(getFriendlyNetworkErrorMessage(err));
+      showToast({
+        channel: "mutation",
+        kind: "error",
+        title: getFriendlyNetworkErrorMessage(err),
+      });
+    } finally {
+      setDeletingTx(false);
     }
   }
 
@@ -440,7 +615,8 @@ export function TransactionsManager({
             Lançamentos
           </h1>
           <span className="font-mono text-xs font-medium text-slate-400 tabular-nums dark:text-slate-500">
-            {transactions.length}
+            {hasActiveFilter ? filtered.length : totalCount}
+            {searchingServer ? "…" : ""}
           </span>
         </div>
 
@@ -495,7 +671,7 @@ export function TransactionsManager({
               setVisibleCount(INITIAL_VISIBLE_COUNT);
             }}
             placeholder="Buscar ticker ou nota..."
-            className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+            className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
           />
         </div>
       </div>
@@ -553,7 +729,7 @@ export function TransactionsManager({
                               e.stopPropagation();
                               toggleExpanded();
                             }}
-                            className="inline-flex items-center gap-1 text-left font-mono font-bold text-slate-900 focus:outline-none dark:text-slate-100"
+                            className="inline-flex items-center gap-1 text-left font-mono font-bold text-slate-900 focus-visible:ring-2 focus-visible:ring-brand-500/40 focus:outline-none dark:text-slate-100"
                           >
                             <span>{tx.asset.ticker}</span>
                             <ChevronDown
@@ -591,11 +767,12 @@ export function TransactionsManager({
                         </td>
 
                         <td className="whitespace-nowrap py-3 pl-1.5 pr-3 text-right align-top font-mono font-semibold text-slate-900 tabular-nums dark:text-slate-100">
-                          {maskCurrency(
-                            tx.totalAmount,
-                            tx.asset.currency,
-                            isPrivate
-                          )}
+                          <CopyableValue
+                            value={tx.totalAmount}
+                            currency={tx.asset.currency}
+                            isPrivate={isPrivate}
+                            label={`Total ${tx.asset.ticker}`}
+                          />
                         </td>
                       </tr>
 
@@ -621,9 +798,10 @@ export function TransactionsManager({
                                     Preço Unit.
                                   </p>
                                   <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                                    {formatCurrency(
+                                    {maskCurrency(
                                       tx.unitPrice,
-                                      tx.asset.currency
+                                      tx.asset.currency,
+                                      isPrivate
                                     )}
                                   </p>
                                 </div>
@@ -772,16 +950,21 @@ export function TransactionsManager({
                         </div>
                         {!isFixedOrAdjustment && (
                           <div className="text-xs text-slate-500 dark:text-slate-400">
-                            {formatCurrency(tx.unitPrice, tx.asset.currency)}
+                            {maskCurrency(
+                              tx.unitPrice,
+                              tx.asset.currency,
+                              isPrivate
+                            )}
                           </div>
                         )}
                       </td>
                       <td className="whitespace-nowrap px-2 py-3.5 text-right font-mono font-semibold text-slate-900 tabular-nums dark:text-slate-100 xl:px-3">
-                        {maskCurrency(
-                          tx.totalAmount,
-                          tx.asset.currency,
-                          isPrivate
-                        )}
+                        <CopyableValue
+                          value={tx.totalAmount}
+                          currency={tx.asset.currency}
+                          isPrivate={isPrivate}
+                          label={`Total ${tx.asset.ticker}`}
+                        />
                       </td>
                       <td className="whitespace-nowrap py-3.5 pl-2 pr-4 text-right xl:pl-3 xl:pr-5">
                         <div className="inline-flex items-center gap-0.5 xl:gap-1">
@@ -811,49 +994,45 @@ export function TransactionsManager({
           </table>
         </div>
 
-        {remainingCount > 0 && (
+        {canLoadMore && (
           <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
             <span className="tabular-nums">
-              Exibindo {visibleTransactions.length} de {filtered.length}{" "}
-              lançamentos
+              {hasActiveFilter
+                ? `Exibindo ${visibleTransactions.length} lançamentos`
+                : `Exibindo ${visibleTransactions.length} de ${totalCount} lançamentos`}
             </span>
             <button
               type="button"
-              onClick={() =>
-                setVisibleCount((prev) => prev + INITIAL_VISIBLE_COUNT)
-              }
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              disabled={loadingMore}
+              onClick={() => void handleLoadMore()}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              Mostrar mais ({Math.min(INITIAL_VISIBLE_COUNT, remainingCount)})
+              {loadingMore
+                ? "Carregando..."
+                : localRemainingCount > 0
+                  ? `Mostrar mais (${Math.min(INITIAL_VISIBLE_COUNT, localRemainingCount)})`
+                  : "Mostrar mais"}
             </button>
           </div>
         )}
       </div>
 
       {/* Create / Edit Transaction Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs dark:bg-slate-950/70">
-          <div className="max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                {form.id ? "Editar lançamento" : "Novo lançamento"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:text-slate-500 dark:hover:bg-slate-800"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={form.id ? "Editar lançamento" : "Novo lançamento"}
+        size="md"
+        mobileVariant="sheet"
+        preventClose={saving}
+      >
+        {error && (
+          <div className="mb-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+            {error}
+          </div>
+        )}
 
-            {error && (
-              <div className="mb-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
-                {error}
-              </div>
-            )}
-
-            <form onSubmit={handleSave} className="space-y-4">
+        <form onSubmit={handleSave} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div className="min-w-0">
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -871,7 +1050,7 @@ export function TransactionsManager({
                         assetId: "",
                       }));
                     }}
-                    className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     <option value="ALL">Todas as classes</option>
                     {availableClasses.map((cls) => (
@@ -902,7 +1081,7 @@ export function TransactionsManager({
                         unitPrice: isFixed ? "1" : prev.unitPrice,
                       }));
                     }}
-                    className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     <option value="" disabled>
                       Selecione um ativo...
@@ -931,7 +1110,7 @@ export function TransactionsManager({
                         type: e.target.value as TransactionTypeKey,
                       })
                     }
-                    className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     <option value="BUY">Compra / Aporte</option>
                     <option value="SELL">Venda / Resgate</option>
@@ -948,7 +1127,7 @@ export function TransactionsManager({
                     type="date"
                     value={form.date}
                     onChange={(e) => setForm({ ...form, date: e.target.value })}
-                    className="w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -967,7 +1146,7 @@ export function TransactionsManager({
                       handleQtyOrPriceChange("quantity", e.target.value)
                     }
                     placeholder="10"
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                   />
                 </div>
 
@@ -985,7 +1164,7 @@ export function TransactionsManager({
                       handleQtyOrPriceChange("unitPrice", e.target.value)
                     }
                     placeholder="50.00"
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                   />
                 </div>
 
@@ -1000,7 +1179,7 @@ export function TransactionsManager({
                     value={form.totalAmount}
                     onChange={(e) => handleTotalChange(e.target.value)}
                     placeholder="500.00"
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                   />
                 </div>
               </div>
@@ -1025,7 +1204,7 @@ export function TransactionsManager({
                         ? `Padrão: ${selectedAsset.fixedIncomeRate}%`
                         : "Opcional"
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                   />
                 </div>
               )}
@@ -1039,7 +1218,7 @@ export function TransactionsManager({
                   value={form.notes}
                   onChange={(e) => setForm({ ...form, notes: e.target.value })}
                   placeholder="Opcional"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                 />
               </div>
 
@@ -1060,9 +1239,26 @@ export function TransactionsManager({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteTx)}
+        onClose={() => setConfirmDeleteTx(null)}
+        onConfirm={() => {
+          if (confirmDeleteTx) {
+            void executeDelete(confirmDeleteTx);
+          }
+        }}
+        title="Remover lançamento?"
+        description={
+          confirmDeleteTx
+            ? `Remover lançamento de ${confirmDeleteTx.asset.ticker} em ${new Date(confirmDeleteTx.date).toLocaleDateString("pt-BR")}?`
+            : ""
+        }
+        confirmLabel="Remover"
+        tone="danger"
+        loading={deletingTx}
+      />
     </div>
   );
 }

@@ -16,7 +16,10 @@ const {
       create: vi.fn(),
     },
     pensionMovement: {
-      create: vi.fn(),
+      createManyAndReturn: vi.fn(),
+    },
+    auditEvent: {
+      createMany: vi.fn(),
     },
   };
   return {
@@ -33,7 +36,9 @@ const {
       pensionMovement: {
         findMany: vi.fn(),
       },
-      $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
+      $transaction: vi.fn(
+        async (fn: (client: typeof tx) => unknown) => fn(tx)
+      ),
     },
   };
 });
@@ -235,14 +240,19 @@ describe("Pension statement import API routes", () => {
     );
 
     expect(res.status).toBe(404);
-    expect(txMock.pensionMovement.create).not.toHaveBeenCalled();
+    expect(txMock.pensionMovement.createManyAndReturn).not.toHaveBeenCalled();
+    expect(txMock.auditEvent.createMany).not.toHaveBeenCalled();
     expect(invalidateUserPensionCachesMock).not.toHaveBeenCalled();
   });
 
   it("atomically creates inline fund + movements with AuditEvents, seeds MANUAL quotaPrice, and skips server-side duplicates", async () => {
     // Existing plan for fund B has one existing movement to test server-side skip
     prismaMock.pensionPlan.findMany.mockResolvedValue([
-      { id: "plan-existing", priceMode: "AUTO_CVM" },
+      {
+        id: "plan-existing",
+        name: "ICATU SEG FIC CORPORATE RF",
+        priceMode: "AUTO_CVM",
+      },
     ]);
     prismaMock.pensionMovement.findMany.mockResolvedValue([
       {
@@ -261,15 +271,14 @@ describe("Pension statement import API routes", () => {
       name: "ICATU VANGUARDA ABSOLUTO",
       priceMode: "MANUAL",
     });
-    let movCounter = 0;
-    txMock.pensionMovement.create.mockImplementation(async ({ data }) => {
-      movCounter += 1;
-      return {
-        id: `mov-${movCounter}`,
-        ...data,
-        plan: { id: data.planId, name: "Plan" },
-      };
-    });
+    txMock.pensionMovement.createManyAndReturn.mockImplementation(
+      async ({ data }: { data: Array<Record<string, unknown>> }) =>
+        data.map((row, idx) => ({
+          id: `mov-${idx + 1}`,
+          ...row,
+        }))
+    );
+    txMock.auditEvent.createMany.mockResolvedValue({ count: 2 });
 
     const res = await postCommit(
       new Request("http://localhost/api/pension/import/commit", {
@@ -353,23 +362,25 @@ describe("Pension statement import API routes", () => {
       })
     );
 
-    // Movements created with USER_EXACT shares and recurringPeriodKey: null
-    expect(txMock.pensionMovement.create).toHaveBeenCalledTimes(2);
-    expect(txMock.pensionMovement.create).toHaveBeenNthCalledWith(
-      2,
+    // Movements created in 1 batch with USER_EXACT shares and recurringPeriodKey: null
+    expect(txMock.pensionMovement.createManyAndReturn).toHaveBeenCalledTimes(1);
+    const batchData =
+      txMock.pensionMovement.createManyAndReturn.mock.calls[0][0].data;
+    expect(batchData).toHaveLength(2);
+    expect(batchData[1]).toEqual(
       expect.objectContaining({
-        data: expect.objectContaining({
-          type: "PORTABILITY_IN",
-          employeeCostBRL: 0,
-          employerCostBRL: 2321.88,
-          sharesSource: "USER_EXACT",
-          recurringPeriodKey: null,
-        }),
+        type: "PORTABILITY_IN",
+        employeeCostBRL: 0,
+        employerCostBRL: 2321.88,
+        sharesSource: "USER_EXACT",
+        recurringPeriodKey: null,
       })
     );
 
-    // 1 PENSION_PLAN + 2 PENSION_MOVEMENT audit events inside transaction
-    expect(recordAuditEventMock).toHaveBeenCalledTimes(3);
+    // 1 PENSION_PLAN audit event + 1 batched createMany with 2 PENSION_MOVEMENT audit events inside transaction
+    expect(recordAuditEventMock).toHaveBeenCalledTimes(1);
+    expect(txMock.auditEvent.createMany).toHaveBeenCalledTimes(1);
+    expect(txMock.auditEvent.createMany.mock.calls[0][0].data).toHaveLength(2);
     expect(invalidateUserPensionCachesMock).toHaveBeenCalledWith("user-1");
   });
 });

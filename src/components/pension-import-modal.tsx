@@ -11,7 +11,6 @@ import {
   Search,
   Trash2,
   Upload,
-  X,
 } from "lucide-react";
 import {
   PENSION_MOVEMENT_TYPE_LABELS,
@@ -29,6 +28,7 @@ import {
   type PensionImportPreviewResult,
 } from "@/lib/domain/pension-import";
 import { maskBRL } from "@/lib/privacy";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 
 interface PensionImportModalProps {
@@ -77,7 +77,7 @@ function getTypePillClass(type: PensionMovementTypeKey): string {
       return "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300";
     case "PORTABILITY_IN":
     case "INITIAL_BALANCE":
-      return "bg-cyan-50 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300";
+      return "bg-pension-50 text-pension-700 dark:bg-pension-950/60 dark:text-pension-300";
     case "PORTABILITY_OUT":
     case "REDEMPTION":
       return "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300";
@@ -393,39 +393,88 @@ export function PensionImportModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-xs sm:items-center sm:p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Importar extrato de previdência"
-        className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-900"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">
-          <div className="min-w-0">
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              Importar Extrato de Previdência
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {step === "UPLOAD" &&
-                "Envie um ou mais PDFs da Icatu (ex.: 1 por ano) ou uma planilha CSV."}
-              {step === "PREVIEW" &&
-                "Vincule os fundos detectados e confira os lançamentos antes de gravar."}
-              {step === "DONE" && "Importação concluída com sucesso."}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar importador"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <Modal
+      open
+      onClose={onClose}
+      title="Importar Extrato de Previdência"
+      subtitle={
+        step === "UPLOAD"
+          ? "Envie um ou mais PDFs da Icatu (ex.: 1 por ano) ou uma planilha CSV."
+          : step === "PREVIEW"
+            ? "Vincule os fundos detectados e confira os lançamentos antes de gravar."
+            : "Importação concluída com sucesso."
+      }
+      ariaLabel="Importar extrato de previdência"
+      size="3xl"
+      mobileVariant="sheet"
+      preventClose={parsing || committing}
+      bodyClassName="space-y-4"
+      footer={
+        <div className="flex items-center justify-between gap-2">
+          {step === "UPLOAD" && (
+            <>
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={parsing}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={files.length === 0 || parsing}
+                onClick={handleParseFiles}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-brand-700 disabled:opacity-60"
+              >
+                {parsing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Analisar extrato{files.length > 1 ? "s" : ""}
+              </button>
+            </>
+          )}
 
-        {/* Body */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
+          {step === "PREVIEW" && (
+            <>
+              <button
+                type="button"
+                disabled={committing}
+                onClick={() => {
+                  setStep("UPLOAD");
+                  setError(null);
+                }}
+                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                disabled={selectedRows.length === 0 || committing}
+                onClick={handleCommitImport}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-brand-700 disabled:opacity-60"
+              >
+                {committing && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                )}
+                Importar {selectedRows.length}{" "}
+                {selectedRows.length === 1 ? "lançamento" : "lançamentos"}
+              </button>
+            </>
+          )}
+
+          {step === "DONE" && (
+            <div className="flex w-full justify-end">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-xl bg-brand-600 px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-brand-700"
+              >
+                Concluir
+              </button>
+            </div>
+          )}
+        </div>
+      }
+    >
           {error && (
             <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -445,7 +494,7 @@ export function PensionImportModal({
                 onClick={() => fileInputRef.current?.click()}
                 className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 px-5 py-8 text-center transition-colors hover:border-brand-500 hover:bg-brand-50/30 dark:border-slate-700 dark:bg-slate-950/40 dark:hover:border-brand-500/70"
               >
-                <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-cyan-50 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-400">
+                <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-pension-50 text-pension-700 dark:bg-pension-950/60 dark:text-pension-400">
                   <Upload className="h-5 w-5" />
                 </span>
                 <p className="mt-3 text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -556,7 +605,7 @@ export function PensionImportModal({
                           {verified ? (
                             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                           ) : (
-                            <FileText className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />
+                            <FileText className="h-3.5 w-3.5 text-pension-600 dark:text-pension-400" />
                           )}
                           {f.fileName}
                         </span>
@@ -651,7 +700,7 @@ export function PensionImportModal({
                                         },
                                 }));
                               }}
-                              className="h-8 max-w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                              className="h-8 max-w-full rounded-lg border border-slate-200 bg-white px-2.5 text-base sm:text-sm font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                             >
                               <option value="__CREATE__">
                                 + Criar novo fundo automaticamente
@@ -682,7 +731,7 @@ export function PensionImportModal({
                                       },
                                     }))
                                   }
-                                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                                 />
                               </div>
 
@@ -706,7 +755,7 @@ export function PensionImportModal({
                                       }))
                                     }
                                     placeholder="00.000.000/0001-00"
-                                    className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                                    className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                                   />
                                   <button
                                     type="button"
@@ -829,7 +878,7 @@ export function PensionImportModal({
                                   }))
                                 }
                                 className={cn(
-                                  "rounded-md px-1.5 py-0.5 text-[10px] font-semibold focus:outline-none",
+                                  "rounded-md px-1.5 py-0.5 text-[10px] font-semibold focus-visible:ring-2 focus-visible:ring-brand-500/40 focus:outline-none",
                                   getTypePillClass(effectiveType)
                                 )}
                               >
@@ -875,7 +924,7 @@ export function PensionImportModal({
                                 </span>
                               )}
                               {row.taxDate !== row.date && (
-                                <span className="text-cyan-700 dark:text-cyan-400">
+                                <span className="text-pension-700 dark:text-pension-400">
                                   IR desde {formatDateBR(row.taxDate)}
                                 </span>
                               )}
@@ -938,73 +987,7 @@ export function PensionImportModal({
               </p>
             </div>
           )}
-        </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-4 py-3 sm:px-5 dark:border-slate-800">
-          {step === "UPLOAD" && (
-            <>
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={files.length === 0 || parsing}
-                onClick={handleParseFiles}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-brand-700 disabled:opacity-60"
-              >
-                {parsing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Analisar extrato{files.length > 1 ? "s" : ""}
-              </button>
-            </>
-          )}
-
-          {step === "PREVIEW" && (
-            <>
-              <button
-                type="button"
-                disabled={committing}
-                onClick={() => {
-                  setStep("UPLOAD");
-                  setError(null);
-                }}
-                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                Voltar
-              </button>
-              <button
-                type="button"
-                disabled={selectedRows.length === 0 || committing}
-                onClick={handleCommitImport}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-brand-700 disabled:opacity-60"
-              >
-                {committing && (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                )}
-                Importar {selectedRows.length}{" "}
-                {selectedRows.length === 1 ? "lançamento" : "lançamentos"}
-              </button>
-            </>
-          )}
-
-          {step === "DONE" && (
-            <div className="flex w-full justify-end">
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-xl bg-brand-600 px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-brand-700"
-              >
-                Concluir
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 

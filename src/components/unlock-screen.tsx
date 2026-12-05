@@ -222,8 +222,8 @@ export function UnlockScreen({
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center bg-[var(--background)] px-4 py-10 dark:bg-slate-950">
-      <div className="absolute right-4 top-4">
+    <div className="pt-safe relative flex min-h-dvh flex-col items-center justify-center bg-[var(--background)] px-4 py-10 dark:bg-slate-950">
+      <div className="pt-safe absolute right-4 top-4">
         <ThemeToggle className="h-9 w-9 rounded-xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900" />
       </div>
 
@@ -232,10 +232,10 @@ export function UnlockScreen({
           <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200/80 bg-slate-50/80 shadow-sm dark:border-slate-800 dark:bg-slate-800/60">
             <RupeesLogo className="h-9 w-9" />
           </div>
-          <div className="flex items-center gap-1.5 text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="flex items-center gap-1.5 text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
             <Lock className="h-4 w-4 text-brand-600 dark:text-brand-400" />
             <span>Rupees bloqueado</span>
-          </div>
+          </h1>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             {userName ? `${userName} · ${userEmail}` : userEmail}
           </p>

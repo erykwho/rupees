@@ -136,6 +136,86 @@ export function writeSessionWatermark(
   }
 }
 
+export const UNDO_WATERMARK_FRESHNESS_MS = 60_000;
+export const UNDO_VISIBILITY_THROTTLE_MS = 30_000;
+
+export interface ResolveInitialWatermarkResult {
+  watermark: UndoRedoWatermark;
+  /** True when clean tab initialized locally from fresh online serverNowIso and mount fetch can be skipped. */
+  shouldSkipMountFetch: boolean;
+  /** True when watermark should be written to sessionStorage. */
+  shouldPersist: boolean;
+  /** True when a refresh should run once connectivity returns. */
+  needsReconnectRefresh: boolean;
+}
+
+/**
+ * Resolves the session Undo/Redo watermark on mount with a mandatory freshness
+ * guard (< 60s and online) so stale Service Worker cached HTML served hours
+ * later offline never pulls prior-session mutations into a fresh tab's stack.
+ */
+export function resolveInitialSessionWatermark(params: {
+  storedWatermark: UndoRedoWatermark | null;
+  serverNowIso?: string | null;
+  isOnline: boolean;
+  nowMs?: number;
+}): ResolveInitialWatermarkResult {
+  const { storedWatermark, serverNowIso, isOnline, nowMs = Date.now() } = params;
+
+  if (storedWatermark) {
+    return {
+      watermark: storedWatermark,
+      shouldSkipMountFetch: !isOnline,
+      shouldPersist: false,
+      needsReconnectRefresh: !isOnline,
+    };
+  }
+
+  const parsedServerMs =
+    typeof serverNowIso === "string" ? Date.parse(serverNowIso) : Number.NaN;
+  const isFreshServerNow =
+    isOnline &&
+    Number.isFinite(parsedServerMs) &&
+    Math.abs(nowMs - parsedServerMs) < UNDO_WATERMARK_FRESHNESS_MS;
+
+  if (isFreshServerNow) {
+    return {
+      watermark: {
+        id: null,
+        createdAt: new Date(parsedServerMs).toISOString(),
+      },
+      shouldSkipMountFetch: true,
+      shouldPersist: true,
+      needsReconnectRefresh: false,
+    };
+  }
+
+  // Offline or stale/missing serverNowIso: initialize locally with current clock
+  // and refresh on reconnect (or immediately if online with stale/missing serverNowIso).
+  return {
+    watermark: {
+      id: null,
+      createdAt: new Date(nowMs).toISOString(),
+    },
+    shouldSkipMountFetch: !isOnline,
+    shouldPersist: true,
+    needsReconnectRefresh: !isOnline,
+  };
+}
+
+export function areUndoStacksEqual(
+  prev: readonly { id: string; canRevert?: boolean }[],
+  next: readonly { id: string; canRevert?: boolean }[]
+): boolean {
+  if (prev.length !== next.length) return false;
+  for (let i = 0; i < prev.length; i += 1) {
+    if (prev[i].id !== next[i].id || prev[i].canRevert !== next[i].canRevert) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function isEditableElement(node: EventTarget | null | undefined): boolean {
   if (!node || typeof node !== "object") return false;
   const el = node as {

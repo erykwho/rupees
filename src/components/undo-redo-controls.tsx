@@ -78,7 +78,7 @@ export function UndoRedoControls({
           )}
           <span className="truncate">Desfazer</span>
           {undoCount > 1 && (
-            <span className="rounded-full bg-brand-100 px-1.5 py-0.2 text-[10px] font-semibold tabular-nums text-brand-700 dark:bg-brand-950 dark:text-brand-300">
+            <span className="rounded-full bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-brand-700 dark:bg-brand-950 dark:text-brand-300">
               {undoCount}
             </span>
           )}
@@ -104,7 +104,7 @@ export function UndoRedoControls({
           )}
           <span className="truncate">Refazer</span>
           {redoCount > 1 && (
-            <span className="rounded-full bg-brand-100 px-1.5 py-0.2 text-[10px] font-semibold tabular-nums text-brand-700 dark:bg-brand-950 dark:text-brand-300">
+            <span className="rounded-full bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-brand-700 dark:bg-brand-950 dark:text-brand-300">
               {redoCount}
             </span>
           )}

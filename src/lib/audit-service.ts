@@ -364,12 +364,29 @@ export async function recordAuditEvent(
  * já existentes caso o usuário ainda não possua nenhum registro em AuditEvent.
  * Operação idempotente e rápida (1 consulta indexada após o backfill inicial).
  */
+const MAX_AUDIT_BACKFILL_CACHE = 500;
+const auditBackfilledUsers = new Set<string>();
+
+function rememberAuditBackfilled(userId: string): void {
+  if (auditBackfilledUsers.has(userId)) return;
+  if (auditBackfilledUsers.size >= MAX_AUDIT_BACKFILL_CACHE) {
+    const oldest = auditBackfilledUsers.values().next().value;
+    if (oldest !== undefined) auditBackfilledUsers.delete(oldest);
+  }
+  auditBackfilledUsers.add(userId);
+}
+
 export async function ensureAuditBackfill(userId: string): Promise<void> {
+  if (auditBackfilledUsers.has(userId)) return;
+
   const existing = await prisma.auditEvent.findFirst({
     where: { userId },
     select: { id: true },
   });
-  if (existing) return;
+  if (existing) {
+    rememberAuditBackfilled(userId);
+    return;
+  }
 
   await prisma.$transaction(async (tx) => {
     const doubleCheck = await tx.auditEvent.findFirst({

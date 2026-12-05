@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -22,6 +22,7 @@ import {
   getAssetClassColor,
 } from "@/lib/domain/types";
 import { useTheme } from "@/components/theme-provider";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
 import { cn } from "@/lib/utils";
 
@@ -33,15 +34,9 @@ export function SectorGoalsSection({
   initialSummary,
 }: SectorGoalsSectionProps) {
   const router = useRouter();
+  const [, startRefreshTransition] = useTransition();
   const { theme } = useTheme();
-  const [overrideSummary, setOverrideSummary] = useState<{
-    base: PortfolioSummary;
-    value: PortfolioSummary;
-  } | null>(null);
-  const summary =
-    overrideSummary && overrideSummary.base === initialSummary
-      ? overrideSummary.value
-      : initialSummary;
+  const summary = initialSummary;
   const [selectedClass, setSelectedClass] =
     useState<VariableIncomeClassKey>("BR_STOCK");
 
@@ -60,14 +55,13 @@ export function SectorGoalsSection({
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  async function reloadSummary() {
-    const res = await fetch("/api/portfolio");
-    if (res.ok) {
-      const data = await res.json();
-      setOverrideSummary({ base: initialSummary, value: data.summary });
-    }
+  // A single router.refresh() re-renders the server snapshot; the prop-synced
+  // override is discarded automatically when initialSummary changes.
+  function reloadSummary() {
     emitAuditHistoryChanged();
-    router.refresh();
+    startRefreshTransition(() => {
+      router.refresh();
+    });
   }
 
   const classSectors = useMemo(() => {
@@ -164,6 +158,8 @@ export function SectorGoalsSection({
       setNewTargetPct("");
       setFeedback(`Setor "${trimmed}" adicionado.`);
       await reloadSummary();
+    } catch {
+      setError("Erro de conexão ao criar objetivo de setor.");
     } finally {
       setCreating(false);
     }
@@ -205,12 +201,17 @@ export function SectorGoalsSection({
       setEditingId(null);
       setFeedback(`Setor "${trimmed}" atualizado.`);
       await reloadSummary();
+    } catch {
+      setError("Erro de conexão ao atualizar setor.");
     } finally {
       setSavingId(null);
     }
   }
 
-  async function handleDelete(sector: SectorSummary) {
+  const [confirmDeleteSector, setConfirmDeleteSector] =
+    useState<SectorSummary | null>(null);
+
+  function handleDelete(sector: SectorSummary) {
     if (!sector.id) return;
     setError(null);
     setFeedback(null);
@@ -226,10 +227,11 @@ export function SectorGoalsSection({
       return;
     }
 
-    if (!window.confirm(`Excluir o objetivo do setor "${sector.sector}"?`)) {
-      return;
-    }
+    setConfirmDeleteSector(sector);
+  }
 
+  async function executeDeleteSector(sector: SectorSummary) {
+    if (!sector.id) return;
     setDeletingId(sector.id);
     try {
       const res = await fetch(`/api/sector-goals/${sector.id}`, {
@@ -241,8 +243,11 @@ export function SectorGoalsSection({
         return;
       }
 
+      setConfirmDeleteSector(null);
       setFeedback(`Setor "${sector.sector}" removido.`);
       await reloadSummary();
+    } catch {
+      setError("Erro de conexão ao excluir setor.");
     } finally {
       setDeletingId(null);
     }
@@ -300,12 +305,15 @@ export function SectorGoalsSection({
               )}
             >
               <span
-                className="h-2 w-2 shrink-0 rounded-full"
-                style={{
-                  backgroundColor: active
-                    ? "#ffffff"
-                    : getAssetClassColor(cls, theme),
-                }}
+                className={cn(
+                  "h-2 w-2 shrink-0 rounded-full",
+                  active && "bg-white"
+                )}
+                style={
+                  active
+                    ? undefined
+                    : { backgroundColor: getAssetClassColor(cls, theme) }
+                }
               />
               <span>{ASSET_CLASS_LABELS[cls]}</span>
               {hasIssue && (
@@ -390,7 +398,7 @@ export function SectorGoalsSection({
                         value={editName}
                         onChange={(e) => setEditName(e.target.value)}
                         aria-label="Nome do setor"
-                        className="min-w-0 flex-1 rounded-lg border border-brand-400 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 focus:outline-none dark:bg-slate-800 dark:text-slate-100"
+                        className="min-w-0 flex-1 rounded-lg border border-brand-400 bg-white px-2.5 py-1.5 text-base sm:text-sm font-medium text-slate-900 focus:outline-none dark:bg-slate-800 dark:text-slate-100"
                       />
                       <div className="inline-flex items-center gap-1">
                         <input
@@ -401,7 +409,7 @@ export function SectorGoalsSection({
                           aria-label="Meta do setor"
                           value={editTargetPct}
                           onChange={(e) => setEditTargetPct(e.target.value)}
-                          className="w-16 rounded-lg border border-brand-400 bg-white px-2 py-1.5 text-right font-mono text-xs font-bold text-slate-900 focus:outline-none dark:bg-slate-800 dark:text-slate-100"
+                          className="w-16 rounded-lg border border-brand-400 bg-white px-2 py-1.5 text-right font-mono text-base sm:text-sm font-bold text-slate-900 focus:outline-none dark:bg-slate-800 dark:text-slate-100"
                         />
                         <span className="text-xs text-slate-400">%</span>
                       </div>
@@ -532,7 +540,7 @@ export function SectorGoalsSection({
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder={`Novo setor em ${ASSET_CLASS_LABELS[selectedClass]}...`}
-            className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+            className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
           />
           <div className="flex shrink-0 items-center gap-1">
             <input
@@ -543,7 +551,7 @@ export function SectorGoalsSection({
               value={newTargetPct}
               onChange={(e) => setNewTargetPct(e.target.value)}
               placeholder="%"
-              className="w-16 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+              className="w-16 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
             <button
               type="submit"
@@ -557,6 +565,28 @@ export function SectorGoalsSection({
           </div>
         </form>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteSector)}
+        onClose={() => setConfirmDeleteSector(null)}
+        onConfirm={() => {
+          if (confirmDeleteSector) {
+            void executeDeleteSector(confirmDeleteSector);
+          }
+        }}
+        title="Excluir objetivo de setor?"
+        description={
+          confirmDeleteSector
+            ? `Excluir o objetivo do setor "${confirmDeleteSector.sector}"?`
+            : ""
+        }
+        confirmLabel="Excluir"
+        tone="danger"
+        loading={
+          Boolean(confirmDeleteSector) &&
+          deletingId === confirmDeleteSector?.id
+        }
+      />
     </section>
   );
 }

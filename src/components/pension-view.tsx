@@ -44,9 +44,7 @@ import {
 } from "@/lib/domain/pension";
 import { formatPct } from "@/lib/domain/types";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
-import { PensionImportModal } from "@/components/pension-import-modal";
-import { PensionMovementsTab } from "@/components/pension-movements-tab";
-import { PensionPlanModal } from "@/components/pension-plan-modal";
+import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import {
@@ -56,7 +54,11 @@ import {
 import { MASKED_COMPACT, maskBRL, maskSignedBRL } from "@/lib/privacy";
 import { getThemeDefinition } from "@/lib/themes";
 import { emitAuditHistoryChanged } from "@/lib/undo-history-bus";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
+
+const getPensionChartRangeLabel = (pt: PensionAggregatedChartPoint) => pt.label;
 
 const SimulatorLoadingFallback = () => (
   <div className="space-y-4">
@@ -72,12 +74,43 @@ const SimulatorLoadingFallback = () => (
   </div>
 );
 
+const MovementsLoadingFallback = () => (
+  <div className="space-y-3">
+    <div className="h-14 animate-pulse rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900" />
+    <div className="h-64 animate-pulse rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900" />
+  </div>
+);
+
 const PensionSimulatorTab = dynamic(
   () =>
     import("@/components/pension-simulator-tab").then(
       (mod) => mod.PensionSimulatorTab
     ),
   { loading: SimulatorLoadingFallback }
+);
+
+const PensionMovementsTab = dynamic(
+  () =>
+    import("@/components/pension-movements-tab").then(
+      (mod) => mod.PensionMovementsTab
+    ),
+  { loading: MovementsLoadingFallback }
+);
+
+const PensionPlanModal = dynamic(
+  () =>
+    import("@/components/pension-plan-modal").then(
+      (mod) => mod.PensionPlanModal
+    ),
+  { ssr: false }
+);
+
+const PensionImportModal = dynamic(
+  () =>
+    import("@/components/pension-import-modal").then(
+      (mod) => mod.PensionImportModal
+    ),
+  { ssr: false }
 );
 
 type PensionTab = "OVERVIEW" | "MOVEMENTS" | "SIMULATOR";
@@ -95,9 +128,9 @@ const RANGE_OPTIONS: ReadonlyArray<{
 
 const BRACKET_COLORS = [
   "bg-rose-500",
-  "bg-orange-500",
+  "bg-rose-400",
   "bg-amber-500",
-  "bg-yellow-500",
+  "bg-sky-500",
   "bg-teal-500",
   "bg-emerald-500",
 ] as const;
@@ -150,7 +183,7 @@ function PensionChartTooltip({
           <span className="text-slate-500 dark:text-slate-400">
             Saldo Bruto:
           </span>
-          <span className="font-bold text-cyan-700 dark:text-cyan-400">
+          <span className="font-bold text-pension-700 dark:text-pension-400">
             {maskBRL(pt.grossBalanceBRL, isPrivate)}
           </span>
         </div>
@@ -198,7 +231,7 @@ function PensionMobileReadout({
         {isPointActive ? point.tooltipLabel : `Último (${point.label})`}
       </span>
       <div className="flex shrink-0 items-center gap-2 font-mono tabular-nums">
-        <span className="font-bold text-cyan-700 dark:text-cyan-400">
+        <span className="font-bold text-pension-700 dark:text-pension-400">
           {maskBRL(point.grossBalanceBRL, isPrivate)}
         </span>
         <span className="text-slate-400">
@@ -216,6 +249,7 @@ export function PensionView({
 }) {
   const router = useRouter();
   const { isPrivate } = usePrivacy();
+  const { isOffline } = useNetworkStatus();
   const { theme } = useTheme();
   const themeCfg = getThemeDefinition(theme);
 
@@ -258,6 +292,7 @@ export function PensionView({
     useState<PensionPlanSummary | null>(null);
   const [deletePlanError, setDeletePlanError] = useState<string | null>(null);
   const [deletingPlan, setDeletingPlan] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const activePlans = useMemo(
     () => data.plans.filter((p) => !p.isArchived),
@@ -275,27 +310,38 @@ export function PensionView({
 
   const chartZoom = useChartZoom(chartSeries, {
     resetKey: `${range}-${data.dailySeries.length}`,
-    getRangeLabel: (pt) => pt.label,
+    getRangeLabel: getPensionChartRangeLabel,
   });
 
-  async function reloadData(forceRefresh = false) {
+  async function reloadData(
+    forceRefresh = false,
+    options?: { emitAudit?: boolean }
+  ) {
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const shouldEmitAudit = options?.emitAudit ?? !forceRefresh;
+    if (!forceRefresh) {
+      // Pattern 1 (after mutations): a single router.refresh() re-renders the
+      // server snapshot; the prop-synced override is discarded automatically.
+      if (shouldEmitAudit) emitAuditHistoryChanged();
+      router.refresh();
+      return;
+    }
     setRefreshing(true);
     try {
       const { resilientFetch } = await import("@/lib/offline/resilient-fetch");
-      const res = await resilientFetch(
-        forceRefresh ? "/api/pension?refresh=1" : "/api/pension"
-      );
+      const res = await resilientFetch("/api/pension?refresh=1");
       if (res.ok) {
-        const payload = (await res.json()) as { data?: PensionDashboardData };
-        if (payload.data) {
+        const payload = (await res
+          .json()
+          .catch(() => null)) as { data?: PensionDashboardData } | null;
+        if (payload?.data) {
           setOverrideData({ base: initialData, value: payload.data });
         }
       }
-      if (!forceRefresh) {
+      if (shouldEmitAudit) {
         emitAuditHistoryChanged();
       }
-      router.refresh();
+      // Pattern 2: the API invalidated the per-user cache; no router.refresh().
     } catch {
       // Surface via global NetworkStatusBar
     } finally {
@@ -324,6 +370,7 @@ export function PensionView({
   async function handleConfirmRecurring(item: DueRecurringPeriod) {
     const key = `${item.planId}:${item.periodKey}`;
     setConfirmingKey(key);
+    setActionError(null);
     try {
       const res = await fetch("/api/pension/movements", {
         method: "POST",
@@ -337,9 +384,14 @@ export function PensionView({
           employerAmountBRL: item.missingEmployer ? item.employerAmountBRL : 0,
         }),
       });
-      if (res.ok) {
-        await reloadData(false);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(json.error ?? "Erro ao confirmar aporte recorrente.");
+        return;
       }
+      await reloadData(false);
+    } catch {
+      setActionError("Erro de conexão ao confirmar aporte recorrente.");
     } finally {
       setConfirmingKey(null);
     }
@@ -372,13 +424,13 @@ export function PensionView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ annualTaxableIncomeBRL: parsed }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setIncomeError(json.error || "Erro ao salvar renda tributável.");
         return;
       }
       setIncomeModalOpen(false);
-      await reloadData(false);
+      await reloadData(false, { emitAudit: false });
     } catch {
       setIncomeError("Erro de conexão ao salvar.");
     } finally {
@@ -387,13 +439,21 @@ export function PensionView({
   }
 
   async function handleToggleArchive(plan: PensionPlanSummary) {
-    const res = await fetch(`/api/pension/plans/${plan.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isArchived: !plan.isArchived }),
-    });
-    if (res.ok) {
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/pension/plans/${plan.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isArchived: !plan.isArchived }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(json.error ?? "Erro ao atualizar status do fundo.");
+        return;
+      }
       await reloadData(false);
+    } catch {
+      setActionError("Erro de conexão ao atualizar status do fundo.");
     }
   }
 
@@ -405,7 +465,7 @@ export function PensionView({
       const res = await fetch(`/api/pension/plans/${deletePlanTarget.id}`, {
         method: "DELETE",
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setDeletePlanError(json.error || "Não foi possível excluir o fundo.");
         return;
@@ -448,7 +508,7 @@ export function PensionView({
           <button
             type="button"
             onClick={() => reloadData(true)}
-            disabled={refreshing}
+            disabled={refreshing || isOffline}
             title="Atualizar cotas da CVM"
             aria-label="Atualizar cotas da CVM"
             className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-2xs transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
@@ -491,10 +551,30 @@ export function PensionView({
         </div>
       </div>
 
+      {actionError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            aria-label="Fechar aviso de erro"
+            className="rounded-lg p-0.5 text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-900/50"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Empty State */}
       {data.plans.length === 0 ? (
         <section className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center shadow-2xs dark:border-slate-700 dark:bg-slate-900">
-          <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-50 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-400">
+          <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-pension-50 text-pension-700 dark:bg-pension-950/60 dark:text-pension-400">
             <Landmark className="h-6 w-6" />
           </span>
           <h2 className="mt-3 text-base font-bold text-slate-900 dark:text-slate-100">
@@ -529,7 +609,7 @@ export function PensionView({
         <>
           {/* Historical CVM Backfill Progress Pill */}
           {data.pendingBackfillMonthsCount > 0 && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-cyan-200 bg-cyan-50/70 px-3.5 py-2 text-xs text-cyan-900 dark:border-cyan-900/60 dark:bg-cyan-950/30 dark:text-cyan-200">
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-pension-200 bg-pension-50/70 px-3.5 py-2 text-xs text-pension-900 dark:border-pension-900/60 dark:bg-pension-950/30 dark:text-pension-200">
               <span className="min-w-0 truncate">
                 Sincronizando histórico da CVM ({data.pendingBackfillMonthsCount}{" "}
                 {data.pendingBackfillMonthsCount === 1 ? "mês" : "meses"}{" "}
@@ -537,9 +617,9 @@ export function PensionView({
               </span>
               <button
                 type="button"
-                disabled={refreshing}
+                disabled={refreshing || isOffline}
                 onClick={() => reloadData(true)}
-                className="shrink-0 font-semibold text-cyan-700 hover:underline disabled:opacity-50 dark:text-cyan-300"
+                className="shrink-0 font-semibold text-pension-700 hover:underline disabled:opacity-50 dark:text-pension-300"
               >
                 Sincronizar mais
               </button>
@@ -554,8 +634,9 @@ export function PensionView({
                 id: "gross",
                 label: "Saldo Bruto",
                 value: maskBRL(totals.grossBalanceBRL, isPrivate),
+                copyValue: totals.grossBalanceBRL,
                 icon: (
-                  <Landmark className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />
+                  <Landmark className="h-3.5 w-3.5 text-pension-600 dark:text-pension-400" />
                 ),
                 subtext: `Líquido est.: ${maskBRL(totals.netBalanceBRL, isPrivate)}`,
                 highlighted: true,
@@ -564,6 +645,7 @@ export function PensionView({
                 id: "pocket",
                 label: "Seu Bolso",
                 value: maskBRL(totals.employeeContributedBRL, isPrivate),
+                copyValue: totals.employeeContributedBRL,
                 icon: (
                   <Wallet className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400" />
                 ),
@@ -576,6 +658,7 @@ export function PensionView({
                 id: "employer",
                 label: "Match Empresa",
                 value: maskBRL(totals.employerContributedBRL, isPrivate),
+                copyValue: totals.employerContributedBRL,
                 icon: (
                   <Building2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                 ),
@@ -594,6 +677,7 @@ export function PensionView({
                 id: "return",
                 label: "Rendimento",
                 value: maskSignedBRL(totals.fundReturnBRL, isPrivate),
+                copyValue: totals.fundReturnBRL,
                 icon:
                   totals.fundReturnBRL >= 0 ? (
                     <TrendingUp className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -735,7 +819,7 @@ export function PensionView({
                             {maskBRL(pgblBenefit.deductibleCapBRL, isPrivate)}
                           </strong>
                         </span>
-                        <span className="font-mono text-xs font-bold text-cyan-700 tabular-nums dark:text-cyan-400">
+                        <span className="font-mono text-xs font-bold text-pension-700 tabular-nums dark:text-pension-400">
                           {formatPct(pgblBenefit.currentCoveragePct ?? 0, 1)}
                           {pgblBenefit.projectedCoveragePct !== null &&
                             pgblBenefit.scheduledRemainingThisYearBRL > 0 && (
@@ -750,14 +834,14 @@ export function PensionView({
                       <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                         {pgblBenefit.projectedCoveragePct !== null && (
                           <div
-                            className="absolute inset-y-0 left-0 rounded-full bg-cyan-300/70 dark:bg-cyan-700/60"
+                            className="absolute inset-y-0 left-0 rounded-full bg-pension-300/70 dark:bg-pension-700/60"
                             style={{
                               width: `${Math.min(100, Math.max(0, pgblBenefit.projectedCoveragePct))}%`,
                             }}
                           />
                         )}
                         <div
-                          className="relative h-full rounded-full bg-cyan-600 transition-[width] dark:bg-cyan-400"
+                          className="relative h-full rounded-full bg-pension-600 transition-[width] dark:bg-pension-400"
                           style={{
                             width: `${Math.min(100, Math.max(0, pgblBenefit.currentCoveragePct ?? 0))}%`,
                           }}
@@ -1051,108 +1135,87 @@ export function PensionView({
       )}
 
       {/* PGBL Annual Income Modal */}
-      {incomeModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Renda Bruta Tributável Anual
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIncomeModalOpen(false)}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Usada apenas para calcular o teto de dedução de 12% do PGBL (não
-              inclua 13º salário nem PLR, pois têm tributação exclusiva).
+      <Modal
+        open={incomeModalOpen}
+        onClose={() => setIncomeModalOpen(false)}
+        title="Renda Bruta Tributável Anual"
+        size="sm"
+        mobileVariant="sheet"
+        preventClose={savingIncome}
+      >
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Usada apenas para calcular o teto de dedução de 12% do PGBL (não
+          inclua 13º salário nem PLR, pois têm tributação exclusiva).
+        </p>
+        <form onSubmit={handleSaveIncome} className="mt-3 space-y-3">
+          {incomeError && (
+            <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+              {incomeError}
             </p>
-            <form onSubmit={handleSaveIncome} className="mt-3 space-y-3">
-              {incomeError && (
-                <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
-                  {incomeError}
-                </p>
-              )}
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Renda anual tributável (R$)
-                </label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={incomeInput}
-                  onChange={(e) => setIncomeInput(e.target.value)}
-                  placeholder="Ex.: 180000"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                />
-              </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIncomeModalOpen(false)}
-                  className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-300"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingIncome}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
-                >
-                  {savingIncome && (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  )}
-                  Salvar
-                </button>
-              </div>
-            </form>
+          )}
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Renda anual tributável (R$)
+            </label>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={incomeInput}
+              onChange={(e) => setIncomeInput(e.target.value)}
+              placeholder="Ex.: 180000"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            />
           </div>
-        </div>
-      )}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setIncomeModalOpen(false)}
+              className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-300"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={savingIncome}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
+            >
+              {savingIncome && (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              )}
+              Salvar
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Delete Plan Confirmation Modal */}
-      {deletePlanTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              Excluir fundo?
-            </h3>
-            <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+      <ConfirmDialog
+        open={Boolean(deletePlanTarget)}
+        onClose={() => setDeletePlanTarget(null)}
+        onConfirm={() => void handleDeletePlan()}
+        title="Excluir fundo?"
+        description={
+          deletePlanTarget ? (
+            <>
               Deseja excluir <strong>{deletePlanTarget.name}</strong>? Fundos
               que já possuem lançamentos devem ser arquivados para preservar o
               histórico.
+            </>
+          ) : (
+            ""
+          )
+        }
+        details={
+          deletePlanError ? (
+            <p className="text-xs font-medium text-rose-700 dark:text-rose-300">
+              {deletePlanError}
             </p>
-            {deletePlanError && (
-              <p className="mt-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
-                {deletePlanError}
-              </p>
-            )}
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeletePlanTarget(null)}
-                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-300"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={deletingPlan}
-                onClick={handleDeletePlan}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
-              >
-                {deletingPlan && (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                )}
-                Excluir
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          ) : undefined
+        }
+        confirmLabel="Excluir"
+        tone="danger"
+        loading={deletingPlan}
+      />
     </div>
   );
 }
@@ -1192,7 +1255,7 @@ function PensionFundCard({
             <h3 className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
               {plan.name}
             </h3>
-            <span className="rounded-md bg-cyan-50 px-1.5 py-0.5 text-[10px] font-bold text-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300">
+            <span className="rounded-md bg-pension-50 px-1.5 py-0.5 text-[10px] font-bold text-pension-800 dark:bg-pension-950/60 dark:text-pension-300">
               {PENSION_PLAN_TYPE_LABELS[plan.planType]}
             </span>
             <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
@@ -1328,7 +1391,7 @@ function PensionFundCard({
               Escada IR Regressivo
             </span>
             {plan.nextStepDown && (
-              <span className="font-mono text-cyan-700 tabular-nums dark:text-cyan-400">
+              <span className="font-mono text-pension-700 tabular-nums dark:text-pension-400">
                 Cai p/ {Math.round(plan.nextStepDown.nextRate * 100)}% em{" "}
                 {formatDateBR(plan.nextStepDown.date)}
               </span>

@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  UNDO_WATERMARK_FRESHNESS_MS,
+  areUndoStacksEqual,
   emitAuditHistoryApplied,
   emitAuditHistoryChanged,
   parseSessionWatermark,
+  resolveInitialSessionWatermark,
   shouldIgnoreUndoShortcut,
   subscribeAuditHistoryApplied,
   subscribeAuditHistoryChanged,
@@ -45,6 +48,119 @@ describe("parseSessionWatermark", () => {
         "user-1"
       )
     ).toBeNull();
+  });
+});
+
+describe("resolveInitialSessionWatermark freshness guard", () => {
+  const nowMs = Date.parse("2026-12-04T20:00:00.000Z");
+
+  it("skips mount fetch on clean online tabs when serverNowIso is fresh (< 60s)", () => {
+    const freshServerIso = new Date(nowMs - 2_000).toISOString();
+    const result = resolveInitialSessionWatermark({
+      storedWatermark: null,
+      serverNowIso: freshServerIso,
+      isOnline: true,
+      nowMs,
+    });
+
+    expect(result).toEqual({
+      watermark: { id: null, createdAt: freshServerIso },
+      shouldSkipMountFetch: true,
+      shouldPersist: true,
+      needsReconnectRefresh: false,
+    });
+  });
+
+  it("rejects stale serverNowIso (>= 60s, e.g. SW-cached HTML) and falls back to local clock", () => {
+    const staleServerIso = new Date(
+      nowMs - UNDO_WATERMARK_FRESHNESS_MS
+    ).toISOString();
+    const result = resolveInitialSessionWatermark({
+      storedWatermark: null,
+      serverNowIso: staleServerIso,
+      isOnline: true,
+      nowMs,
+    });
+
+    expect(result).toEqual({
+      watermark: { id: null, createdAt: new Date(nowMs).toISOString() },
+      shouldSkipMountFetch: false,
+      shouldPersist: true,
+      needsReconnectRefresh: false,
+    });
+  });
+
+  it("falls back to local clock and defers refresh to reconnect when offline", () => {
+    const freshServerIso = new Date(nowMs - 5_000).toISOString();
+    const result = resolveInitialSessionWatermark({
+      storedWatermark: null,
+      serverNowIso: freshServerIso,
+      isOnline: false,
+      nowMs,
+    });
+
+    expect(result).toEqual({
+      watermark: { id: null, createdAt: new Date(nowMs).toISOString() },
+      shouldSkipMountFetch: true,
+      shouldPersist: true,
+      needsReconnectRefresh: true,
+    });
+  });
+
+  it("preserves an existing sessionStorage watermark and hydrates when online", () => {
+    const stored = { id: "evt-9", createdAt: "2026-12-04T18:00:00.000Z" };
+    expect(
+      resolveInitialSessionWatermark({
+        storedWatermark: stored,
+        serverNowIso: new Date(nowMs).toISOString(),
+        isOnline: true,
+        nowMs,
+      })
+    ).toEqual({
+      watermark: stored,
+      shouldSkipMountFetch: false,
+      shouldPersist: false,
+      needsReconnectRefresh: false,
+    });
+
+    expect(
+      resolveInitialSessionWatermark({
+        storedWatermark: stored,
+        serverNowIso: new Date(nowMs).toISOString(),
+        isOnline: false,
+        nowMs,
+      })
+    ).toEqual({
+      watermark: stored,
+      shouldSkipMountFetch: true,
+      shouldPersist: false,
+      needsReconnectRefresh: true,
+    });
+  });
+});
+
+describe("areUndoStacksEqual", () => {
+  it("detects identical vs changed stack IDs and revertibility flags", () => {
+    expect(areUndoStacksEqual([], [])).toBe(true);
+    expect(
+      areUndoStacksEqual(
+        [{ id: "a", canRevert: true }],
+        [{ id: "a", canRevert: true }]
+      )
+    ).toBe(true);
+    expect(
+      areUndoStacksEqual(
+        [{ id: "a", canRevert: true }],
+        [{ id: "a", canRevert: false }]
+      )
+    ).toBe(false);
+    expect(
+      areUndoStacksEqual(
+        [{ id: "a", canRevert: true }],
+        [{ id: "b", canRevert: true }]
+      )
+    ).toBe(false);
+    expect(areUndoStacksEqual([], [{ id: "a", canRevert: true }])).toBe(false);
   });
 });
 

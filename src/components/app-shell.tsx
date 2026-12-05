@@ -164,6 +164,9 @@ export function AppShell({
     getServerSidebarCollapsed
   );
   const drawerTouchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const drawerPanelRef = useRef<HTMLElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!appLockEnabled) return;
@@ -228,12 +231,41 @@ export function AppShell({
       return;
     }
 
+    const menuButtonEl = menuButtonRef.current;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    closeButtonRef.current?.focus({ preventScroll: true });
+
+    const focusableSelector = [
+      'a[href]:not([tabindex="-1"])',
+      'button:not([disabled]):not([tabindex="-1"])',
+      'input:not([disabled]):not([tabindex="-1"])',
+      'select:not([disabled]):not([tabindex="-1"])',
+      '[tabindex]:not([tabindex="-1"])',
+    ].join(",");
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         setMobileMenuOpen(false);
+        return;
+      }
+      if (event.key === "Tab" && drawerPanelRef.current) {
+        const focusables = Array.from(
+          drawerPanelRef.current.querySelectorAll<HTMLElement>(focusableSelector)
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (event.shiftKey) {
+          if (active === first || !drawerPanelRef.current.contains(active)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !drawerPanelRef.current.contains(active)) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     }
 
@@ -248,6 +280,9 @@ export function AppShell({
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("popstate", handlePopState);
+      if (menuButtonEl?.isConnected) {
+        menuButtonEl.focus({ preventScroll: true });
+      }
     };
   }, [mobileMenuOpen]);
 
@@ -308,6 +343,7 @@ export function AppShell({
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={active ? "page" : undefined}
                 prefetch={isOffline ? false : options?.prefetch}
                 onClick={(event) => {
                   options?.onNavigate?.();
@@ -490,9 +526,10 @@ export function AppShell({
       {/* Mobile Sidebar Drawer */}
       <div
         aria-hidden={!mobileMenuOpen}
+        inert={!mobileMenuOpen}
         className={cn(
           "fixed inset-0 z-40 lg:hidden",
-          mobileMenuOpen ? "pointer-events-auto" : "pointer-events-none"
+          mobileMenuOpen ? "pointer-events-auto visible" : "pointer-events-none invisible"
         )}
       >
         {/* Backdrop */}
@@ -506,6 +543,7 @@ export function AppShell({
 
         {/* Drawer Panel */}
         <aside
+          ref={drawerPanelRef}
           role="dialog"
           aria-modal={mobileMenuOpen}
           aria-label="Menu de navegação"
@@ -529,10 +567,11 @@ export function AppShell({
             </Link>
 
             <button
+              ref={closeButtonRef}
               type="button"
               onClick={() => setMobileMenuOpen(false)}
               aria-label="Fechar menu"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
             >
               <X className="h-5 w-5" />
             </button>
@@ -555,14 +594,15 @@ export function AppShell({
       </div>
 
       {/* Mobile Top Header */}
-      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/90 px-3 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 lg:hidden">
+      <header className="pt-safe sticky top-0 z-30 flex min-h-14 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/90 px-3 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 lg:hidden">
         <div className="flex items-center gap-2">
           <button
+            ref={menuButtonRef}
             type="button"
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Abrir menu de navegação"
             aria-expanded={mobileMenuOpen}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
           >
             <Menu className="h-5 w-5" />
           </button>
@@ -615,6 +655,7 @@ export function AppShell({
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={active ? "page" : undefined}
                 prefetch={isOffline ? false : undefined}
                 onClick={(event) => {
                   if (isOffline && item.href !== pathname) {

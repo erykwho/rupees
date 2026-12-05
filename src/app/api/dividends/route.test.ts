@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { requireUserMock, loadUserDividendsMock } = vi.hoisted(() => ({
-  requireUserMock: vi.fn(),
-  loadUserDividendsMock: vi.fn(),
-}));
+const { requireUserMock, loadUserDividendsMock, loadCachedUserDividendsMock } =
+  vi.hoisted(() => ({
+    requireUserMock: vi.fn(),
+    loadUserDividendsMock: vi.fn(),
+    loadCachedUserDividendsMock: vi.fn(),
+  }));
 
 vi.mock("@/lib/auth", () => ({
   requireUser: requireUserMock,
@@ -24,6 +26,7 @@ vi.mock("@/lib/auth", () => ({
 
 vi.mock("@/lib/dividends-loader", () => ({
   loadUserDividends: loadUserDividendsMock,
+  loadCachedUserDividends: loadCachedUserDividendsMock,
 }));
 
 import { GET } from "@/app/api/dividends/route";
@@ -32,10 +35,12 @@ describe("API /api/dividends", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     requireUserMock.mockResolvedValue({ id: "user-a", email: "a@example.com" });
-    loadUserDividendsMock.mockResolvedValue({
+    const result = {
       data: { asOfDate: "2026-11-29", kpis: { estimatedMonthlyNetBRL: 250 } },
       refreshedCount: 2,
-    });
+    };
+    loadUserDividendsMock.mockResolvedValue(result);
+    loadCachedUserDividendsMock.mockResolvedValue(result);
   });
 
   it("returns 401 when unauthenticated", async () => {
@@ -43,6 +48,7 @@ describe("API /api/dividends", () => {
     const res = await GET(new Request("http://localhost/api/dividends"));
     expect(res.status).toBe(401);
     expect(loadUserDividendsMock).not.toHaveBeenCalled();
+    expect(loadCachedUserDividendsMock).not.toHaveBeenCalled();
   });
 
   it("returns 423 when app is locked", async () => {
@@ -50,14 +56,14 @@ describe("API /api/dividends", () => {
     const res = await GET(new Request("http://localhost/api/dividends"));
     expect(res.status).toBe(423);
     expect(loadUserDividendsMock).not.toHaveBeenCalled();
+    expect(loadCachedUserDividendsMock).not.toHaveBeenCalled();
   });
 
-  it("scopes reads strictly to authenticated userId and forwards refresh flag", async () => {
+  it("reads through the per-user cache by default and bypasses it only on ?refresh", async () => {
     const normalRes = await GET(new Request("http://localhost/api/dividends"));
     expect(normalRes.status).toBe(200);
-    expect(loadUserDividendsMock).toHaveBeenCalledWith("user-a", {
-      forceRefresh: false,
-    });
+    expect(loadCachedUserDividendsMock).toHaveBeenCalledWith("user-a");
+    expect(loadUserDividendsMock).not.toHaveBeenCalled();
 
     const refreshRes = await GET(
       new Request("http://localhost/api/dividends?refresh=1")

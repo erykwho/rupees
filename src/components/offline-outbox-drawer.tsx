@@ -1,18 +1,18 @@
 "use client";
 
-import { useEffect } from "react";
 import {
   AlertTriangle,
   Clock,
   CloudUpload,
   RefreshCw,
   Trash2,
-  X,
 } from "lucide-react";
 import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
+import { Modal } from "@/components/ui/modal";
 import { formatCachedTimestampPtBR } from "@/lib/offline/network-state";
 import type { OfflineMutationItem, OfflinePillar } from "@/lib/offline/outbox";
+import { PILLAR_STYLES } from "@/lib/pillar-styles";
 import { maskBRL, maskUSD } from "@/lib/privacy";
 import { cn } from "@/lib/utils";
 
@@ -20,18 +20,15 @@ const PILLAR_LABELS: Record<OfflinePillar, { label: string; className: string }>
   {
     TODAY: {
       label: "Hoje",
-      className:
-        "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300",
+      className: PILLAR_STYLES.TODAY.iconBox,
     },
     TOMORROW: {
       label: "Amanhã",
-      className:
-        "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
+      className: PILLAR_STYLES.TOMORROW.iconBox,
     },
     LONG_TERM: {
       label: "Longo Prazo",
-      className:
-        "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
+      className: PILLAR_STYLES.LONG_TERM.iconBox,
     },
   };
 
@@ -61,77 +58,57 @@ export function OfflineOutboxDrawer() {
   } = useNetworkStatus();
   const { isPrivate } = usePrivacy();
 
-  useEffect(() => {
-    if (!outboxDrawerOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        setOutboxDrawerOpen(false);
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [outboxDrawerOpen, setOutboxDrawerOpen]);
-
-  if (!outboxDrawerOpen) {
-    return null;
-  }
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Fila de sincronização offline"
-      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
-    >
-      <div
-        onClick={() => setOutboxDrawerOpen(false)}
-        className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs dark:bg-slate-950/70"
-      />
-
-      <div className="relative z-10 flex max-h-[85dvh] w-full flex-col rounded-t-2xl border border-slate-200/90 bg-white shadow-2xl sm:max-w-lg sm:rounded-2xl dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center justify-between gap-3 border-b border-slate-200/80 px-4 py-3.5 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <CloudUpload className="h-4 w-4 text-brand-600 dark:text-brand-400" />
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Alterações pendentes ({outboxItems.length})
-              </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {isOffline
-                  ? "Serão enviadas automaticamente assim que o sinal voltar."
-                  : "Protegidas contra duplicação via chave de idempotência."}
-              </p>
-            </div>
-          </div>
-
+    <Modal
+      open={outboxDrawerOpen}
+      onClose={() => setOutboxDrawerOpen(false)}
+      size="lg"
+      mobileVariant="sheet"
+      ariaLabel="Fila de sincronização offline"
+      title={`Alterações pendentes (${outboxItems.length})`}
+      subtitle={
+        isOffline
+          ? "Serão enviadas automaticamente assim que o sinal voltar."
+          : "Protegidas contra duplicação via chave de idempotência."
+      }
+      icon={<CloudUpload className="h-4 w-4 text-brand-600 dark:text-brand-400" />}
+      footer={
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setOutboxDrawerOpen(false)}
-            aria-label="Fechar fila offline"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+            className="h-10 rounded-xl border border-slate-200 px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            <X className="h-4 w-4" />
+            Fechar
           </button>
-        </div>
 
-        <div className="flex-1 overflow-y-auto px-4 py-3">
-          {outboxItems.length === 0 ? (
-            <div className="py-10 text-center">
-              <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                Tudo sincronizado!
-              </p>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Nenhuma alteração aguardando envio neste dispositivo.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-2.5">
+          {outboxItems.length > 0 && (
+            <button
+              type="button"
+              disabled={isOffline || isSyncing}
+              onClick={() => void triggerSync({ includeFailed: true })}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50"
+            >
+              <RefreshCw
+                className={cn("h-3.5 w-3.5", isSyncing && "animate-spin")}
+              />
+              {isSyncing ? "Sincronizando..." : "Sincronizar agora"}
+            </button>
+          )}
+        </div>
+      }
+    >
+      {outboxItems.length === 0 ? (
+        <div className="py-10 text-center">
+          <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+            Tudo sincronizado!
+          </p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Nenhuma alteração aguardando envio neste dispositivo.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
               {outboxItems.map((item) => {
                 const pillarBadge = PILLAR_LABELS[item.pillar];
                 const amountText = formatMutationAmount(item, isPrivate);
@@ -228,34 +205,8 @@ export function OfflineOutboxDrawer() {
                   </div>
                 );
               })}
-            </div>
-          )}
         </div>
-
-        <div className="pb-safe flex items-center justify-between gap-2 border-t border-slate-200/80 px-4 py-3 dark:border-slate-800">
-          <button
-            type="button"
-            onClick={() => setOutboxDrawerOpen(false)}
-            className="h-10 rounded-xl border border-slate-200 px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            Fechar
-          </button>
-
-          {outboxItems.length > 0 && (
-            <button
-              type="button"
-              disabled={isOffline || isSyncing}
-              onClick={() => void triggerSync({ includeFailed: true })}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50"
-            >
-              <RefreshCw
-                className={cn("h-3.5 w-3.5", isSyncing && "animate-spin")}
-              />
-              {isSyncing ? "Sincronizando..." : "Sincronizar agora"}
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
+      )}
+    </Modal>
   );
 }

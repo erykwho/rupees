@@ -8,7 +8,6 @@ import {
   Scale,
   Trash2,
   Upload,
-  X,
 } from "lucide-react";
 import {
   PENSION_MOVEMENT_TYPE_LABELS,
@@ -17,6 +16,8 @@ import {
   type PensionPlanSummary,
 } from "@/lib/domain/pension";
 import { maskBRL, maskSignedBRL } from "@/lib/privacy";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 
 interface PensionMovementsTabProps {
@@ -68,7 +69,7 @@ function getTypeBadgeClass(type: PensionMovementTypeKey): string {
       return "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300";
     case "INITIAL_BALANCE":
     case "PORTABILITY_IN":
-      return "bg-cyan-50 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300";
+      return "bg-pension-50 text-pension-700 dark:bg-pension-950/60 dark:text-pension-300";
     case "REDEMPTION":
     case "PORTABILITY_OUT":
       return "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300";
@@ -83,6 +84,8 @@ interface MovementModalState {
   planId: string;
 }
 
+const INITIAL_VISIBLE_COUNT = 50;
+
 export function PensionMovementsTab({
   plans,
   movements,
@@ -95,12 +98,14 @@ export function PensionMovementsTab({
   const [filterPlanId, setFilterPlanId] = useState<string>("ALL");
   const [filterType, setFilterType] = useState<string>("ALL");
   const [filterYear, setFilterYear] = useState<string>("ALL");
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_COUNT);
 
   const [handledNonce, setHandledNonce] = useState<number>(0);
   const [modalState, setModalState] = useState<MovementModalState | null>(null);
   const [deleteTarget, setDeleteTarget] =
     useState<PensionMovementComputed | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Sync external request (from parent header buttons) without synchronous setState in useEffect
   const activeModalState = useMemo(() => {
@@ -143,17 +148,29 @@ export function PensionMovementsTab({
     });
   }, [movements, filterPlanId, filterType, filterYear]);
 
+  const visibleMovements = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount]
+  );
+  const remainingCount = Math.max(0, filtered.length - visibleMovements.length);
+
   async function handleDelete() {
     if (!deleteTarget) return;
     setDeleting(true);
+    setDeleteError(null);
     try {
       const res = await fetch(`/api/pension/movements/${deleteTarget.id}`, {
         method: "DELETE",
       });
-      if (res.ok) {
-        setDeleteTarget(null);
-        await onMutated();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setDeleteError(data.error ?? "Erro ao excluir lançamento.");
+        return;
       }
+      setDeleteTarget(null);
+      await onMutated();
+    } catch {
+      setDeleteError("Erro de conexão ao excluir lançamento.");
     } finally {
       setDeleting(false);
     }
@@ -167,8 +184,11 @@ export function PensionMovementsTab({
           <select
             aria-label="Filtrar por fundo"
             value={filterPlanId}
-            onChange={(e) => setFilterPlanId(e.target.value)}
-            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+            onChange={(e) => {
+              setFilterPlanId(e.target.value);
+              setVisibleCount(INITIAL_VISIBLE_COUNT);
+            }}
+            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-base sm:text-sm font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
           >
             <option value="ALL">Todos os fundos</option>
             {plans.map((p) => (
@@ -181,8 +201,11 @@ export function PensionMovementsTab({
           <select
             aria-label="Filtrar por tipo"
             value={filterType}
-            onChange={(e) => setFilterType(e.target.value)}
-            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+            onChange={(e) => {
+              setFilterType(e.target.value);
+              setVisibleCount(INITIAL_VISIBLE_COUNT);
+            }}
+            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-base sm:text-sm font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
           >
             <option value="ALL">Todos os tipos</option>
             {MOVEMENT_TYPES.map((t) => (
@@ -195,8 +218,11 @@ export function PensionMovementsTab({
           <select
             aria-label="Filtrar por ano"
             value={filterYear}
-            onChange={(e) => setFilterYear(e.target.value)}
-            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+            onChange={(e) => {
+              setFilterYear(e.target.value);
+              setVisibleCount(INITIAL_VISIBLE_COUNT);
+            }}
+            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-base sm:text-sm font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
           >
             <option value="ALL">Todos os anos</option>
             {availableYears.map((y) => (
@@ -261,7 +287,7 @@ export function PensionMovementsTab({
           </div>
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {filtered.map((m) => {
+            {visibleMovements.map((m) => {
               const isOutflow =
                 m.type === "REDEMPTION" || m.type === "PORTABILITY_OUT";
               const isReconcile = m.type === "RECONCILIATION";
@@ -295,7 +321,7 @@ export function PensionMovementsTab({
                         </span>
                       )}
                       {m.currentIrRate !== null && (
-                        <span className="rounded bg-cyan-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300">
+                        <span className="rounded bg-pension-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-pension-700 dark:bg-pension-950/60 dark:text-pension-300">
                           IR {Math.round(m.currentIrRate * 100)}%
                         </span>
                       )}
@@ -376,6 +402,23 @@ export function PensionMovementsTab({
             })}
           </div>
         )}
+        {remainingCount > 0 && (
+          <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+            <span className="tabular-nums">
+              Exibindo {visibleMovements.length} de {filtered.length}{" "}
+              lançamentos
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setVisibleCount((prev) => prev + INITIAL_VISIBLE_COUNT)
+              }
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              Mostrar mais ({Math.min(INITIAL_VISIBLE_COUNT, remainingCount)})
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Create / Edit / Reconcile Modal */}
@@ -392,40 +435,38 @@ export function PensionMovementsTab({
       )}
 
       {/* Delete Confirm Modal */}
-      {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              Excluir lançamento?
-            </h3>
-            <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          setDeleteError(null);
+          setDeleteTarget(null);
+        }}
+        onConfirm={() => void handleDelete()}
+        title="Excluir lançamento?"
+        description={
+          deleteTarget ? (
+            <>
               Esta ação removerá{" "}
               <strong>{PENSION_MOVEMENT_TYPE_LABELS[deleteTarget.type]}</strong>{" "}
               em <strong>{deleteTarget.planName}</strong> (
               {formatDateBR(deleteTarget.date)}). Você poderá reverter pela tela
               de Eventos.
+            </>
+          ) : (
+            ""
+          )
+        }
+        details={
+          deleteError ? (
+            <p className="text-xs font-medium text-rose-700 dark:text-rose-300">
+              {deleteError}
             </p>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={handleDelete}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
-              >
-                {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Excluir
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          ) : undefined
+        }
+        confirmLabel="Excluir"
+        tone="danger"
+        loading={deleting}
+      />
     </div>
   );
 }
@@ -631,35 +672,50 @@ function PensionMovementModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-xs sm:items-center sm:p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={isEdit ? "Editar lançamento" : "Novo lançamento"}
-        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-900"
-      >
-        <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">
-          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            {isEdit
-              ? "Editar Lançamento"
-              : isReconcile
-                ? "Conciliar com Extrato"
-                : "Novo Lançamento"}
-          </h2>
+    <Modal
+      open
+      onClose={onClose}
+      title={
+        isEdit
+          ? "Editar Lançamento"
+          : isReconcile
+            ? "Conciliar com Extrato"
+            : "Novo Lançamento"
+      }
+      ariaLabel={isEdit ? "Editar lançamento" : "Novo lançamento"}
+      size="lg"
+      mobileVariant="sheet"
+      preventClose={submitting}
+      footer={
+        <div className="flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fechar modal"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            disabled={submitting}
+            className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
-            <X className="h-4 w-4" />
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="pension-movement-form"
+            disabled={submitting}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-brand-700 disabled:opacity-60"
+          >
+            {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {isEdit
+              ? "Salvar alterações"
+              : isReconcile
+                ? "Aplicar conciliação"
+                : "Registrar"}
           </button>
         </div>
-
+      }
+    >
         <form
           id="pension-movement-form"
           onSubmit={handleSubmit}
-          className="flex-1 space-y-3.5 overflow-y-auto px-4 py-4 sm:px-5"
+          className="space-y-3.5"
         >
           {!isEdit && (
             <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100/70 p-1 dark:border-slate-800 dark:bg-slate-950">
@@ -703,7 +759,7 @@ function PensionMovementModal({
             <select
               value={planId}
               onChange={(e) => setPlanId(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             >
               {plans.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -791,7 +847,7 @@ function PensionMovementModal({
                     placeholder={
                       reconcileMode === "BALANCE" ? "Ex.: 48210,45" : "Ex.: 12450,8321"
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                 </div>
                 <div>
@@ -802,7 +858,7 @@ function PensionMovementModal({
                     type="date"
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -829,7 +885,7 @@ function PensionMovementModal({
                     onChange={(e) =>
                       setType(e.target.value as PensionMovementTypeKey)
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   >
                     {MOVEMENT_TYPES.map((t) => (
                       <option key={t} value={t}>
@@ -848,7 +904,7 @@ function PensionMovementModal({
                     required
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -865,7 +921,7 @@ function PensionMovementModal({
                     value={amountBRL}
                     onChange={(e) => setAmountBRL(e.target.value)}
                     placeholder="Ex.: 1000,00"
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                 </div>
 
@@ -879,7 +935,7 @@ function PensionMovementModal({
                     value={shares}
                     onChange={(e) => setShares(e.target.value)}
                     placeholder="Auto via CVM"
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -896,7 +952,7 @@ function PensionMovementModal({
                       value={employeeCostBRL}
                       onChange={(e) => setEmployeeCostBRL(e.target.value)}
                       placeholder="Opcional"
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                   </div>
                   <div>
@@ -909,7 +965,7 @@ function PensionMovementModal({
                       value={employerCostBRL}
                       onChange={(e) => setEmployerCostBRL(e.target.value)}
                       placeholder="Opcional"
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                   </div>
                 </div>
@@ -923,7 +979,7 @@ function PensionMovementModal({
                   type="date"
                   value={taxDate}
                   onChange={(e) => setTaxDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
                 <p className="mt-0.5 text-[10px] text-slate-400">
                   Útil em portabilidades ou saldos iniciais cuja data de aporte
@@ -942,34 +998,10 @@ function PensionMovementModal({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Ex.: Ajuste 13º salário / PLR"
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </div>
         </form>
-
-        <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-4 py-3 sm:px-5 dark:border-slate-800">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-          >
-            Cancelar
-          </button>
-          <button
-            type="submit"
-            form="pension-movement-form"
-            disabled={submitting}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-brand-700 disabled:opacity-60"
-          >
-            {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {isEdit
-              ? "Salvar alterações"
-              : isReconcile
-                ? "Aplicar conciliação"
-                : "Registrar"}
-          </button>
-        </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

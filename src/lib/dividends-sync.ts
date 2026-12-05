@@ -191,6 +191,22 @@ async function executeDividendSyncJobs(jobs: SyncJob[]): Promise<number> {
   return refreshedCount;
 }
 
+/** Lean column projection consumed by mapRowsToEventsBySymbol (omits updatedAt). */
+const DIVIDEND_EVENT_ROW_SELECT = {
+  id: true,
+  symbol: true,
+  eventKey: true,
+  exDate: true,
+  dataCom: true,
+  paymentDate: true,
+  eventType: true,
+  amountPerShare: true,
+  currency: true,
+  source: true,
+  relatedTo: true,
+  isSplitAdjusted: true,
+} as const;
+
 function mapRowsToEventsBySymbol(
   rows: Array<{
     id: string;
@@ -273,7 +289,11 @@ export async function getMarketDividendsForAssets(params: {
       where: { symbol: { in: symbolList } },
     }),
     prisma.dividendEventCache.findMany({
-      where: { symbol: { in: symbolList } },
+      where: {
+        symbol: { in: symbolList },
+        exDate: { gte: effectiveStart },
+      },
+      select: DIVIDEND_EVENT_ROW_SELECT,
     }),
   ]);
 
@@ -325,7 +345,11 @@ export async function getMarketDividendsForAssets(params: {
             where: { symbol: { in: symbolList } },
           }),
           prisma.dividendEventCache.findMany({
-            where: { symbol: { in: symbolList } },
+            where: {
+              symbol: { in: symbolList },
+              exDate: { gte: effectiveStart },
+            },
+            select: DIVIDEND_EVENT_ROW_SELECT,
           }),
         ])
       : [syncRows, initialCachedRows];

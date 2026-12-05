@@ -7,7 +7,12 @@ import {
   computeEffectiveContractedRate,
 } from "@/lib/domain/fixed-income";
 import { getFixedIncomeBenchmarks } from "@/lib/fixed-income-rates";
-import { invalidateUserFinancialCaches } from "@/lib/server-cache";
+import {
+  DEFAULT_USER_CACHE_TTL_SECONDS,
+  invalidateUserFinancialCaches,
+  runCachedForUser,
+  userFixedIncomeTag,
+} from "@/lib/server-cache";
 import {
   type AssetInput,
   type FixedIncomeIndexKey,
@@ -156,4 +161,17 @@ export async function loadUserFixedIncome(
   }));
 
   return buildFixedIncomeDataFromInputs({ assets, transactions, benchmarks });
+}
+
+export async function loadCachedUserFixedIncome(
+  userId: string
+): Promise<FixedIncomeInitialData> {
+  return runCachedForUser({
+    keyPrefix: "user-fixed-income-v1",
+    userId,
+    tags: [userFixedIncomeTag(userId)],
+    revalidateSeconds: DEFAULT_USER_CACHE_TTL_SECONDS,
+    loader: () =>
+      loadUserFixedIncome(userId, { forceRefreshBenchmarks: false }),
+  });
 }

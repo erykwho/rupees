@@ -1,5 +1,5 @@
 import { requireUser } from "@/lib/auth";
-import { loadUserMonthlyBudgetPageData } from "@/lib/monthly-budget-loader";
+import { loadCachedUserMonthlyBudgetPageData } from "@/lib/monthly-budget-loader";
 import { MonthlyBudgetView } from "@/components/monthly-budget-view";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +22,7 @@ export default async function MesPage(props: {
       ? rawMonth
       : undefined;
 
-  const initialData = await loadUserMonthlyBudgetPageData(user.id, {
+  const initialData = await loadCachedUserMonthlyBudgetPageData(user.id, {
     year,
     month,
   });

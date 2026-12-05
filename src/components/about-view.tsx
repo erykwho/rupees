@@ -119,7 +119,11 @@ export function AboutView() {
   const [showSamplePortfolio, setShowSamplePortfolio] = useState(false);
   const [showIgnoreOptions, setShowIgnoreOptions] = useState(false);
 
-  const showcase = useMemo(() => buildAboutRebalancingShowcase(), []);
+  const showcase = useMemo(
+    () =>
+      activeTab === "BALANCEAMENTO" ? buildAboutRebalancingShowcase() : null,
+    [activeTab]
+  );
   const resources = useMemo(() => getAboutResourcesCatalog(), []);
 
   const simAmountBRL = useMemo(() => {
@@ -129,13 +133,15 @@ export function AboutView() {
 
   const simPlan = useMemo(
     () =>
-      computeSampleContributionPlan({
-        amountBRL: simAmountBRL,
-        maxAssets: simMaxAssets,
-        ignoredClasses: simIgnoredClasses,
-        strategy: simStrategy,
-      }),
-    [simAmountBRL, simMaxAssets, simIgnoredClasses, simStrategy]
+      activeTab === "BALANCEAMENTO"
+        ? computeSampleContributionPlan({
+            amountBRL: simAmountBRL,
+            maxAssets: simMaxAssets,
+            ignoredClasses: simIgnoredClasses,
+            strategy: simStrategy,
+          })
+        : null,
+    [activeTab, simAmountBRL, simMaxAssets, simIgnoredClasses, simStrategy]
   );
 
   const activePreset = useMemo(
@@ -170,22 +176,24 @@ export function AboutView() {
     );
   }
 
-  const workedItub = showcase.workedPlan.suggestions.find(
+  const workedItub = showcase?.workedPlan.suggestions.find(
     (s) => s.ticker === "ITUB4"
   );
-  const workedAapl = showcase.workedPlan.suggestions.find(
+  const workedAapl = showcase?.workedPlan.suggestions.find(
     (s) => s.ticker === "AAPL"
   );
-  const workedO = showcase.workedPlan.suggestions.find(
+  const workedO = showcase?.workedPlan.suggestions.find(
     (s) => s.ticker === "O"
   );
 
   const sampleInvestmentAssets = useMemo(
     () =>
-      showcase.summary.assets.filter(
-        (a) => a.assetClass !== "EMERGENCY_RESERVE"
-      ),
-    [showcase.summary.assets]
+      showcase
+        ? showcase.summary.assets.filter(
+            (a) => a.assetClass !== "EMERGENCY_RESERVE"
+          )
+        : [],
+    [showcase]
   );
 
   const brMacroPct =
@@ -434,7 +442,7 @@ export function AboutView() {
       )}
 
       {/* TAB 2: LONG-TERM FUNDAMENTALS & REBALANCING */}
-      {activeTab === "BALANCEAMENTO" && (
+      {activeTab === "BALANCEAMENTO" && showcase && simPlan && (
         <div className="space-y-4 sm:space-y-5">
           {/* 4 Philosophical Pillars */}
           <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs sm:p-5 dark:border-slate-800 dark:bg-slate-900">
@@ -1111,7 +1119,7 @@ export function AboutView() {
                   inputMode="decimal"
                   value={simAmountInput}
                   onChange={(e) => setSimAmountInput(e.target.value)}
-                  className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-base sm:text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
 
@@ -1126,7 +1134,7 @@ export function AboutView() {
                   id="about-sim-max"
                   value={simMaxAssets}
                   onChange={(e) => setSimMaxAssets(Number(e.target.value))}
-                  className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 sm:px-2.5 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2 text-base sm:text-sm font-semibold text-slate-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 sm:px-2.5 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   {[1, 2, 3, 4, 5, 6, 7].map((n) => (
                     <option key={n} value={n}>

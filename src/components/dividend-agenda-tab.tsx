@@ -33,13 +33,12 @@ import {
   type VariableIncomeClassKey,
   formatCurrency,
   formatPct,
-  formatQty,
   getAssetClassColor,
 } from "@/lib/domain/types";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import { resolveIndexFromChartEvent } from "@/components/zoomable-chart";
-import { MASKED_COMPACT, maskBRL, maskCurrency } from "@/lib/privacy";
+import { MASKED_COMPACT, maskBRL, maskCurrency, maskQty } from "@/lib/privacy";
 import { THEME_DEFINITIONS } from "@/lib/themes";
 import { cn } from "@/lib/utils";
 
@@ -395,7 +394,7 @@ export function DividendAgendaTab({ data, taxMode }: DividendAgendaTabProps) {
                         <span>Data-Com: {formatDateBR(ev.dataCom)}</span>
                       )}
                       <span>
-                        {formatQty(ev.eligibleQty, ev.assetClass)} ×{" "}
+                        {maskQty(ev.eligibleQty, isPrivate, ev.assetClass)} ×{" "}
                         {formatCurrency(ev.amountPerShare, ev.currency)}
                       </span>
                     </div>
@@ -469,12 +468,12 @@ export function DividendAgendaTab({ data, taxMode }: DividendAgendaTabProps) {
                   />
                   <XAxis
                     dataKey="label"
-                    tick={{ fontSize: 10, fill: chartPalette.axisTick }}
+                    tick={{ fontSize: 11, fill: chartPalette.axisTick }}
                     tickLine={false}
                     axisLine={false}
                   />
                   <YAxis
-                    tick={{ fontSize: 10, fill: chartPalette.axisTick }}
+                    tick={{ fontSize: 11, fill: chartPalette.axisTick }}
                     tickLine={false}
                     axisLine={false}
                     width={56}
@@ -673,7 +672,7 @@ export function DividendAgendaTab({ data, taxMode }: DividendAgendaTabProps) {
               );
               setSelectedMatrixCell(null);
             }}
-            className="h-8 shrink-0 rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            className="h-8 shrink-0 rounded-lg border border-slate-200 bg-white px-2 text-base sm:text-sm font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
           >
             <option value="ALL">Todas</option>
             {VARIABLE_INCOME_CLASSES.map((cls) => (

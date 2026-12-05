@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { authErrorResponse, requireUser } from "@/lib/auth";
@@ -22,17 +23,84 @@ const createTransactionSchema = z.object({
   notes: z.string().max(300).nullable().optional(),
 });
 
+function parseTransactionCursor(
+  raw: string | null
+): { date: Date; createdAt: Date; id: string } | null {
+  if (!raw) return null;
+  const parts = raw.split("_");
+  if (parts.length < 3) return null;
+  const [dateIso, createdAtIso, ...idParts] = parts;
+  const id = idParts.join("_");
+  const date = new Date(dateIso);
+  const createdAt = new Date(createdAtIso);
+  if (
+    !id ||
+    Number.isNaN(date.getTime()) ||
+    Number.isNaN(createdAt.getTime())
+  ) {
+    return null;
+  }
+  return { date, createdAt, id };
+}
+
 export async function GET(request: Request) {
   try {
     const user = await requireUser();
     const { searchParams } = new URL(request.url);
     const assetId = searchParams.get("assetId") || undefined;
+    const rawType = searchParams.get("type") || undefined;
+    const typeFilter =
+      rawType === "BUY" || rawType === "SELL" || rawType === "BALANCE_ADJUSTMENT"
+        ? rawType
+        : undefined;
+    const q = searchParams.get("q")?.trim() || undefined;
+    const rawLimit = searchParams.get("limit");
+    const parsedLimit = rawLimit ? Number(rawLimit) : undefined;
+    const limit =
+      parsedLimit !== undefined &&
+      Number.isInteger(parsedLimit) &&
+      parsedLimit >= 1 &&
+      parsedLimit <= 200
+        ? parsedLimit
+        : undefined;
+    const cursor = parseTransactionCursor(searchParams.get("cursor"));
+
+    const where: Prisma.TransactionWhereInput = {
+      userId: user.id,
+      ...(assetId ? { assetId } : {}),
+      ...(typeFilter ? { type: typeFilter } : {}),
+      ...(q
+        ? {
+            OR: [
+              { asset: { ticker: { contains: q, mode: "insensitive" } } },
+              { notes: { contains: q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+      ...(cursor
+        ? {
+            AND: [
+              {
+                OR: [
+                  { date: { lt: cursor.date } },
+                  {
+                    date: cursor.date,
+                    createdAt: { lt: cursor.createdAt },
+                  },
+                  {
+                    date: cursor.date,
+                    createdAt: cursor.createdAt,
+                    id: { lt: cursor.id },
+                  },
+                ],
+              },
+            ],
+          }
+        : {}),
+    };
 
     const transactions = await prisma.transaction.findMany({
-      where: {
-        userId: user.id,
-        ...(assetId ? { assetId } : {}),
-      },
+      where,
       include: {
         asset: {
           select: {
@@ -46,11 +114,24 @@ export async function GET(request: Request) {
           },
         },
       },
-      orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+      orderBy: [{ date: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+      ...(limit !== undefined ? { take: limit + 1 } : {}),
     });
 
+    const hasMore =
+      limit !== undefined ? transactions.length > limit : false;
+    const pageRows =
+      limit !== undefined && hasMore
+        ? transactions.slice(0, limit)
+        : transactions;
+    const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
+    const nextCursor =
+      hasMore && lastRow
+        ? `${lastRow.date.toISOString()}_${lastRow.createdAt.toISOString()}_${lastRow.id}`
+        : null;
+
     return NextResponse.json({
-      transactions: transactions.map((t) => ({
+      transactions: pageRows.map((t) => ({
         id: t.id,
         assetId: t.assetId,
         date: t.date.toISOString(),
@@ -69,6 +150,7 @@ export async function GET(request: Request) {
               : null,
         },
       })),
+      ...(limit !== undefined ? { hasMore, nextCursor } : {}),
     });
   } catch (err) {
     const authRes = authErrorResponse(err);

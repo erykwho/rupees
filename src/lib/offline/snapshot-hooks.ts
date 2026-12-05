@@ -1,44 +1,83 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { getSnapshot, putSnapshot } from "@/lib/offline/db";
+import { useEffect, useRef } from "react";
+import { putSnapshot } from "@/lib/offline/db";
+
+interface PersistedSnapshotRef<T> {
+  userId: string;
+  key: string;
+  data: T;
+}
+
+type IdleCallbackWindow = typeof window & {
+  requestIdleCallback?: (
+    callback: IdleRequestCallback,
+    options?: IdleRequestOptions
+  ) => number;
+  cancelIdleCallback?: (handle: number) => void;
+};
+
+const SNAPSHOT_IDLE_TIMEOUT_MS = 1500;
 
 /**
  * Persists a page's serialized financial snapshot into user-scoped IndexedDB
- * whenever fresh data arrives, and exposes the last saved timestamp for subtle
- * offline freshness indicators.
+ * during browser idle time without triggering React state updates or extra
+ * renders. Skips offline writes and deduplicates identical `(userId, key, data)`
+ * triples via `Object.is`.
  */
 export function usePersistOfflineSnapshot<T>(
   userId: string | null | undefined,
   key: string,
   data: T | null | undefined
-): { savedAt: string | null } {
-  const [savedAt, setSavedAt] = useState<string | null>(null);
+): void {
+  const lastPersistedRef = useRef<PersistedSnapshotRef<T> | null>(null);
 
   useEffect(() => {
     if (!userId || data === null || data === undefined) return;
-    let cancelled = false;
-    const nowIso = new Date().toISOString();
+    if (typeof window === "undefined") return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
 
-    void (async () => {
+    const prev = lastPersistedRef.current;
+    if (
+      prev &&
+      Object.is(prev.userId, userId) &&
+      Object.is(prev.key, key) &&
+      Object.is(prev.data, data)
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const persist = () => {
+      if (cancelled) return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
-        const existing = await getSnapshot<T>(userId, key);
-        if (!cancelled && existing?.updatedAt) {
-          setSavedAt(existing.updatedAt);
-        }
         return;
       }
+      lastPersistedRef.current = { userId, key, data };
+      void putSnapshot(userId, key, data, new Date().toISOString()).catch(
+        () => {
+          // Ignore blocked or unavailable IndexedDB storage (Invariant #6)
+        }
+      );
+    };
 
-      await putSnapshot(userId, key, data, nowIso);
-      if (!cancelled) {
-        setSavedAt(nowIso);
-      }
-    })();
+    const win = window as IdleCallbackWindow;
+    if (typeof win.requestIdleCallback === "function") {
+      const idleId = win.requestIdleCallback(persist, {
+        timeout: SNAPSHOT_IDLE_TIMEOUT_MS,
+      });
+      return () => {
+        cancelled = true;
+        if (typeof win.cancelIdleCallback === "function") {
+          win.cancelIdleCallback(idleId);
+        }
+      };
+    }
 
+    const timeoutId = setTimeout(persist, 0);
     return () => {
       cancelled = true;
+      clearTimeout(timeoutId);
     };
   }, [userId, key, data]);
-
-  return { savedAt };
 }

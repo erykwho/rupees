@@ -58,22 +58,33 @@ const STRIP_CACHE_HEADERS = [
   "expires",
 ];
 
+const TIMEOUT_SENTINEL = Symbol("SW_TIMEOUT");
+const HARD_TIMEOUT_MS = 15000;
+
 let sessionContext = {
   activeUserId: null,
   appLockEnabled: false,
   appLockExpiresAtMs: null,
   slowMode: false,
 };
+let sessionHydrated = false;
+let lockRevokedAtMs = null;
+let swDbPromise = null;
 
 /**
  * Creates a Safari/WebKit-safe background task tracker by calling
  * event.waitUntil() synchronously during the fetch event dispatch.
  * Calling event.waitUntil() asynchronously inside .then() throws
  * InvalidStateError in iOS Safari/WebKit.
+ *
+ * finish() drains tasks in waves so promises enqueued mid-await
+ * (e.g. after a soft-timeout fallback) are never dropped, and uses
+ * Promise.allSettled so a rejection in one wave never aborts later waves.
  */
 function attachBackgroundTracker(event) {
   const tasks = [];
   let resolveDone;
+  let finishing = false;
   const donePromise = new Promise((resolve) => {
     resolveDone = resolve;
   });
@@ -83,13 +94,33 @@ function attachBackgroundTracker(event) {
       tasks.push(Promise.resolve(promise).catch(() => {}));
     },
     finish() {
-      Promise.all(tasks).finally(() => resolveDone());
+      if (finishing) return donePromise;
+      finishing = true;
+      (async () => {
+        try {
+          let idx = 0;
+          while (idx < tasks.length) {
+            const end = tasks.length;
+            await Promise.allSettled(tasks.slice(idx, end));
+            idx = end;
+          }
+        } finally {
+          resolveDone();
+        }
+      })();
+      return donePromise;
     },
   };
 }
 
-function readSessionMetaFromIdb() {
-  return new Promise((resolve) => {
+function openSwDb() {
+  if (typeof indexedDB === "undefined" || !indexedDB) {
+    return Promise.resolve(null);
+  }
+  if (swDbPromise) {
+    return swDbPromise;
+  }
+  swDbPromise = new Promise((resolve) => {
     try {
       const req = indexedDB.open(OFFLINE_DB_NAME, 1);
       req.onupgradeneeded = () => {
@@ -109,47 +140,143 @@ function readSessionMetaFromIdb() {
       };
       req.onsuccess = () => {
         const db = req.result;
-        try {
-          if (!db.objectStoreNames.contains(OFFLINE_META_STORE)) {
+        const resetHandle = () => {
+          swDbPromise = null;
+        };
+        db.onclose = resetHandle;
+        db.onversionchange = () => {
+          try {
             db.close();
-            resolve(null);
-            return;
+          } catch {
+            // Ignore close error on versionchange
           }
-          const tx = db.transaction(OFFLINE_META_STORE, "readonly");
-          const store = tx.objectStore(OFFLINE_META_STORE);
-          const getReq = store.get("session");
-          getReq.onsuccess = () => {
-            const val = getReq.result && getReq.result.value ? getReq.result.value : null;
-            db.close();
-            resolve(val);
-          };
-          getReq.onerror = () => {
-            db.close();
-            resolve(null);
-          };
-        } catch {
-          db.close();
-          resolve(null);
-        }
+          resetHandle();
+        };
+        db.onerror = resetHandle;
+        resolve(db);
       };
-      req.onerror = () => resolve(null);
+      req.onerror = () => {
+        swDbPromise = null;
+        resolve(null);
+      };
+      req.onblocked = () => {
+        swDbPromise = null;
+        resolve(null);
+      };
     } catch {
+      swDbPromise = null;
+      resolve(null);
+    }
+  });
+  return swDbPromise;
+}
+
+async function readSessionMetaFromIdb() {
+  const db = await openSwDb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      if (!db.objectStoreNames.contains(OFFLINE_META_STORE)) {
+        resolve(null);
+        return;
+      }
+      const tx = db.transaction(OFFLINE_META_STORE, "readonly");
+      const store = tx.objectStore(OFFLINE_META_STORE);
+      const getReq = store.get("session");
+      getReq.onsuccess = () => {
+        const val =
+          getReq.result && getReq.result.value ? getReq.result.value : null;
+        resolve(val);
+      };
+      getReq.onerror = () => resolve(null);
+      tx.onerror = () => resolve(null);
+      tx.onabort = () => resolve(null);
+    } catch {
+      swDbPromise = null;
       resolve(null);
     }
   });
 }
 
-async function resolveSessionContext() {
+async function writeSessionLockRevokedToIdb(revokedAtMs) {
+  const db = await openSwDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      if (!db.objectStoreNames.contains(OFFLINE_META_STORE)) {
+        resolve();
+        return;
+      }
+      const tx = db.transaction(OFFLINE_META_STORE, "readwrite");
+      const store = tx.objectStore(OFFLINE_META_STORE);
+      const getReq = store.get("session");
+      getReq.onsuccess = () => {
+        try {
+          const existing =
+            getReq.result &&
+            getReq.result.value &&
+            typeof getReq.result.value === "object"
+              ? getReq.result.value
+              : {};
+          const nextValue = {
+            ...existing,
+            activeUserId:
+              existing.activeUserId || sessionContext.activeUserId || null,
+            appLockEnabled: true,
+            appLockExpiresAtMs: 0,
+            updatedAt: new Date(revokedAtMs).toISOString(),
+          };
+          store.put({ key: "session", value: nextValue });
+        } catch {
+          // Ignore IDB write error
+        }
+      };
+      getReq.onerror = () => resolve();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      swDbPromise = null;
+      resolve();
+    }
+  });
+}
+
+function revokeSessionAppLock() {
+  const now = Date.now();
+  lockRevokedAtMs =
+    lockRevokedAtMs !== null ? Math.max(lockRevokedAtMs, now) : now;
+  sessionContext = {
+    ...sessionContext,
+    appLockEnabled: true,
+    appLockExpiresAtMs: 0,
+  };
+  return writeSessionLockRevokedToIdb(lockRevokedAtMs);
+}
+
+async function resolveSessionContext({ forceIdb = false } = {}) {
+  if (!forceIdb && sessionHydrated && sessionContext.activeUserId) {
+    return sessionContext;
+  }
+
   const fromIdb = await readSessionMetaFromIdb();
+  sessionHydrated = true;
   if (fromIdb && fromIdb.activeUserId) {
+    // Monotonic revocation guard: an IDB read must NEVER overwrite an
+    // in-memory revoked appLockExpiresAtMs === 0 with an older timestamp.
+    const isRevokedInMemory =
+      lockRevokedAtMs !== null && sessionContext.appLockExpiresAtMs === 0;
+    const idbAppLockEnabled = Boolean(fromIdb.appLockEnabled);
+    const idbAppLockExpiresAtMs =
+      typeof fromIdb.appLockExpiresAtMs === "number"
+        ? fromIdb.appLockExpiresAtMs
+        : null;
+
     sessionContext = {
       ...sessionContext,
       activeUserId: fromIdb.activeUserId,
-      appLockEnabled: Boolean(fromIdb.appLockEnabled),
-      appLockExpiresAtMs:
-        typeof fromIdb.appLockExpiresAtMs === "number"
-          ? fromIdb.appLockExpiresAtMs
-          : null,
+      appLockEnabled: isRevokedInMemory ? true : idbAppLockEnabled,
+      appLockExpiresAtMs: isRevokedInMemory ? 0 : idbAppLockExpiresAtMs,
     };
   }
   return sessionContext;
@@ -159,6 +286,22 @@ function isLockedFailClosed(ctx) {
   if (!ctx || !ctx.appLockEnabled) return false;
   if (typeof ctx.appLockExpiresAtMs !== "number") return true;
   return Date.now() >= ctx.appLockExpiresAtMs;
+}
+
+function raceWithTimeout(promise, ms) {
+  let timerId;
+  const timeoutPromise = new Promise((resolve) => {
+    timerId = setTimeout(() => resolve(TIMEOUT_SENTINEL), ms);
+  });
+  return Promise.race([
+    promise.then(
+      (value) => ({ ok: true, value }),
+      (error) => ({ ok: false, error, timedOut: false })
+    ),
+    timeoutPromise.then(() => ({ ok: false, timedOut: true })),
+  ]).finally(() => {
+    if (timerId !== undefined) clearTimeout(timerId);
+  });
 }
 
 function getPageCacheName(userId) {
@@ -324,8 +467,21 @@ async function cacheStaticUrlList(urls) {
   }
 }
 
+function isErrorFallbackHtml(htmlText) {
+  if (!htmlText || typeof htmlText !== "string") return true;
+  return (
+    htmlText.includes("NEXT_HTTP_ERROR_FALLBACK") ||
+    htmlText.includes("__next_error__") ||
+    htmlText.includes("data-rupees-error-fallback") ||
+    htmlText.includes("Ocorreu um erro inesperado ao exibir esta tela")
+  );
+}
+
 async function storeHtmlAndExtractStatic(pageCache, canonicalUrl, response) {
   const htmlText = await response.clone().text();
+  if (isErrorFallbackHtml(htmlText)) {
+    return null;
+  }
   const headers = buildCleanHeaders(response.headers, {
     "Content-Type": "text/html; charset=utf-8",
     "X-Rupees-Cached-At": new Date().toISOString(),
@@ -335,6 +491,69 @@ async function storeHtmlAndExtractStatic(pageCache, canonicalUrl, response) {
     new Response(htmlText, { status: 200, headers })
   );
   return extractNextStaticUrls(htmlText);
+}
+
+async function persistNavigationHtmlToCache(cacheClone, canonicalUrl) {
+  try {
+    const htmlText = await cacheClone.text();
+    if (isErrorFallbackHtml(htmlText)) {
+      return;
+    }
+    const ctx = await resolveSessionContext();
+    const userId = ctx.activeUserId;
+    if (!userId) return;
+
+    const pageCache = await caches.open(getPageCacheName(userId));
+    const headers = buildCleanHeaders(cacheClone.headers, {
+      "Content-Type": "text/html; charset=utf-8",
+      "X-Rupees-Cached-At": new Date().toISOString(),
+    });
+    await pageCache.put(
+      canonicalUrl,
+      new Response(htmlText, { status: 200, headers })
+    );
+    const subresources = extractNextStaticUrls(htmlText);
+    if (subresources.length > 0) {
+      await cacheStaticUrlList(subresources);
+    }
+  } catch {
+    // Ignore background cache write errors
+  }
+}
+
+async function persistApiResponseToCache(cacheClone, cacheKey) {
+  try {
+    const bodyText = await cacheClone.text();
+    const ctx = await resolveSessionContext();
+    const userId = ctx.activeUserId;
+    if (!userId) return;
+
+    const apiCache = await caches.open(getApiCacheName(userId));
+    const headers = buildCleanHeaders(cacheClone.headers, {
+      "Content-Type":
+        cacheClone.headers.get("content-type") || "application/json",
+      "X-Rupees-Cached-At": new Date().toISOString(),
+    });
+    await apiCache.put(
+      cacheKey,
+      new Response(bodyText, { status: cacheClone.status, headers })
+    );
+  } catch {
+    // Ignore background cache write errors
+  }
+}
+
+async function persistStaticToCache(cache, url, cacheClone) {
+  try {
+    const bodyBuf = await cacheClone.arrayBuffer();
+    const headers = buildCleanHeaders(cacheClone.headers, {
+      "Content-Type":
+        cacheClone.headers.get("content-type") || "application/octet-stream",
+    });
+    await cache.put(url, new Response(bodyBuf, { status: 200, headers }));
+  } catch {
+    // Ignore background cache write errors
+  }
 }
 
 async function matchCachedPage(pageCache, urlObj) {
@@ -426,23 +645,62 @@ self.addEventListener("message", (event) => {
 
   if (data.type === "SET_SESSION_CONTEXT") {
     const prevUserId = sessionContext.activeUserId;
+    const nextUserId =
+      typeof data.userId === "string"
+        ? data.userId
+        : sessionContext.activeUserId;
+    const incomingLockEnabled = Boolean(data.appLockEnabled);
+    const incomingExpires =
+      typeof data.appLockExpiresAtMs === "number"
+        ? data.appLockExpiresAtMs
+        : null;
+    const msgUpdatedAtMs =
+      typeof data.sessionUpdatedAtMs === "number"
+        ? data.sessionUpdatedAtMs
+        : Date.now();
+
+    const userSwitched = Boolean(
+      prevUserId && nextUserId && prevUserId !== nextUserId
+    );
+    if (userSwitched) {
+      lockRevokedAtMs = null;
+    }
+
+    let nextLockEnabled = incomingLockEnabled;
+    let nextExpires = incomingExpires;
+
+    if (incomingLockEnabled && incomingExpires === 0) {
+      // Explicit revocation from client telemetry
+      const now = Date.now();
+      lockRevokedAtMs =
+        lockRevokedAtMs !== null ? Math.max(lockRevokedAtMs, now) : now;
+      nextLockEnabled = true;
+      nextExpires = 0;
+    } else if (lockRevokedAtMs !== null) {
+      const isFreshUnlock =
+        msgUpdatedAtMs >= lockRevokedAtMs &&
+        (!incomingLockEnabled ||
+          (typeof incomingExpires === "number" &&
+            incomingExpires > lockRevokedAtMs &&
+            incomingExpires > Date.now()));
+      if (isFreshUnlock) {
+        lockRevokedAtMs = null;
+      } else {
+        // Stale SET_SESSION_CONTEXT (e.g. slowMode toggle from a pre-lock tab) must not clear revocation
+        nextLockEnabled = true;
+        nextExpires = 0;
+      }
+    }
+
     sessionContext = {
-      activeUserId:
-        typeof data.userId === "string"
-          ? data.userId
-          : sessionContext.activeUserId,
-      appLockEnabled: Boolean(data.appLockEnabled),
-      appLockExpiresAtMs:
-        typeof data.appLockExpiresAtMs === "number"
-          ? data.appLockExpiresAtMs
-          : null,
+      activeUserId: nextUserId,
+      appLockEnabled: nextLockEnabled,
+      appLockExpiresAtMs: nextExpires,
       slowMode: Boolean(data.slowMode),
     };
-    if (
-      prevUserId &&
-      sessionContext.activeUserId &&
-      prevUserId !== sessionContext.activeUserId
-    ) {
+    sessionHydrated = true;
+
+    if (userSwitched) {
       event.waitUntil(purgeUserCaches(prevUserId));
     }
   } else if (data.type === "CACHE_STATIC_URLS" && Array.isArray(data.urls)) {
@@ -454,6 +712,8 @@ self.addEventListener("message", (event) => {
       appLockExpiresAtMs: null,
       slowMode: false,
     };
+    lockRevokedAtMs = null;
+    sessionHydrated = true;
     event.waitUntil(purgeUserCaches(data.userId || null));
   } else if (data.type === "SKIP_WAITING") {
     self.skipWaiting();
@@ -474,38 +734,38 @@ self.addEventListener("sync", (event) => {
   }
 });
 
-async function handleStaticRequest(request) {
-  const cache = await caches.open(STATIC_CACHE);
-  const cached = await cache.match(request.url, { ignoreVary: true });
-  if (cached) return cached;
+async function handleStaticRequest(request, bg) {
+  try {
+    const cache = await caches.open(STATIC_CACHE);
+    const cached = await cache.match(request.url, { ignoreVary: true });
+    if (cached) return cached;
 
-  const response = await fetch(request);
-  if (
-    response &&
-    response.ok &&
-    (response.type === "basic" || response.type === "cors")
-  ) {
-    try {
-      const cloned = response.clone();
-      const bodyBuf = await cloned.arrayBuffer();
-      const headers = buildCleanHeaders(cloned.headers, {
-        "Content-Type":
-          cloned.headers.get("content-type") || "application/octet-stream",
-      });
-      await cache.put(
-        request.url,
-        new Response(bodyBuf, { status: 200, headers })
-      );
-    } catch {
-      // Ignore cache write errors
+    const response = await fetch(request);
+    if (
+      response &&
+      response.ok &&
+      !response.redirected &&
+      (response.type === "basic" || response.type === "cors")
+    ) {
+      try {
+        const cacheClone = response.clone();
+        bg.track(persistStaticToCache(cache, request.url, cacheClone));
+      } catch {
+        // Ignore clone/cache errors
+      }
     }
+    return response;
+  } finally {
+    bg.finish();
   }
-  return response;
 }
 
 async function handleOfflineFallback(isLocked) {
   if (isLocked) {
-    return Response.redirect("/offline?locked=1", 302);
+    return Response.redirect(
+      new URL("/offline?locked=1", self.location.origin).href,
+      302
+    );
   }
   const cache = await caches.open(STATIC_CACHE);
   const offlineUrl = new URL("/offline", self.location.origin).href;
@@ -529,26 +789,58 @@ async function handleOfflineFallback(isLocked) {
 
 /**
  * Handles Next.js App Router RSC flight requests (RSC: 1 / ?_rsc=...).
+ * Starts fetch(request) synchronously on line 1 without blocking on IDB/CacheStorage.
  * Never caches raw RSC payloads (to avoid Next-Router-State-Tree mismatches).
  * When offline or timed out, returns a non-RSC 503 HTML response so Next.js's
  * fetchServerResponse triggers clean MPA navigation into handleNavigationRequest.
  */
-async function handleRscRequest(request, urlObj) {
-  const ctx = await resolveSessionContext();
-  const pageCache = ctx.activeUserId
-    ? await caches.open(getPageCacheName(ctx.activeUserId))
-    : null;
-  const hasCachedPage = Boolean(await matchCachedPage(pageCache, urlObj));
-  const timeoutMs = hasCachedPage ? (ctx.slowMode ? 3500 : 8000) : 15000;
-
+async function handleRscRequest(request, urlObj, bg) {
+  const fetchPromise = fetch(request);
   try {
-    return await Promise.race([
-      fetch(request),
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("SW_RSC_TIMEOUT")), timeoutMs)
-      ),
-    ]);
-  } catch {
+    const networkPromise = fetchPromise.then(async (response) => {
+      const finalUrl = response.url ? new URL(response.url) : urlObj;
+      if (response.status === 401 || finalUrl.pathname === "/login") {
+        await purgeUserCaches(null);
+        return response;
+      }
+      if (response.status === 423 || finalUrl.pathname === "/unlock") {
+        await revokeSessionAppLock();
+        return response;
+      }
+      return response;
+    });
+
+    const startedAt = Date.now();
+    const softTimeoutMs = sessionContext.slowMode ? 3500 : 8000;
+    const firstStage = await raceWithTimeout(networkPromise, softTimeoutMs);
+    if (firstStage.ok) {
+      return firstStage.value;
+    }
+
+    if (firstStage.timedOut) {
+      const freshCtx = await resolveSessionContext({ forceIdb: true });
+      let hasCachedPage = false;
+      if (!isLockedFailClosed(freshCtx) && freshCtx.activeUserId) {
+        const pageCache = await caches.open(
+          getPageCacheName(freshCtx.activeUserId)
+        );
+        hasCachedPage = Boolean(await matchCachedPage(pageCache, urlObj));
+      }
+
+      if (!hasCachedPage) {
+        const remainingMs = Math.max(
+          0,
+          HARD_TIMEOUT_MS - (Date.now() - startedAt)
+        );
+        const secondStage = await raceWithTimeout(networkPromise, remainingMs);
+        if (secondStage.ok) {
+          return secondStage.value;
+        }
+      }
+
+      bg.track(networkPromise);
+    }
+
     return new Response("", {
       status: 503,
       headers: {
@@ -556,6 +848,8 @@ async function handleRscRequest(request, urlObj) {
         "X-Rupees-Mpa-Fallback": "1",
       },
     });
+  } finally {
+    bg.finish();
   }
 }
 
@@ -572,17 +866,18 @@ async function handlePrewarmRequest(request, urlObj) {
   try {
     const response = await fetch(request);
     const finalUrl = response.url ? new URL(response.url) : urlObj;
-    if (finalUrl.pathname === "/login") {
+    if (finalUrl.pathname === "/login" || response.status === 401) {
       await purgeUserCaches(null);
       return new Response("unauthorized", { status: 401 });
     }
-    if (finalUrl.pathname === "/unlock") {
-      sessionContext.appLockExpiresAtMs = 0;
+    if (finalUrl.pathname === "/unlock" || response.status === 423) {
+      await revokeSessionAppLock();
       return new Response("locked", { status: 423 });
     }
     if (
       !response.ok ||
       response.redirected ||
+      isNeverCachePath(finalUrl.pathname) ||
       !(response.headers.get("content-type") || "").includes("text/html")
     ) {
       return new Response("skip", {
@@ -598,6 +893,12 @@ async function handlePrewarmRequest(request, urlObj) {
       canonicalUrl,
       response
     );
+    if (subresources === null) {
+      return new Response("skip-error-fallback", {
+        status: 503,
+        headers: { "X-Rupees-Offline-Fallback": "1" },
+      });
+    }
     if (subresources.length > 0) {
       await cacheStaticUrlList(subresources);
     }
@@ -618,162 +919,217 @@ async function handlePrewarmRequest(request, urlObj) {
 }
 
 async function handleNavigationRequest(request, urlObj, bg) {
+  const fetchPromise = fetch(request);
   try {
-    const ctx = await resolveSessionContext();
-    const userId = ctx.activeUserId;
     const canonicalUrl = buildCanonicalPageUrl(urlObj);
-    const pageCache = userId ? await caches.open(getPageCacheName(userId)) : null;
-    const cachedResponse = await matchCachedPage(pageCache, urlObj);
+    let responseHandledByFallback = false;
 
-    const timeoutMs = cachedResponse ? (ctx.slowMode ? 3500 : 8000) : 15000;
-
-    const networkPromise = fetch(request).then(async (response) => {
+    const networkPromise = fetchPromise.then(async (response) => {
       const finalUrl = response.url ? new URL(response.url) : urlObj;
-      if (finalUrl.pathname === "/login") {
+      if (finalUrl.pathname === "/login" || response.status === 401) {
         await purgeUserCaches(null);
         return response;
       }
-      if (finalUrl.pathname === "/unlock") {
-        sessionContext.appLockExpiresAtMs = 0;
+      if (finalUrl.pathname === "/unlock" || response.status === 423) {
+        await revokeSessionAppLock();
         return response;
       }
       if (
         response.ok &&
         !response.redirected &&
-        userId &&
-        pageCache &&
+        !isNeverCachePath(finalUrl.pathname) &&
         (response.headers.get("content-type") || "").includes("text/html")
       ) {
         try {
-          const subresources = await storeHtmlAndExtractStatic(
-            pageCache,
-            canonicalUrl,
-            response
-          );
-          if (subresources.length > 0) {
-            bg.track(cacheStaticUrlList(subresources));
+          if (responseHandledByFallback) {
+            await persistNavigationHtmlToCache(response, canonicalUrl);
+          } else {
+            const cacheClone = response.clone();
+            bg.track(persistNavigationHtmlToCache(cacheClone, canonicalUrl));
           }
         } catch {
-          // Never fail live navigation if caching hits a storage quota error
+          // Never fail live navigation if cloning/caching hits a storage error
         }
       }
       return response;
     });
 
-    try {
-      if (cachedResponse) {
-        return await Promise.race([
-          networkPromise,
-          new Promise((_, reject) =>
-            setTimeout(() => reject(new Error("SW_TIMEOUT")), timeoutMs)
-          ),
-        ]);
-      }
-      return await networkPromise;
-    } catch {
-      bg.track(networkPromise);
+    const startedAt = Date.now();
+    const softTimeoutMs = sessionContext.slowMode ? 3500 : 8000;
+    const firstStage = await raceWithTimeout(networkPromise, softTimeoutMs);
+    if (firstStage.ok) {
+      return firstStage.value;
+    }
 
-      const freshCtx = await resolveSessionContext();
-      if (isLockedFailClosed(freshCtx)) {
-        return handleOfflineFallback(true);
+    if (firstStage.timedOut) {
+      const freshCtx = await resolveSessionContext({ forceIdb: true });
+      if (!isLockedFailClosed(freshCtx) && freshCtx.activeUserId) {
+        const pageCache = await caches.open(
+          getPageCacheName(freshCtx.activeUserId)
+        );
+        const cachedResponse = await matchCachedPage(pageCache, urlObj);
+        if (cachedResponse) {
+          responseHandledByFallback = true;
+          bg.track(networkPromise);
+          return withCacheHeaders(cachedResponse, {
+            "X-Rupees-Cache-Fallback": "1",
+          });
+        }
       }
 
+      const remainingMs = Math.max(
+        0,
+        HARD_TIMEOUT_MS - (Date.now() - startedAt)
+      );
+      const secondStage = await raceWithTimeout(networkPromise, remainingMs);
+      if (secondStage.ok) {
+        return secondStage.value;
+      }
+      if (secondStage.timedOut) {
+        responseHandledByFallback = true;
+        bg.track(networkPromise);
+      }
+    }
+
+    const finalCtx = await resolveSessionContext({ forceIdb: true });
+    if (isLockedFailClosed(finalCtx)) {
+      return handleOfflineFallback(true);
+    }
+
+    if (finalCtx.activeUserId) {
+      const pageCache = await caches.open(
+        getPageCacheName(finalCtx.activeUserId)
+      );
+      const cachedResponse = await matchCachedPage(pageCache, urlObj);
       if (cachedResponse) {
         return withCacheHeaders(cachedResponse, {
           "X-Rupees-Cache-Fallback": "1",
         });
       }
-
-      return handleOfflineFallback(false);
     }
+
+    return handleOfflineFallback(false);
   } finally {
     bg.finish();
   }
 }
 
 async function handleApiGetRequest(request, urlObj, bg) {
+  const fetchPromise = fetch(request);
   try {
-    const ctx = await resolveSessionContext();
-    const userId = ctx.activeUserId;
-    const apiCache = userId ? await caches.open(getApiCacheName(userId)) : null;
-    const cacheKey = new URL(urlObj.pathname + urlObj.search, self.location.origin).href;
-    const cachedResponse = apiCache
-      ? await apiCache.match(cacheKey, { ignoreVary: true })
-      : null;
-    const timeoutMs = cachedResponse ? (ctx.slowMode ? 3500 : 8000) : 15000;
+    const cacheKey = new URL(
+      urlObj.pathname + urlObj.search,
+      self.location.origin
+    ).href;
+    let responseHandledByFallback = false;
 
-    const networkPromise = fetch(request).then(async (response) => {
-      if (response.status === 401) {
+    const networkPromise = fetchPromise.then(async (response) => {
+      const finalUrl = response.url ? new URL(response.url) : urlObj;
+      if (response.status === 401 || finalUrl.pathname === "/login") {
         await purgeUserCaches(null);
         return response;
       }
-      if (response.status === 423) {
-        sessionContext.appLockExpiresAtMs = 0;
+      if (response.status === 423 || finalUrl.pathname === "/unlock") {
+        await revokeSessionAppLock();
         return response;
       }
-      if (response.ok && userId && apiCache) {
+      if (
+        response.ok &&
+        !response.redirected &&
+        !isNeverCachePath(finalUrl.pathname)
+      ) {
         try {
-          const bodyText = await response.clone().text();
-          const headers = buildCleanHeaders(response.headers, {
-            "Content-Type":
-              response.headers.get("content-type") || "application/json",
-            "X-Rupees-Cached-At": new Date().toISOString(),
-          });
-          await apiCache.put(
-            cacheKey,
-            new Response(bodyText, { status: response.status, headers })
-          );
+          if (responseHandledByFallback) {
+            await persistApiResponseToCache(response, cacheKey);
+          } else {
+            const cacheClone = response.clone();
+            bg.track(persistApiResponseToCache(cacheClone, cacheKey));
+          }
         } catch {
-          // Ignore cache write errors
+          // Ignore clone/cache errors
         }
       }
       return response;
     });
 
-    try {
-      if (cachedResponse) {
-        return await Promise.race([
-          networkPromise,
-          new Promise((_, reject) =>
-            setTimeout(() => reject(new Error("SW_TIMEOUT")), timeoutMs)
-          ),
-        ]);
-      }
-      return await networkPromise;
-    } catch {
-      bg.track(networkPromise);
+    const startedAt = Date.now();
+    const softTimeoutMs = sessionContext.slowMode ? 3500 : 8000;
+    const firstStage = await raceWithTimeout(networkPromise, softTimeoutMs);
+    if (firstStage.ok) {
+      return firstStage.value;
+    }
 
-      const freshCtx = await resolveSessionContext();
-      if (isLockedFailClosed(freshCtx)) {
-        return new Response(
-          JSON.stringify({
-            error: "Aplicativo bloqueado. Reconecte-se para desbloquear.",
-            code: "APP_LOCKED",
-          }),
-          {
-            status: 423,
-            headers: { "Content-Type": "application/json" },
-          }
+    if (firstStage.timedOut) {
+      const freshCtx = await resolveSessionContext({ forceIdb: true });
+      if (!isLockedFailClosed(freshCtx) && freshCtx.activeUserId) {
+        const apiCache = await caches.open(
+          getApiCacheName(freshCtx.activeUserId)
         );
+        const cachedResponse = await apiCache.match(cacheKey, {
+          ignoreVary: true,
+        });
+        if (cachedResponse) {
+          responseHandledByFallback = true;
+          bg.track(networkPromise);
+          return withCacheHeaders(cachedResponse, {
+            "X-Rupees-Cache-Fallback": "1",
+          });
+        }
       }
 
+      const remainingMs = Math.max(
+        0,
+        HARD_TIMEOUT_MS - (Date.now() - startedAt)
+      );
+      const secondStage = await raceWithTimeout(networkPromise, remainingMs);
+      if (secondStage.ok) {
+        return secondStage.value;
+      }
+      if (secondStage.timedOut) {
+        responseHandledByFallback = true;
+        bg.track(networkPromise);
+      }
+    }
+
+    const finalCtx = await resolveSessionContext({ forceIdb: true });
+    if (isLockedFailClosed(finalCtx)) {
+      return new Response(
+        JSON.stringify({
+          error: "Aplicativo bloqueado. Reconecte-se para desbloquear.",
+          code: "APP_LOCKED",
+        }),
+        {
+          status: 423,
+          headers: { "Content-Type": "application/json" },
+        }
+      );
+    }
+
+    if (finalCtx.activeUserId) {
+      const apiCache = await caches.open(
+        getApiCacheName(finalCtx.activeUserId)
+      );
+      const cachedResponse = await apiCache.match(cacheKey, {
+        ignoreVary: true,
+      });
       if (cachedResponse) {
         return withCacheHeaders(cachedResponse, {
           "X-Rupees-Cache-Fallback": "1",
         });
       }
-
-      return new Response(
-        JSON.stringify({
-          error: "Você está sem internet e estes dados ainda não foram salvos no dispositivo.",
-          code: "OFFLINE",
-        }),
-        {
-          status: 503,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
     }
+
+    return new Response(
+      JSON.stringify({
+        error:
+          "Você está sem internet e estes dados ainda não foram salvos no dispositivo.",
+        code: "OFFLINE",
+      }),
+      {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      }
+    );
   } finally {
     bg.finish();
   }
@@ -805,13 +1161,15 @@ self.addEventListener("fetch", (event) => {
   if (isNeverCachePath(pathname)) return;
 
   if (isStaticAssetPath(pathname)) {
-    event.respondWith(handleStaticRequest(request));
+    const bg = attachBackgroundTracker(event);
+    event.respondWith(handleStaticRequest(request, bg));
     return;
   }
 
   // Intercept Next.js RSC flight requests so offline/timeout gracefully triggers MPA fallback
   if (request.headers.get("RSC") === "1" || urlObj.searchParams.has("_rsc")) {
-    event.respondWith(handleRscRequest(request, urlObj));
+    const bg = attachBackgroundTracker(event);
+    event.respondWith(handleRscRequest(request, urlObj, bg));
     return;
   }
 

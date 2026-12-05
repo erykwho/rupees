@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  AlertCircle,
   AlertTriangle,
   ArrowDownCircle,
   CheckCircle2,
@@ -17,6 +18,7 @@ import {
   ShieldAlert,
   SlidersHorizontal,
   TrendingDown,
+  X,
 } from "lucide-react";
 import {
   type PortfolioTaxContext,
@@ -43,14 +45,15 @@ import {
   formatPct,
   getAssetClassColor,
 } from "@/lib/domain/types";
+import { getTodayLocalDateISO } from "@/lib/formatters";
 import { useNetworkStatus } from "@/components/network-status-provider";
+import { CopyableValue } from "@/components/copyable-value";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
 import {
   isNetworkUnavailableError,
   resilientFetch,
 } from "@/lib/offline/resilient-fetch";
-import { usePersistOfflineSnapshot } from "@/lib/offline/snapshot-hooks";
 import { maskBRL, maskQty, maskUSD } from "@/lib/privacy";
 import {
   emitAuditHistoryChanged,
@@ -147,31 +150,15 @@ export function ContributionPlanner({
   const router = useRouter();
   const { isPrivate } = usePrivacy();
   const { theme } = useTheme();
-  const { userId, isOffline, enqueueOfflineMutation } = useNetworkStatus();
+  const { isOffline, enqueueOfflineMutation } = useNetworkStatus();
 
-  const [overrideSummary, setOverrideSummary] = useState<{
-    base: PortfolioSummary;
-    value: PortfolioSummary;
-  } | null>(null);
-  const summary =
-    overrideSummary && overrideSummary.base === initialSummary
-      ? overrideSummary.value
-      : initialSummary;
-
-  usePersistOfflineSnapshot(userId, "portfolio", summary);
+  const summary = initialSummary;
 
   const normalizedInitialTaxContext = useMemo(
     () => normalizePortfolioTaxContext(initialTaxContext),
     [initialTaxContext]
   );
-  const [overrideTaxContext, setOverrideTaxContext] = useState<{
-    base: Partial<PortfolioTaxContext> | null | undefined;
-    value: PortfolioTaxContext;
-  } | null>(null);
-  const taxContext =
-    overrideTaxContext && overrideTaxContext.base === initialTaxContext
-      ? overrideTaxContext.value
-      : normalizedInitialTaxContext;
+  const taxContext = normalizedInitialTaxContext;
   const [mode, setMode] = useState<PlannerMode>(initialMode);
 
   const [amountInput, setAmountInput] = useState(() => {
@@ -187,6 +174,7 @@ export function ContributionPlanner({
   const [ignoredTickers, setIgnoredTickers] = useState<string[]>([]);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [impactOpen, setImpactOpen] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Tax-Aware specific controls
   const [targetMode, setTargetMode] = useState<TaxAwareTargetMode>("BAND_EDGE");
@@ -237,6 +225,7 @@ export function ContributionPlanner({
   );
 
   const liveBuyPlan = useMemo(() => {
+    if (mode !== "BUY_ONLY") return null;
     return computeContributionPlan({
       summary,
       amountBRL,
@@ -252,11 +241,13 @@ export function ContributionPlanner({
     maxAssets,
     ignoredClasses,
     ignoredTickers,
+    mode,
     strategy,
     respectSectorGoals,
   ]);
 
   const liveTaxPlan = useMemo(() => {
+    if (mode !== "TAX_AWARE") return null;
     return computeTaxAwareRebalancePlan({
       summary,
       taxContext,
@@ -290,6 +281,7 @@ export function ContributionPlanner({
     maxSellAssets,
     maxAssets,
     strategy,
+    mode,
     ignoredClasses,
     ignoredTickers,
   ]);
@@ -342,30 +334,22 @@ export function ContributionPlanner({
     return Math.max(0, round2(sessionBuyPlan.amountBRL - recordedBuyTotalBRL));
   }, [mode, sessionBuyPlan, recordedBuyTotalBRL]);
 
-  const activeDriftBefore =
-    mode === "TAX_AWARE"
-      ? taxPlan.totalDriftBeforePp
-      : buyPlan.totalDriftBeforePp;
-  const activeDriftAfter =
-    mode === "TAX_AWARE"
-      ? taxPlan.totalDriftAfterPp
-      : buyPlan.totalDriftAfterPp;
+  const activePlan = mode === "TAX_AWARE" ? taxPlan : buyPlan;
+  const activeDriftBefore = activePlan?.totalDriftBeforePp ?? 0;
+  const activeDriftAfter = activePlan?.totalDriftAfterPp ?? 0;
   const driftImproved = activeDriftAfter < activeDriftBefore - 0.05;
 
   const remainingOverBandAfterBuyOnly = useMemo(
     () =>
-      buyPlan.classImpacts.filter((c) => c.bandStatusAfter === "OVER_BAND"),
-    [buyPlan.classImpacts]
+      mode === "BUY_ONLY" && buyPlan
+        ? buyPlan.classImpacts.filter((c) => c.bandStatusAfter === "OVER_BAND")
+        : [],
+    [mode, buyPlan]
   );
 
-  const activeSectorImpacts =
-    mode === "TAX_AWARE" ? taxPlan.sectorImpacts : buyPlan.sectorImpacts;
-  const activeSectorWarnings =
-    mode === "TAX_AWARE" ? taxPlan.sectorWarnings : buyPlan.sectorWarnings;
-  const activeThesisBlockedTickers =
-    mode === "TAX_AWARE"
-      ? taxPlan.thesisBlockedTickers
-      : buyPlan.thesisBlockedTickers;
+  const activeSectorImpacts = activePlan?.sectorImpacts ?? [];
+  const activeSectorWarnings = activePlan?.sectorWarnings ?? [];
+  const activeThesisBlockedTickers = activePlan?.thesisBlockedTickers ?? [];
 
   function resetSession() {
     setSessionBuyPlan(null);
@@ -418,18 +402,9 @@ export function ContributionPlanner({
     });
   }, []);
 
-  async function refreshPortfolioState() {
-    const portRes = await fetch("/api/portfolio");
-    if (portRes.ok) {
-      const data = await portRes.json();
-      setOverrideSummary({ base: initialSummary, value: data.summary });
-      if (data.taxContext) {
-        setOverrideTaxContext({
-          base: initialTaxContext,
-          value: normalizePortfolioTaxContext(data.taxContext),
-        });
-      }
-    }
+  // A single router.refresh() re-renders the server snapshot; prop-synced
+  // overrides are discarded automatically when initialSummary changes.
+  function refreshPortfolioState() {
     emitAuditHistoryChanged();
     router.refresh();
   }
@@ -439,18 +414,24 @@ export function ContributionPlanner({
     patch: { thesisStatus?: AssetThesisStatusKey; markReviewedNow?: boolean }
   ) {
     setUpdatingThesisId(asset.id);
+    setActionError(null);
     try {
       const res = await fetch(`/api/assets/${asset.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
       });
-      if (res.ok) {
-        if (patch.thesisStatus && patch.thesisStatus !== "BUY_OK") {
-          resetSession();
-        }
-        await refreshPortfolioState();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(data.error ?? "Erro ao atualizar tese do ativo.");
+        return;
       }
+      if (patch.thesisStatus && patch.thesisStatus !== "BUY_OK") {
+        resetSession();
+      }
+      await refreshPortfolioState();
+    } catch {
+      setActionError("Erro de conexão ao atualizar tese do ativo.");
     } finally {
       setUpdatingThesisId(null);
     }
@@ -459,6 +440,7 @@ export function ContributionPlanner({
   async function handleRecordBuy(s: ContributionSuggestion) {
     if (s.suggestedQty <= 0 || s.investBRL <= 0) return;
     setRecordingKey(`BUY:${s.assetId}`);
+    setActionError(null);
 
     const snapshotBuy = sessionBuyPlan ?? liveBuyPlan;
     const snapshotTax = sessionTaxPlan ?? liveTaxPlan;
@@ -466,7 +448,7 @@ export function ContributionPlanner({
     const totalInCurrency =
       s.currency === "USD" ? s.investUSD : s.investBRL;
     const unitInCurrency = s.unitPriceNative;
-    const dateStr = new Date().toISOString().slice(0, 10);
+    const dateStr = getTodayLocalDateISO();
     const payload = {
       assetId: s.assetId,
       date: dateStr,
@@ -518,20 +500,26 @@ export function ContributionPlanner({
         body: JSON.stringify(payload),
       });
 
-      if (res.ok) {
-        if (mode === "TAX_AWARE") {
-          setSessionTaxPlan(snapshotTax);
-        } else {
-          setSessionBuyPlan(snapshotBuy);
-        }
-        setRecordedBuyIds((prev) =>
-          prev.includes(s.assetId) ? prev : [...prev, s.assetId]
-        );
-        await refreshPortfolioState();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(data.error ?? "Erro ao registrar compra.");
+        return;
       }
+
+      if (mode === "TAX_AWARE") {
+        setSessionTaxPlan(snapshotTax);
+      } else {
+        setSessionBuyPlan(snapshotBuy);
+      }
+      setRecordedBuyIds((prev) =>
+        prev.includes(s.assetId) ? prev : [...prev, s.assetId]
+      );
+      await refreshPortfolioState();
     } catch (err) {
       if (isNetworkUnavailableError(err)) {
         await queueBuyOffline();
+      } else {
+        setActionError("Erro ao registrar compra. Tente novamente.");
       }
     } finally {
       setRecordingKey(null);
@@ -541,12 +529,13 @@ export function ContributionPlanner({
   async function handleRecordSell(s: TaxAwareSellSuggestion) {
     if (s.sellQty <= 0 || s.grossSellBRL <= 0) return;
     setRecordingKey(`SELL:${s.assetId}`);
+    setActionError(null);
 
     const snapshotTax = sessionTaxPlan ?? liveTaxPlan;
     const totalInCurrency =
       s.currency === "USD" ? s.grossSellUSD : s.grossSellBRL;
     const unitInCurrency = s.unitPriceNative;
-    const dateStr = new Date().toISOString().slice(0, 10);
+    const dateStr = getTodayLocalDateISO();
     const payload = {
       assetId: s.assetId,
       date: dateStr,
@@ -592,17 +581,23 @@ export function ContributionPlanner({
         body: JSON.stringify(payload),
       });
 
-      if (res.ok) {
-        setSessionTaxPlan(snapshotTax);
-        setRecordedSellIds((prev) =>
-          prev.includes(s.assetId) ? prev : [...prev, s.assetId]
-        );
-        setConfirmingSellId(null);
-        await refreshPortfolioState();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(data.error ?? "Erro ao registrar venda.");
+        return;
       }
+
+      setSessionTaxPlan(snapshotTax);
+      setRecordedSellIds((prev) =>
+        prev.includes(s.assetId) ? prev : [...prev, s.assetId]
+      );
+      setConfirmingSellId(null);
+      await refreshPortfolioState();
     } catch (err) {
       if (isNetworkUnavailableError(err)) {
         await queueSellOffline();
+      } else {
+        setActionError("Erro ao registrar venda. Tente novamente.");
       }
     } finally {
       setRecordingKey(null);
@@ -662,9 +657,13 @@ export function ContributionPlanner({
           </div>
 
           <div className="flex shrink-0 items-center gap-2.5">
-            <span className="font-mono text-sm font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
-              {maskBRL(s.investBRL, isPrivate)}
-            </span>
+            <CopyableValue
+              value={s.investBRL}
+              display={maskBRL(s.investBRL, isPrivate)}
+              isPrivate={isPrivate}
+              label={`Aporte ${s.ticker}`}
+              className="font-mono text-sm font-bold text-emerald-700 tabular-nums dark:text-emerald-400"
+            />
             <button
               type="button"
               disabled={isRecording || isRecorded}
@@ -723,7 +722,7 @@ export function ContributionPlanner({
                       markReviewedNow: true,
                     })
                   }
-                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-3 w-3" />
                   Tese OK hoje
@@ -793,6 +792,26 @@ export function ContributionPlanner({
         </div>
       </div>
 
+      {actionError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            aria-label="Fechar aviso de erro"
+            className="rounded-lg p-0.5 text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-900/50"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Prominent Amount Input + Collapsible Options */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-end gap-2.5">
@@ -842,7 +861,7 @@ export function ContributionPlanner({
         {optionsOpen && (
           <div className="mt-4 space-y-4 border-t border-slate-100 pt-4 dark:border-slate-800">
             {/* Tax-Aware Specific Controls */}
-            {mode === "TAX_AWARE" && (
+            {mode === "TAX_AWARE" && taxPlan && (
               <div className="space-y-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
                 <div>
                   <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -1212,23 +1231,31 @@ export function ContributionPlanner({
       )}
 
       {/* Summary KPI Strip */}
-      {mode === "BUY_ONLY" ? (
+      {mode === "BUY_ONLY" && buyPlan ? (
         <div className="grid grid-cols-3 divide-x divide-slate-200/70 overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-2xs dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
           <div className="min-w-0 px-3 py-2.5 sm:px-4">
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Alocado
             </p>
-            <p className="mt-0.5 truncate font-mono text-sm font-bold text-emerald-700 tabular-nums sm:text-base dark:text-emerald-400">
-              {maskBRL(buyPlan.totalAllocatedBRL, isPrivate)}
-            </p>
+            <CopyableValue
+              value={buyPlan.totalAllocatedBRL}
+              display={maskBRL(buyPlan.totalAllocatedBRL, isPrivate)}
+              isPrivate={isPrivate}
+              label="Total alocado"
+              className="mt-0.5 truncate font-mono text-sm font-bold text-emerald-700 tabular-nums sm:text-base dark:text-emerald-400"
+            />
           </div>
           <div className="min-w-0 px-3 py-2.5 sm:px-4">
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Sobra
             </p>
-            <p className="mt-0.5 truncate font-mono text-sm font-bold text-slate-700 tabular-nums sm:text-base dark:text-slate-200">
-              {maskBRL(buyPlan.remainingBRL, isPrivate)}
-            </p>
+            <CopyableValue
+              value={buyPlan.remainingBRL}
+              display={maskBRL(buyPlan.remainingBRL, isPrivate)}
+              isPrivate={isPrivate}
+              label="Sobra"
+              className="mt-0.5 truncate font-mono text-sm font-bold text-slate-700 tabular-nums sm:text-base dark:text-slate-200"
+            />
           </div>
           <div className="min-w-0 px-3 py-2.5 sm:px-4">
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -1248,15 +1275,19 @@ export function ContributionPlanner({
             </p>
           </div>
         </div>
-      ) : (
+      ) : taxPlan ? (
         <div className="grid grid-cols-2 divide-y divide-slate-200/70 overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-2xs sm:grid-cols-4 sm:divide-x sm:divide-y-0 dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
           <div className="min-w-0 border-r border-slate-200/70 px-3 py-2.5 sm:border-r-0 sm:px-4 dark:border-slate-800">
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Vendas
             </p>
-            <p className="mt-0.5 truncate font-mono text-sm font-bold text-rose-600 tabular-nums sm:text-base dark:text-rose-400">
-              {maskBRL(taxPlan.totalGrossSellBRL, isPrivate)}
-            </p>
+            <CopyableValue
+              value={taxPlan.totalGrossSellBRL}
+              display={maskBRL(taxPlan.totalGrossSellBRL, isPrivate)}
+              isPrivate={isPrivate}
+              label="Vendas brutas"
+              className="mt-0.5 truncate font-mono text-sm font-bold text-rose-600 tabular-nums sm:text-base dark:text-rose-400"
+            />
           </div>
           <div className="min-w-0 px-3 py-2.5 sm:px-4">
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -1277,9 +1308,13 @@ export function ContributionPlanner({
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Compras
             </p>
-            <p className="mt-0.5 truncate font-mono text-sm font-bold text-emerald-700 tabular-nums sm:text-base dark:text-emerald-400">
-              {maskBRL(taxPlan.totalBoughtBRL, isPrivate)}
-            </p>
+            <CopyableValue
+              value={taxPlan.totalBoughtBRL}
+              display={maskBRL(taxPlan.totalBoughtBRL, isPrivate)}
+              isPrivate={isPrivate}
+              label="Compras"
+              className="mt-0.5 truncate font-mono text-sm font-bold text-emerald-700 tabular-nums sm:text-base dark:text-emerald-400"
+            />
           </div>
           <div className="min-w-0 px-3 py-2.5 sm:px-4">
             <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -1298,10 +1333,10 @@ export function ContributionPlanner({
             </p>
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* Tax-Aware Warnings */}
-      {mode === "TAX_AWARE" && taxPlan.warnings.length > 0 && (
+      {mode === "TAX_AWARE" && taxPlan && taxPlan.warnings.length > 0 && (
         <div className="space-y-1.5">
           {taxPlan.warnings.map((w) => (
             <div
@@ -1325,8 +1360,9 @@ export function ContributionPlanner({
       )}
 
       {/* Collapsible Class & Sector Impact Preview */}
-      {((mode === "BUY_ONLY" && buyPlan.totalAllocatedBRL > 0) ||
+      {((mode === "BUY_ONLY" && buyPlan && buyPlan.totalAllocatedBRL > 0) ||
         (mode === "TAX_AWARE" &&
+          taxPlan &&
           (taxPlan.totalGrossSellBRL > 0 || taxPlan.totalBoughtBRL > 0))) && (
         <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <button
@@ -1351,7 +1387,7 @@ export function ContributionPlanner({
           {impactOpen && (
             <div className="space-y-4 border-t border-slate-100 px-4 py-3.5 dark:border-slate-800">
               <div className="space-y-2.5">
-                {(mode === "TAX_AWARE"
+                {(mode === "TAX_AWARE" && taxPlan
                   ? taxPlan.classImpacts.filter(
                       (c) =>
                         c.targetPct > 0 ||
@@ -1359,7 +1395,7 @@ export function ContributionPlanner({
                         c.soldBRL > 0 ||
                         c.boughtBRL > 0
                     )
-                  : buyPlan.classImpacts
+                  : (buyPlan?.classImpacts ?? [])
                       .filter(
                         (c) =>
                           c.targetPct > 0 ||
@@ -1519,7 +1555,7 @@ export function ContributionPlanner({
       )}
 
       {/* TAX-AWARE SELL SUGGESTIONS */}
-      {mode === "TAX_AWARE" && (
+      {mode === "TAX_AWARE" && taxPlan && (
         <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 dark:border-slate-800">
             <div className="flex items-center gap-2">
@@ -1607,9 +1643,13 @@ export function ContributionPlanner({
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2">
-                      <span className="font-mono text-sm font-bold text-rose-600 tabular-nums dark:text-rose-400">
-                        -{maskBRL(s.grossSellBRL, isPrivate)}
-                      </span>
+                      <CopyableValue
+                        value={s.grossSellBRL}
+                        display={`-${maskBRL(s.grossSellBRL, isPrivate)}`}
+                        isPrivate={isPrivate}
+                        label={`Venda ${s.ticker}`}
+                        className="font-mono text-sm font-bold text-rose-600 tabular-nums dark:text-rose-400"
+                      />
                       {isRecorded ? (
                         <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                           <CheckCircle2 className="h-3.5 w-3.5" />
@@ -1711,11 +1751,11 @@ export function ContributionPlanner({
         )}
 
         {(mode === "TAX_AWARE"
-          ? taxPlan.buySuggestions
-          : buyPlan.suggestions
+          ? (taxPlan?.buySuggestions ?? [])
+          : (buyPlan?.suggestions ?? [])
         ).length === 0 ? (
           <div className="px-4 py-10 text-center text-sm text-slate-400 dark:text-slate-500">
-            {mode === "TAX_AWARE" && taxPlan.buyBudgetBRL <= 0
+            {mode === "TAX_AWARE" && taxPlan && taxPlan.buyBudgetBRL <= 0
               ? "Sem caixa de compra (sem vendas sugeridas e aporte novo zerado)."
               : amountBRL <= 0 && mode === "BUY_ONLY"
                 ? "Informe um valor para calcular as sugestões."
@@ -1724,8 +1764,8 @@ export function ContributionPlanner({
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {(mode === "TAX_AWARE"
-              ? taxPlan.buySuggestions
-              : buyPlan.suggestions
+              ? (taxPlan?.buySuggestions ?? [])
+              : (buyPlan?.suggestions ?? [])
             ).map((s) => renderBuySuggestionRow(s))}
           </div>
         )}

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { attachUnlockCookie, verifyPin } from "@/lib/app-lock";
 import {
   authErrorResponse,
+  getUserAppLockPinHash,
   requireAuthenticatedUserAllowLocked,
 } from "@/lib/auth";
 import {
@@ -20,8 +21,11 @@ const unlockPinSchema = z.object({
 export async function POST(request: Request) {
   try {
     const user = await requireAuthenticatedUserAllowLocked();
+    const pinHash =
+      (user as { appLockPinHash?: string | null }).appLockPinHash ??
+      (await getUserAppLockPinHash(user.id));
 
-    if (!user.appLockEnabled || !user.appLockPinHash) {
+    if (!user.appLockEnabled || !pinHash) {
       return NextResponse.json({ ok: true });
     }
 
@@ -51,7 +55,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: format.error }, { status: 400 });
     }
 
-    const valid = verifyPin(parsed.data.pin, user.appLockPinHash);
+    const valid = verifyPin(parsed.data.pin, pinHash);
 
     if (!valid) {
       const nextAttempts = user.appLockFailedAttempts + 1;

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { authErrorResponse, requireUser } from "@/lib/auth";
-import { loadUserPension } from "@/lib/pension-loader";
+import { loadCachedUserPension, loadUserPension } from "@/lib/pension-loader";
+import { invalidateUserPensionCaches } from "@/lib/server-cache";
 
 export async function GET(request: Request) {
   try {
@@ -9,7 +10,12 @@ export async function GET(request: Request) {
     const refreshParam = searchParams.get("refresh");
     const forceRefresh = refreshParam === "1" || refreshParam === "true";
 
-    const result = await loadUserPension(user.id, { forceRefresh });
+    const result = forceRefresh
+      ? await loadUserPension(user.id, { forceRefresh: true })
+      : await loadCachedUserPension(user.id);
+    if (forceRefresh) {
+      invalidateUserPensionCaches(user.id);
+    }
     return NextResponse.json(result);
   } catch (err) {
     const authRes = authErrorResponse(err);
