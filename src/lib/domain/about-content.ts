@@ -106,9 +106,9 @@ export const ABOUT_PILLARS: AboutPillarDoc[] = [
           "Resultado do mês = Receitas − Despesas (Superávit ou Déficit real, com visão sem extras) e Aporte líquido = Aportes − Saques; no caixa, Caixa disponível = Conta corrente + Receitas e saques pendentes e Saldo projetado = Caixa disponível − Despesas pendentes − Aportes pendentes.",
       },
       {
-        title: "Virada de mês e ordenação",
+        title: "Virada de mês, adiamento e ordenação",
         detail:
-          "Novos meses clonam itens recorrentes (exceto imprevistos e caixinhas encerradas), preservando a ordem definida ao segurar e arrastar cada seção.",
+          "Novos meses clonam itens recorrentes (exceto imprevistos e caixinhas encerradas), preservando a ordem definida ao segurar e arrastar cada seção. Lançamentos em aberto podem ser movidos diretamente para um mês futuro — com confirmação para criar o mês caso ainda não exista.",
       },
       {
         title: "Baixa com atualização da conta",
