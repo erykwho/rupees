@@ -238,6 +238,77 @@ export function getAdjacentYearMonth(
   return { year: nextYear, month: nextMonth };
 }
 
+export type MonthlyMovableItemType = "INCOME" | "EXPENSE" | "ALLOCATION";
+
+export interface FutureMonthOption {
+  year: number;
+  month: number;
+  labelShort: string;
+  labelLong: string;
+  existingBudgetId: string | null;
+}
+
+/**
+ * Returns true when `target` is strictly after `source` in calendar month order.
+ */
+export function isStrictlyFutureYearMonth(
+  source: { year: number; month: number },
+  target: { year: number; month: number }
+): boolean {
+  return target.year * 12 + target.month > source.year * 12 + source.month;
+}
+
+/**
+ * Builds chronologically ordered future month options strictly after `source`,
+ * annotating each month with `existingBudgetId` when it already exists.
+ * Includes `horizonMonths` sequential months plus any existing future months beyond that window.
+ */
+export function buildFutureMonthOptions(
+  source: { year: number; month: number },
+  availableMonths: ReadonlyArray<{ id: string; year: number; month: number }>,
+  horizonMonths = 24
+): FutureMonthOption[] {
+  const existingByKey = new Map<string, string>();
+  for (const m of availableMonths) {
+    existingByKey.set(`${m.year}-${m.month}`, m.id);
+  }
+
+  const seen = new Set<string>();
+  const options: FutureMonthOption[] = [];
+
+  for (let delta = 1; delta <= horizonMonths; delta += 1) {
+    const next = getAdjacentYearMonth(source.year, source.month, delta);
+    if (next.year > 2100) break;
+    const key = `${next.year}-${next.month}`;
+    seen.add(key);
+    options.push({
+      year: next.year,
+      month: next.month,
+      labelShort: formatMonthShortPtBR(next.year, next.month),
+      labelLong: formatMonthLongPtBR(next.year, next.month),
+      existingBudgetId: existingByKey.get(key) ?? null,
+    });
+  }
+
+  for (const m of availableMonths) {
+    if (m.year > 2100) continue;
+    if (!isStrictlyFutureYearMonth(source, m)) continue;
+    const key = `${m.year}-${m.month}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    options.push({
+      year: m.year,
+      month: m.month,
+      labelShort: formatMonthShortPtBR(m.year, m.month),
+      labelLong: formatMonthLongPtBR(m.year, m.month),
+      existingBudgetId: m.id,
+    });
+  }
+
+  options.sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month));
+  return options;
+}
+
 export type MonthlyCheckingBalanceItemKind =
   | "INCOME"
   | "EXPENSE"
@@ -543,13 +614,20 @@ export function computeMonthlyBudgetSummary(
  * - Unexpected expenses are always excluded.
  * - All statuses (isReceived, isPaid, isExecuted) are reset to false.
  * - Savings allocations linked to a closed/deleted savings goal are skipped.
+ * - Optionally excludes a specific item ID (e.g., when moving an open recurring item
+ *   into a newly created future month cloned from the same source month).
  */
 export function buildClonedMonthPayload(
   source: Pick<MonthlyBudgetInput, "incomes" | "expenses" | "allocations">,
-  activeSavingsGoalIds: ReadonlySet<string>
+  activeSavingsGoalIds: ReadonlySet<string>,
+  exclude?: {
+    incomeId?: string;
+    expenseId?: string;
+    allocationId?: string;
+  }
 ): ClonedMonthPayload {
   const incomes = source.incomes
-    .filter((item) => item.isRecurring)
+    .filter((item) => item.isRecurring && item.id !== exclude?.incomeId)
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((item, idx) => ({
       name: item.name,
@@ -560,7 +638,10 @@ export function buildClonedMonthPayload(
     }));
 
   const expenses = source.expenses
-    .filter((item) => item.isRecurring && !item.isUnexpected)
+    .filter(
+      (item) =>
+        item.isRecurring && !item.isUnexpected && item.id !== exclude?.expenseId
+    )
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((item, idx) => ({
       name: item.name,
@@ -575,6 +656,7 @@ export function buildClonedMonthPayload(
   const allocations = source.allocations
     .filter((item) => {
       if (!item.isRecurring) return false;
+      if (item.id === exclude?.allocationId) return false;
       if (item.savingsGoalId && !activeSavingsGoalIds.has(item.savingsGoalId)) {
         return false;
       }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildClonedMonthPayload,
+  buildFutureMonthOptions,
   computeCheckingBalanceDelta,
   computeDepositAllocationBreakdown,
   computeMonthlyBudgetSummary,
@@ -8,6 +9,7 @@ import {
   formatMonthLongPtBR,
   formatMonthShortPtBR,
   getAdjacentYearMonth,
+  isStrictlyFutureYearMonth,
 } from "./monthly-budget";
 
 describe("monthly-budget domain engine", () => {
@@ -481,5 +483,92 @@ describe("monthly-budget domain engine", () => {
       openBRL: 2500,
       completedBRL: 1000,
     });
+  });
+
+  it("validates strictly future year-month comparisons across year boundaries", () => {
+    expect(
+      isStrictlyFutureYearMonth({ year: 2026, month: 12 }, { year: 2027, month: 1 })
+    ).toBe(true);
+    expect(
+      isStrictlyFutureYearMonth({ year: 2026, month: 5 }, { year: 2026, month: 6 })
+    ).toBe(true);
+    expect(
+      isStrictlyFutureYearMonth({ year: 2026, month: 12 }, { year: 2026, month: 12 })
+    ).toBe(false);
+    expect(
+      isStrictlyFutureYearMonth({ year: 2026, month: 12 }, { year: 2026, month: 11 })
+    ).toBe(false);
+    expect(
+      isStrictlyFutureYearMonth({ year: 2027, month: 1 }, { year: 2026, month: 12 })
+    ).toBe(false);
+  });
+
+  it("builds chronologically ordered future month options with existing budget annotations", () => {
+    const options = buildFutureMonthOptions(
+      { year: 2026, month: 11 },
+      [
+        { id: "b-oct", year: 2026, month: 10 },
+        { id: "b-nov", year: 2026, month: 11 },
+        { id: "b-dec", year: 2026, month: 12 },
+        { id: "b-far", year: 2028, month: 3 },
+      ],
+      3
+    );
+
+    expect(options).toEqual([
+      {
+        year: 2026,
+        month: 12,
+        labelShort: "Dez/2026",
+        labelLong: "Dezembro de 2026",
+        existingBudgetId: "b-dec",
+      },
+      {
+        year: 2027,
+        month: 1,
+        labelShort: "Jan/2027",
+        labelLong: "Janeiro de 2027",
+        existingBudgetId: null,
+      },
+      {
+        year: 2027,
+        month: 2,
+        labelShort: "Fev/2027",
+        labelLong: "Fevereiro de 2027",
+        existingBudgetId: null,
+      },
+      {
+        year: 2028,
+        month: 3,
+        labelShort: "Mar/2028",
+        labelLong: "Março de 2028",
+        existingBudgetId: "b-far",
+      },
+    ]);
+  });
+
+  it("excludes a moved recurring item when cloning from the same source month", () => {
+    const cloned = buildClonedMonthPayload(
+      {
+        incomes: [
+          { id: "i1", name: "Salário", amount: 9000, isReceived: false, isRecurring: true, sortOrder: 0 },
+          { id: "i2", name: "Freela", amount: 1500, isReceived: false, isRecurring: true, sortOrder: 1 },
+        ],
+        expenses: [
+          { id: "e1", name: "Aluguel", category: "BILL", amount: 4600, isUnexpected: false, isPaid: false, isRecurring: true, sortOrder: 0 },
+          { id: "e2", name: "Internet", category: "BILL", amount: 150, isUnexpected: false, isPaid: false, isRecurring: true, sortOrder: 1 },
+        ],
+        allocations: [
+          { id: "a1", kind: "LONG_TERM_DEPOSIT", name: "Longo prazo", savingsGoalId: null, amount: 1000, isExecuted: false, linkedMovementId: null, isRecurring: true, sortOrder: 0 },
+          { id: "a2", kind: "SAVINGS_DEPOSIT", name: "Reserva", savingsGoalId: "g1", amount: 500, isExecuted: false, linkedMovementId: null, isRecurring: true, sortOrder: 1 },
+        ],
+      },
+      new Set(["g1"]),
+      { incomeId: "i2", expenseId: "e1", allocationId: "a1" }
+    );
+
+    expect(cloned.incomes.map((i) => i.name)).toEqual(["Salário"]);
+    expect(cloned.expenses.map((e) => e.name)).toEqual(["Internet"]);
+    expect(cloned.allocations.map((a) => a.name)).toEqual(["Reserva"]);
   });
 });

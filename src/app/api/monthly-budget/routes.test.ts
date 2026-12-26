@@ -14,22 +14,29 @@ const {
     monthlyBudget: {
       create: vi.fn(),
       findFirst: vi.fn(),
+      findUnique: vi.fn(),
       update: vi.fn(),
     },
     monthlyIncome: {
+      findFirst: vi.fn(),
       createMany: vi.fn(),
       update: vi.fn(),
       updateMany: vi.fn(),
     },
     monthlyExpense: {
+      findFirst: vi.fn(),
       createMany: vi.fn(),
       update: vi.fn(),
       updateMany: vi.fn(),
     },
     monthlyAllocation: {
+      findFirst: vi.fn(),
       createMany: vi.fn(),
       update: vi.fn(),
       updateMany: vi.fn(),
+    },
+    savingsGoal: {
+      findMany: vi.fn(),
     },
     savingsMovement: {
       create: vi.fn(),
@@ -145,6 +152,7 @@ import { PATCH as patchExpense } from "@/app/api/monthly-budget/expenses/[itemId
 import { PATCH as patchAllocation } from "@/app/api/monthly-budget/allocations/[itemId]/route";
 import { POST as executeToSavings } from "@/app/api/monthly-budget/allocations/[itemId]/execute-to-savings/route";
 import { PUT as reorderMonthly } from "@/app/api/monthly-budget/[id]/reorder/route";
+import { POST as moveMonthlyItem } from "@/app/api/monthly-budget/move-item/route";
 
 const USER_A = { id: "user-a", email: "a@example.com" };
 
@@ -751,5 +759,380 @@ describe("API /api/monthly-budget/**", () => {
     );
     expect(noopRes.status).toBe(200);
     expect(recordAuditEventMock).not.toHaveBeenCalled();
+  });
+
+  it("enforces auth, app lock, validation, IDOR, open-only, and future-month guards on POST /api/monthly-budget/move-item", async () => {
+    // 401 unauthenticated
+    requireUserMock.mockRejectedValueOnce(new Error("UNAUTHORIZED"));
+    expect(
+      (
+        await moveMonthlyItem(
+          jsonRequest("http://localhost/api/monthly-budget/move-item", "POST", {
+            itemType: "EXPENSE",
+            itemId: "e1",
+            targetYear: 2027,
+            targetMonth: 1,
+          })
+        )
+      ).status
+    ).toBe(401);
+
+    // 423 app locked
+    requireUserMock.mockRejectedValueOnce(new Error("APP_LOCKED"));
+    expect(
+      (
+        await moveMonthlyItem(
+          jsonRequest("http://localhost/api/monthly-budget/move-item", "POST", {
+            itemType: "EXPENSE",
+            itemId: "e1",
+            targetYear: 2027,
+            targetMonth: 1,
+          })
+        )
+      ).status
+    ).toBe(423);
+
+    // 400 invalid payload
+    expect(
+      (
+        await moveMonthlyItem(
+          jsonRequest("http://localhost/api/monthly-budget/move-item", "POST", {
+            itemType: "EXPENSE",
+            itemId: "e1",
+            targetYear: 2027,
+            targetMonth: 13,
+          })
+        )
+      ).status
+    ).toBe(400);
+
+    // 404 IDOR (item not owned by user)
+    txMock.monthlyExpense.findFirst.mockResolvedValueOnce(null);
+    const idorRes = await moveMonthlyItem(
+      jsonRequest("http://localhost/api/monthly-budget/move-item", "POST", {
+        itemType: "EXPENSE",
+        itemId: "e-other",
+        targetYear: 2027,
+        targetMonth: 1,
+      })
+    );
+    expect(idorRes.status).toBe(404);
+    expect(txMock.monthlyExpense.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "e-other", userId: USER_A.id },
+      })
+    );
+
+    // 409 already completed expense
+    txMock.monthlyExpense.findFirst.mockResolvedValueOnce({
+      id: "e-paid",
+      name: "Aluguel",
+      isPaid: true,
+      budget: { id: "b-dec", year: 2026, month: 12 },
+    });
+    const completedRes = await moveMonthlyItem(
+      jsonRequest("http://localhost/api/monthly-budget/move-item", "POST", {
+        itemType: "EXPENSE",
+        itemId: "e-paid",
+        targetYear: 2027,
+        targetMonth: 1,
+      })
+    );
+    expect(completedRes.status).toBe(409);
+    expect((await completedRes.json()).code).toBe("ITEM_ALREADY_COMPLETED");
+
+    // 409 linked/executed allocation
+    txMock.monthlyAllocation.findFirst.mockResolvedValueOnce({
+      id: "a-linked",
+      name: "Reserva",
+      isExecuted: false,
+      linkedMovementId: "mov-1",
+      budget: { id: "b-dec", year: 2026, month: 12 },
+    });
+    const linkedRes = await moveMonthlyItem(
+      jsonRequest("http://localhost/api/monthly-budget/move-item", "POST", {
+        itemType: "ALLOCATION",
+        itemId: "a-linked",
+        targetYear: 2027,
+        targetMonth: 1,
+      })
+    );
+    expect(linkedRes.status).toBe(409);
+    expect((await linkedRes.json()).code).toBe("ITEM_ALREADY_COMPLETED");
+
+    // 400 same or past target month
+    txMock.monthlyExpense.findFirst.mockResolvedValueOnce({
+      id: "e-open",
+      name: "Gasto extra",
+      isPaid: false,
+      budget: { id: "b-dec", year: 2026, month: 12 },
+    });
+    const pastRes = await moveMonthlyItem(
+      jsonRequest("http://localhost/api/monthly-budget/move-item", "POST", {
+        itemType: "EXPENSE",
+        itemId: "e-open",
+        targetYear: 2026,
+        targetMonth: 12,
+      })
+    );
+    expect(pastRes.status).toBe(400);
+  });
+
+  it("returns 409 TARGET_MONTH_NOT_FOUND when future month does not exist and createTargetMonth is false", async () => {
+    txMock.monthlyExpense.findFirst.mockResolvedValueOnce({
+      id: "e-extra",
+      name: "Troca de pneus",
+      isPaid: false,
+      budget: { id: "b-dec", year: 2026, month: 12 },
+    });
+    txMock.monthlyBudget.findUnique.mockResolvedValueOnce(null);
+
+    const res = await moveMonthlyItem(
+      jsonRequest("http://localhost/api/monthly-budget/move-item", "POST", {
+        itemType: "EXPENSE",
+        itemId: "e-extra",
+        targetYear: 2027,
+        targetMonth: 1,
+        createTargetMonth: false,
+      })
+    );
+
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.code).toBe("TARGET_MONTH_NOT_FOUND");
+    expect(body.targetYear).toBe(2027);
+    expect(body.targetMonth).toBe(1);
+    expect(txMock.monthlyBudget.create).not.toHaveBeenCalled();
+    expect(txMock.monthlyExpense.update).not.toHaveBeenCalled();
+  });
+
+  it("moves an open expense to an existing future month and appends sortOrder", async () => {
+    txMock.monthlyExpense.findFirst
+      .mockResolvedValueOnce({
+        id: "e-extra",
+        name: "Troca de pneus",
+        isPaid: false,
+        budget: { id: "b-dec", year: 2026, month: 12 },
+      })
+      .mockResolvedValueOnce({ sortOrder: 4 });
+    txMock.monthlyBudget.findUnique.mockResolvedValueOnce({
+      id: "b-jan",
+      year: 2027,
+      month: 1,
+    });
+    txMock.monthlyExpense.update.mockResolvedValueOnce({ id: "e-extra" });
+
+    const res = await moveMonthlyItem(
+      jsonRequest("http://localhost/api/monthly-budget/move-item", "POST", {
+        itemType: "EXPENSE",
+        itemId: "e-extra",
+        targetYear: 2027,
+        targetMonth: 1,
+      })
+    );
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toEqual({
+      ok: true,
+      itemType: "EXPENSE",
+      itemId: "e-extra",
+      itemName: "Troca de pneus",
+      sourceYear: 2026,
+      sourceMonth: 12,
+      targetBudget: {
+        id: "b-jan",
+        year: 2027,
+        month: 1,
+        labelShort: "Jan/2027",
+      },
+      createdTargetMonth: false,
+      clonedFromBudget: false,
+    });
+    expect(txMock.monthlyExpense.update).toHaveBeenCalledWith({
+      where: { id: "e-extra" },
+      data: { budgetId: "b-jan", sortOrder: 5 },
+    });
+    expect(invalidateUserMonthlyBudgetCachesMock).toHaveBeenCalledWith(
+      USER_A.id
+    );
+    expect(recordAuditEventMock).not.toHaveBeenCalled();
+  });
+
+  it("creates missing future month by cloning recurring items (without duplicating moved recurring item) and moves the item atomically", async () => {
+    txMock.monthlyExpense.findFirst
+      .mockResolvedValueOnce({
+        id: "e-aluguel",
+        name: "Aluguel",
+        isPaid: false,
+        budget: { id: "b-dec", year: 2026, month: 12 },
+      })
+      .mockResolvedValueOnce({ sortOrder: 0 });
+    txMock.monthlyBudget.findUnique.mockResolvedValueOnce(null);
+    txMock.monthlyBudget.findFirst.mockResolvedValueOnce({
+      id: "b-dec",
+      incomes: [
+        {
+          id: "i1",
+          name: "Salário",
+          amount: 10000,
+          isReceived: true,
+          isRecurring: true,
+          sortOrder: 0,
+        },
+      ],
+      expenses: [
+        {
+          id: "e-aluguel",
+          name: "Aluguel",
+          category: "BILL",
+          amount: 4600,
+          isUnexpected: false,
+          isPaid: false,
+          isRecurring: true,
+          sortOrder: 0,
+        },
+        {
+          id: "e-net",
+          name: "Internet",
+          category: "BILL",
+          amount: 150,
+          isUnexpected: false,
+          isPaid: true,
+          isRecurring: true,
+          sortOrder: 1,
+        },
+      ],
+      allocations: [
+        {
+          id: "a1",
+          kind: "SAVINGS_DEPOSIT",
+          name: "Reserva",
+          savingsGoalId: "g-active",
+          amount: 500,
+          isExecuted: true,
+          linkedMovementId: "mov-1",
+          isRecurring: true,
+          sortOrder: 0,
+        },
+      ],
+    });
+    txMock.savingsGoal.findMany.mockResolvedValueOnce([{ id: "g-active" }]);
+    txMock.monthlyBudget.create.mockResolvedValueOnce({
+      id: "b-jan",
+      year: 2027,
+      month: 1,
+    });
+    txMock.monthlyExpense.update.mockResolvedValueOnce({ id: "e-aluguel" });
+
+    const res = await moveMonthlyItem(
+      jsonRequest("http://localhost/api/monthly-budget/move-item", "POST", {
+        itemType: "EXPENSE",
+        itemId: "e-aluguel",
+        targetYear: 2027,
+        targetMonth: 1,
+        createTargetMonth: true,
+        cloneFromBudgetId: "b-dec",
+      })
+    );
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.createdTargetMonth).toBe(true);
+    expect(body.clonedFromBudget).toBe(true);
+    expect(body.targetBudget).toEqual({
+      id: "b-jan",
+      year: 2027,
+      month: 1,
+      labelShort: "Jan/2027",
+    });
+
+    // Cloned expenses MUST exclude e-aluguel so it is not duplicated when moved
+    expect(txMock.monthlyExpense.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          userId: USER_A.id,
+          budgetId: "b-jan",
+          name: "Internet",
+          isPaid: false,
+        }),
+      ],
+    });
+    expect(txMock.monthlyIncome.createMany).toHaveBeenCalledTimes(1);
+    expect(txMock.monthlyAllocation.createMany).toHaveBeenCalledTimes(1);
+    expect(txMock.monthlyExpense.update).toHaveBeenCalledWith({
+      where: { id: "e-aluguel" },
+      data: { budgetId: "b-jan", sortOrder: 1 },
+    });
+    expect(invalidateUserMonthlyBudgetCachesMock).toHaveBeenCalledWith(
+      USER_A.id
+    );
+  });
+
+  it("creates a blank future month when cloneFromBudgetId is null and moves an open income", async () => {
+    txMock.monthlyIncome.findFirst
+      .mockResolvedValueOnce({
+        id: "i-bonus",
+        name: "Reembolso",
+        isReceived: false,
+        budget: { id: "b-dec", year: 2026, month: 12 },
+      })
+      .mockResolvedValueOnce(null);
+    txMock.monthlyBudget.findUnique.mockResolvedValueOnce(null);
+    txMock.monthlyBudget.create.mockResolvedValueOnce({
+      id: "b-jan",
+      year: 2027,
+      month: 1,
+    });
+    txMock.monthlyIncome.update.mockResolvedValueOnce({ id: "i-bonus" });
+
+    const res = await moveMonthlyItem(
+      jsonRequest("http://localhost/api/monthly-budget/move-item", "POST", {
+        itemType: "INCOME",
+        itemId: "i-bonus",
+        targetYear: 2027,
+        targetMonth: 1,
+        createTargetMonth: true,
+        cloneFromBudgetId: null,
+      })
+    );
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.createdTargetMonth).toBe(true);
+    expect(body.clonedFromBudget).toBe(false);
+    expect(txMock.monthlyIncome.createMany).not.toHaveBeenCalled();
+    expect(txMock.monthlyIncome.update).toHaveBeenCalledWith({
+      where: { id: "i-bonus" },
+      data: { budgetId: "b-jan", sortOrder: 0 },
+    });
+  });
+
+  it("blocks IDOR on cloneFromBudgetId when creating a missing future month (404)", async () => {
+    txMock.monthlyAllocation.findFirst.mockResolvedValueOnce({
+      id: "a-open",
+      name: "Viagem",
+      isExecuted: false,
+      linkedMovementId: null,
+      budget: { id: "b-dec", year: 2026, month: 12 },
+    });
+    txMock.monthlyBudget.findUnique.mockResolvedValueOnce(null);
+    txMock.monthlyBudget.findFirst.mockResolvedValueOnce(null);
+    txMock.savingsGoal.findMany.mockResolvedValueOnce([]);
+
+    const res = await moveMonthlyItem(
+      jsonRequest("http://localhost/api/monthly-budget/move-item", "POST", {
+        itemType: "ALLOCATION",
+        itemId: "a-open",
+        targetYear: 2027,
+        targetMonth: 1,
+        createTargetMonth: true,
+        cloneFromBudgetId: "other-user-budget",
+      })
+    );
+
+    expect(res.status).toBe(404);
+    expect(txMock.monthlyBudget.create).not.toHaveBeenCalled();
+    expect(txMock.monthlyAllocation.update).not.toHaveBeenCalled();
   });
 });

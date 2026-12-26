@@ -8,7 +8,9 @@ import {
   ArrowRight,
   ArrowUpRight,
   Banknote,
+  CalendarArrowUp,
   CalendarCheck2,
+  CalendarPlus,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -34,8 +36,10 @@ import {
   type MonthlyExpenseCategoryKey,
   type MonthlyExpenseWithShare,
   type MonthlyIncomeItem,
+  type MonthlyMovableItemType,
   type MonthlyResultStatus,
   type MonthlySectionSummary,
+  buildFutureMonthOptions,
   computeCheckingBalanceDelta,
   computeDepositAllocationBreakdown,
   computeMonthlyBudgetSummary,
@@ -95,6 +99,15 @@ interface PendingBalanceConfirm {
   amount: number;
   wasCompleted: boolean;
   nextCompleted: boolean;
+}
+
+interface PendingMoveItem {
+  itemType: MonthlyMovableItemType;
+  itemId: string;
+  name: string;
+  amount: number;
+  kindLabel: string;
+  isInflow?: boolean;
 }
 
 function getBalanceConfirmKindLabel(kind: MonthlyCheckingBalanceItemKind): string {
@@ -386,6 +399,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     message: string;
+    action?: { label: string; onClick: () => void };
   } | null>(null);
 
   // Income modal state
@@ -441,6 +455,20 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     useState<PendingBalanceConfirm | null>(null);
   const [confirmingBalanceAction, setConfirmingBalanceAction] = useState(false);
 
+  // Move open item to a future month modal
+  const [moveItem, setMoveItem] = useState<PendingMoveItem | null>(null);
+  const [moveTargetYear, setMoveTargetYear] = useState(initialData.selectedYear);
+  const [moveTargetMonth, setMoveTargetMonth] = useState(
+    initialData.selectedMonth
+  );
+  const [moveCreateStep, setMoveCreateStep] = useState(false);
+  const [moveCreateMode, setMoveCreateMode] = useState<"CLONE" | "BLANK">(
+    "CLONE"
+  );
+  const [moveCloneSourceId, setMoveCloneSourceId] = useState("");
+  const [movingItem, setMovingItem] = useState(false);
+  const [moveError, setMoveError] = useState<string | null>(null);
+
   // Monotonic sequence counter to protect optimistic drag-reorder updates from out-of-order responses
   const reorderSeqRef = useRef(0);
 
@@ -450,7 +478,34 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     expenseModalOpen ||
     allocModalOpen ||
     Boolean(executeAlloc) ||
-    Boolean(pendingBalanceConfirm);
+    Boolean(pendingBalanceConfirm) ||
+    Boolean(moveItem);
+
+  const futureMonthOptions = useMemo(
+    () =>
+      budget
+        ? buildFutureMonthOptions(
+            { year: budget.year, month: budget.month },
+            data.availableMonths,
+            24
+          )
+        : [],
+    [budget, data.availableMonths]
+  );
+
+  const selectedFutureOption = useMemo(
+    () =>
+      futureMonthOptions.find(
+        (opt) => opt.year === moveTargetYear && opt.month === moveTargetMonth
+      ) ??
+      futureMonthOptions[0] ??
+      null,
+    [futureMonthOptions, moveTargetYear, moveTargetMonth]
+  );
+
+  const selectedFutureIndex = selectedFutureOption
+    ? futureMonthOptions.indexOf(selectedFutureOption)
+    : -1;
   const selectedLabelShort = formatMonthShortPtBR(
     data.selectedYear,
     data.selectedMonth
@@ -1762,6 +1817,224 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     }
   }
 
+  function openMoveItemModal(item: PendingMoveItem) {
+    if (!budget) return;
+    if (isOffline || item.itemId.startsWith("off_")) {
+      setFeedback({
+        type: "error",
+        message: "Mover lançamentos para outro mês requer conexão com a internet.",
+      });
+      return;
+    }
+    const next = getAdjacentYearMonth(budget.year, budget.month, 1);
+    setMoveItem(item);
+    setMoveTargetYear(next.year);
+    setMoveTargetMonth(next.month);
+    setMoveCreateStep(false);
+    setMoveCreateMode(data.availableMonths.length > 0 ? "CLONE" : "BLANK");
+    setMoveCloneSourceId(budget.id);
+    setMoveError(null);
+  }
+
+  function openMoveExpense(exp: MonthlyExpenseWithShare) {
+    openMoveItemModal({
+      itemType: "EXPENSE",
+      itemId: exp.id,
+      name: exp.name,
+      amount: exp.amount,
+      kindLabel: exp.isUnexpected
+        ? `Despesa · Extra (${MONTHLY_EXPENSE_CATEGORY_LABELS[exp.category]})`
+        : `Despesa · ${MONTHLY_EXPENSE_CATEGORY_LABELS[exp.category]}`,
+    });
+  }
+
+  function openMoveIncome(inc: MonthlyIncomeItem) {
+    openMoveItemModal({
+      itemType: "INCOME",
+      itemId: inc.id,
+      name: inc.name,
+      amount: inc.amount,
+      kindLabel: "Receita",
+      isInflow: true,
+    });
+  }
+
+  function openMoveAllocation(item: MonthlyAllocationItem) {
+    openMoveItemModal({
+      itemType: "ALLOCATION",
+      itemId: item.id,
+      name: item.name,
+      amount: item.amount,
+      kindLabel: MONTHLY_ALLOCATION_KIND_LABELS[item.kind],
+      isInflow: item.kind === "SAVINGS_WITHDRAWAL",
+    });
+  }
+
+  async function executeMoveItem(options: {
+    createTargetMonth: boolean;
+    cloneFromBudgetId: string | null;
+  }) {
+    if (!moveItem || !budget || !selectedFutureOption) return;
+    setMovingItem(true);
+    setMoveError(null);
+    const targetYear = selectedFutureOption.year;
+    const targetMonth = selectedFutureOption.month;
+    const movedSnapshot = moveItem;
+
+    try {
+      const res = await resilientFetch("/api/monthly-budget/move-item", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          itemType: movedSnapshot.itemType,
+          itemId: movedSnapshot.itemId,
+          targetYear,
+          targetMonth,
+          createTargetMonth: options.createTargetMonth,
+          cloneFromBudgetId: options.createTargetMonth
+            ? options.cloneFromBudgetId
+            : null,
+        }),
+      });
+      const resData = await res.json().catch(() => ({}));
+
+      if (
+        res.status === 409 &&
+        resData.code === "TARGET_MONTH_NOT_FOUND" &&
+        !options.createTargetMonth
+      ) {
+        setMoveCreateStep(true);
+        return;
+      }
+
+      if (!res.ok) {
+        setMoveError(resData.error ?? "Erro ao mover lançamento.");
+        return;
+      }
+
+      const targetBudget = resData.targetBudget as
+        | { id: string; year: number; month: number; labelShort: string }
+        | undefined;
+      const targetLabel =
+        targetBudget?.labelShort ?? formatMonthShortPtBR(targetYear, targetMonth);
+
+      setMoveItem(null);
+      setMoveCreateStep(false);
+
+      // Optimistically remove item from current month and register newly created month
+      setData((prev) => {
+        if (!prev.budget) return prev;
+        const nextIncomes =
+          movedSnapshot.itemType === "INCOME"
+            ? prev.budget.incomes.filter((i) => i.id !== movedSnapshot.itemId)
+            : prev.budget.incomes;
+        const nextExpenses =
+          movedSnapshot.itemType === "EXPENSE"
+            ? prev.budget.expenses.filter((e) => e.id !== movedSnapshot.itemId)
+            : prev.budget.expenses;
+        const nextAllocations =
+          movedSnapshot.itemType === "ALLOCATION"
+            ? prev.budget.allocations.filter(
+                (a) => a.id !== movedSnapshot.itemId
+              )
+            : prev.budget.allocations;
+
+        const nextSummary = computeMonthlyBudgetSummary({
+          id: prev.budget.id,
+          year: prev.budget.year,
+          month: prev.budget.month,
+          checkingBalance: prev.budget.checkingBalance,
+          reportDate: prev.budget.reportDate,
+          notes: prev.budget.notes,
+          incomes: nextIncomes,
+          expenses: nextExpenses.map((e) => ({
+            id: e.id,
+            name: e.name,
+            category: e.category,
+            amount: e.amount,
+            isUnexpected: e.isUnexpected,
+            isPaid: e.isPaid,
+            isRecurring: e.isRecurring,
+            sortOrder: e.sortOrder,
+          })),
+          allocations: nextAllocations,
+        });
+
+        let nextAvailableMonths = prev.availableMonths;
+        if (
+          targetBudget &&
+          !prev.availableMonths.some(
+            (m) => m.year === targetBudget.year && m.month === targetBudget.month
+          )
+        ) {
+          nextAvailableMonths = [
+            ...prev.availableMonths,
+            {
+              id: targetBudget.id,
+              year: targetBudget.year,
+              month: targetBudget.month,
+              labelShort: targetBudget.labelShort,
+            },
+          ].sort((a, b) => b.year - a.year || b.month - a.month);
+        }
+
+        return {
+          ...prev,
+          budget: nextSummary,
+          availableMonths: nextAvailableMonths,
+        };
+      });
+
+      const createdNote = resData.createdTargetMonth
+        ? resData.clonedFromBudget
+          ? " (mês criado com itens recorrentes)"
+          : " (mês criado em branco)"
+        : "";
+
+      setFeedback({
+        type: "success",
+        message: `"${movedSnapshot.name}" movido para ${targetLabel}${createdNote}.`,
+        action: {
+          label: `Ver ${targetLabel}`,
+          onClick: () => {
+            setFeedback(null);
+            void loadMonth(targetYear, targetMonth);
+          },
+        },
+      });
+      reloadCurrentMonth();
+    } catch (err) {
+      setMoveError(getFriendlyNetworkErrorMessage(err));
+    } finally {
+      setMovingItem(false);
+    }
+  }
+
+  function handleMovePrimaryAction() {
+    if (!moveItem || !selectedFutureOption) return;
+    if (selectedFutureOption.existingBudgetId) {
+      void executeMoveItem({
+        createTargetMonth: false,
+        cloneFromBudgetId: null,
+      });
+    } else {
+      setMoveError(null);
+      setMoveCreateStep(true);
+    }
+  }
+
+  function handleConfirmCreateAndMove() {
+    if (!moveItem || !selectedFutureOption) return;
+    const sourceId =
+      moveCreateMode === "CLONE"
+        ? moveCloneSourceId || budget?.id || data.availableMonths[0]?.id || null
+        : null;
+    void executeMoveItem({
+      createTargetMonth: true,
+      cloneFromBudgetId: sourceId,
+    });
+  }
+
   const renderExpenseRow = (exp: MonthlyExpenseWithShare) => (
     <div className="flex items-center justify-between gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
       <div className="flex min-w-0 items-center gap-2.5">
@@ -1819,22 +2092,35 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
               : "text-slate-900 dark:text-slate-100"
           )}
         />
-        <button
-          type="button"
-          onClick={() => openExpenseModal(exp)}
-          aria-label={`Editar ${exp.name}`}
-          className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-        >
-          <Pencil className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => handleDeleteExpense(exp)}
-          aria-label={`Excluir ${exp.name}`}
-          className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
+        <div className="flex items-center gap-0.5">
+          {!exp.isPaid && !exp.id.startsWith("off_") && (
+            <button
+              type="button"
+              onClick={() => openMoveExpense(exp)}
+              aria-label={`Mover ${exp.name} para mês futuro`}
+              title="Mover para mês futuro"
+              className="rounded-lg p-1 text-slate-400 hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/60 dark:hover:text-amber-300"
+            >
+              <CalendarArrowUp className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => openExpenseModal(exp)}
+            aria-label={`Editar ${exp.name}`}
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleDeleteExpense(exp)}
+            aria-label={`Excluir ${exp.name}`}
+            className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -1891,28 +2177,43 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
               : "text-emerald-700 dark:text-emerald-400"
           )}
         />
-        <button
-          type="button"
-          onClick={() => openIncomeModal(inc)}
-          aria-label={`Editar ${inc.name}`}
-          className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-        >
-          <Pencil className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => handleDeleteIncome(inc)}
-          aria-label={`Excluir ${inc.name}`}
-          className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
+        <div className="flex items-center gap-0.5">
+          {!inc.isReceived && !inc.id.startsWith("off_") && (
+            <button
+              type="button"
+              onClick={() => openMoveIncome(inc)}
+              aria-label={`Mover ${inc.name} para mês futuro`}
+              title="Mover para mês futuro"
+              className="rounded-lg p-1 text-slate-400 hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/60 dark:hover:text-amber-300"
+            >
+              <CalendarArrowUp className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => openIncomeModal(inc)}
+            aria-label={`Editar ${inc.name}`}
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleDeleteIncome(inc)}
+            aria-label={`Excluir ${inc.name}`}
+            className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
     </div>
   );
 
   const renderDepositAllocRow = (item: MonthlyAllocationItem) => {
     const isLongTerm = item.kind === "LONG_TERM_DEPOSIT";
+    const canMove =
+      !item.isExecuted && !item.linkedMovementId && !item.id.startsWith("off_");
     return (
       <div className="flex items-center justify-between gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -2003,127 +2304,157 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 : "text-slate-900 dark:text-slate-100"
             )}
           />
-          <button
-            type="button"
-            onClick={() => openAllocModal(item)}
-            aria-label={`Editar ${item.name}`}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => handleDeleteAllocation(item)}
-            aria-label={`Excluir ${item.name}`}
-            className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
+          <div className="flex items-center gap-0.5">
+            {canMove && (
+              <button
+                type="button"
+                onClick={() => openMoveAllocation(item)}
+                aria-label={`Mover ${item.name} para mês futuro`}
+                title="Mover para mês futuro"
+                className="rounded-lg p-1 text-slate-400 hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/60 dark:hover:text-amber-300"
+              >
+                <CalendarArrowUp className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => openAllocModal(item)}
+              aria-label={`Editar ${item.name}`}
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDeleteAllocation(item)}
+              aria-label={`Excluir ${item.name}`}
+              className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </div>
     );
   };
 
-  const renderWithdrawalAllocRow = (item: MonthlyAllocationItem) => (
-    <div className="flex items-center justify-between gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <button
-          type="button"
-          onClick={() => {
-            if (item.isExecuted) {
-              if (!item.linkedMovementId) {
-                void handleToggleSimpleAllocation(item);
+  const renderWithdrawalAllocRow = (item: MonthlyAllocationItem) => {
+    const canMove =
+      !item.isExecuted && !item.linkedMovementId && !item.id.startsWith("off_");
+    return (
+      <div className="flex items-center justify-between gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              if (item.isExecuted) {
+                if (!item.linkedMovementId) {
+                  void handleToggleSimpleAllocation(item);
+                }
+              } else {
+                openAssistedExecuteModal(item);
               }
-            } else {
-              openAssistedExecuteModal(item);
+            }}
+            aria-label={
+              item.isExecuted
+                ? `${item.name} sacado`
+                : `Registrar saque ${item.name}`
             }
-          }}
-          aria-label={
-            item.isExecuted
-              ? `${item.name} sacado`
-              : `Registrar saque ${item.name}`
-          }
-          className={cn(
-            "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
-            item.isExecuted
-              ? "border-emerald-600 bg-emerald-600 text-white"
-              : "border-slate-300 bg-white hover:border-amber-500 dark:border-slate-600 dark:bg-slate-900"
-          )}
-        >
-          {item.isExecuted && <Check className="h-3 w-3 stroke-[3]" />}
-        </button>
-
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span
-              className={cn(
-                "truncate text-xs font-semibold sm:text-sm",
-                item.isExecuted
-                  ? "text-slate-400 line-through dark:text-slate-500"
-                  : "text-slate-900 dark:text-slate-100"
-              )}
-            >
-              {item.name}
-            </span>
-            {item.linkedMovementId && (
-              <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
-                Lançado ✓
-              </span>
+            className={cn(
+              "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
+              item.isExecuted
+                ? "border-emerald-600 bg-emerald-600 text-white"
+                : "border-slate-300 bg-white hover:border-amber-500 dark:border-slate-600 dark:bg-slate-900"
             )}
+          >
+            {item.isExecuted && <Check className="h-3 w-3 stroke-[3]" />}
+          </button>
+
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className={cn(
+                  "truncate text-xs font-semibold sm:text-sm",
+                  item.isExecuted
+                    ? "text-slate-400 line-through dark:text-slate-500"
+                    : "text-slate-900 dark:text-slate-100"
+                )}
+              >
+                {item.name}
+              </span>
+              {item.linkedMovementId && (
+                <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
+                  Lançado ✓
+                </span>
+              )}
+            </div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[10px] text-slate-400 dark:text-slate-500">
+              <span>
+                {item.isExecuted
+                  ? "Já sacado (na conta)"
+                  : "A sacar para cobrir caixa"}
+              </span>
+              {!item.isExecuted && item.amount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => openAssistedExecuteModal(item)}
+                  className="inline-flex items-center gap-0.5 font-semibold text-amber-700 hover:underline dark:text-amber-400"
+                >
+                  <ArrowDownLeft className="h-3 w-3" />
+                  Registrar saque
+                </button>
+              )}
+            </div>
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[10px] text-slate-400 dark:text-slate-500">
-            <span>
-              {item.isExecuted
-                ? "Já sacado (na conta)"
-                : "A sacar para cobrir caixa"}
-            </span>
-            {!item.isExecuted && item.amount > 0 && (
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <CopyableValue
+            value={item.amount}
+            display={maskBRL(item.amount, isPrivate)}
+            prefix="+"
+            isPrivate={isPrivate}
+            label={item.name}
+            className={cn(
+              "font-mono text-xs font-bold tabular-nums sm:text-sm",
+              item.isExecuted
+                ? "text-slate-400 dark:text-slate-500"
+                : "text-amber-700 dark:text-amber-400"
+            )}
+          />
+          <div className="flex items-center gap-0.5">
+            {canMove && (
               <button
                 type="button"
-                onClick={() => openAssistedExecuteModal(item)}
-                className="inline-flex items-center gap-0.5 font-semibold text-amber-700 hover:underline dark:text-amber-400"
+                onClick={() => openMoveAllocation(item)}
+                aria-label={`Mover ${item.name} para mês futuro`}
+                title="Mover para mês futuro"
+                className="rounded-lg p-1 text-slate-400 hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/60 dark:hover:text-amber-300"
               >
-                <ArrowDownLeft className="h-3 w-3" />
-                Registrar saque
+                <CalendarArrowUp className="h-3.5 w-3.5" />
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => openAllocModal(item)}
+              aria-label={`Editar ${item.name}`}
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDeleteAllocation(item)}
+              aria-label={`Excluir ${item.name}`}
+              className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
           </div>
         </div>
       </div>
-
-      <div className="flex shrink-0 items-center gap-1.5">
-        <CopyableValue
-          value={item.amount}
-          display={maskBRL(item.amount, isPrivate)}
-          prefix="+"
-          isPrivate={isPrivate}
-          label={item.name}
-          className={cn(
-            "font-mono text-xs font-bold tabular-nums sm:text-sm",
-            item.isExecuted
-              ? "text-slate-400 dark:text-slate-500"
-              : "text-amber-700 dark:text-amber-400"
-          )}
-        />
-        <button
-          type="button"
-          onClick={() => openAllocModal(item)}
-          aria-label={`Editar ${item.name}`}
-          className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-        >
-          <Pencil className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => handleDeleteAllocation(item)}
-          aria-label={`Excluir ${item.name}`}
-          className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
-      </div>
-    </div>
-  );
+    );
+  };
 
   const balanceConfirmPreview =
     pendingBalanceConfirm && budget
@@ -2204,15 +2535,27 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
               : "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/80 dark:bg-rose-950/40 dark:text-rose-300"
           )}
         >
-          <span>{feedback.message}</span>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            aria-label="Fechar aviso"
-            className="rounded-lg p-1 opacity-70 hover:opacity-100"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
+          <span className="min-w-0 flex-1">{feedback.message}</span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {feedback.action && (
+              <button
+                type="button"
+                onClick={feedback.action.onClick}
+                className="inline-flex h-7 items-center gap-1 rounded-lg border border-current/25 bg-white/70 px-2.5 text-[11px] font-semibold transition hover:bg-white dark:bg-slate-900/50 dark:hover:bg-slate-900"
+              >
+                <span>{feedback.action.label}</span>
+                <ArrowRight className="h-3 w-3" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setFeedback(null)}
+              aria-label="Fechar aviso"
+              className="rounded-lg p-1 opacity-70 hover:opacity-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -3193,21 +3536,41 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 />
                 <span>Recorrente (clonar para os próximos meses)</span>
               </label>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIncomeModalOpen(false)}
-                  className="h-9 rounded-xl border border-slate-200 px-3.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingIncome}
-                  className="h-9 rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
-                >
-                  {savingIncome ? "Salvando..." : "Salvar"}
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                {editingIncome &&
+                !editingIncome.isReceived &&
+                !editingIncome.id.startsWith("off_") ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = editingIncome;
+                      setIncomeModalOpen(false);
+                      openMoveIncome(target);
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/70 px-3 text-xs font-semibold text-amber-800 hover:bg-amber-100/70 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300 dark:hover:bg-amber-950/60"
+                  >
+                    <CalendarArrowUp className="h-3.5 w-3.5" />
+                    Mover p/ futuro
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIncomeModalOpen(false)}
+                    className="h-9 rounded-xl border border-slate-200 px-3.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingIncome}
+                    className="h-9 rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
+                  >
+                    {savingIncome ? "Salvando..." : "Salvar"}
+                  </button>
+                </div>
               </div>
             </form>
       </Modal>
@@ -3296,21 +3659,41 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   <span>Recorrente (clonar para os próximos meses)</span>
                 </label>
               )}
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setExpenseModalOpen(false)}
-                  className="h-9 rounded-xl border border-slate-200 px-3.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingExpense}
-                  className="h-9 rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
-                >
-                  {savingExpense ? "Salvando..." : "Salvar"}
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                {editingExpense &&
+                !editingExpense.isPaid &&
+                !editingExpense.id.startsWith("off_") ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = editingExpense;
+                      setExpenseModalOpen(false);
+                      openMoveExpense(target);
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/70 px-3 text-xs font-semibold text-amber-800 hover:bg-amber-100/70 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300 dark:hover:bg-amber-950/60"
+                  >
+                    <CalendarArrowUp className="h-3.5 w-3.5" />
+                    Mover p/ futuro
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setExpenseModalOpen(false)}
+                    className="h-9 rounded-xl border border-slate-200 px-3.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingExpense}
+                    className="h-9 rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
+                  >
+                    {savingExpense ? "Salvando..." : "Salvar"}
+                  </button>
+                </div>
               </div>
             </form>
       </Modal>
@@ -3421,21 +3804,42 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 <span>Recorrente (clonar para os próximos meses)</span>
               </label>
 
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setAllocModalOpen(false)}
-                  className="h-9 rounded-xl border border-slate-200 px-3.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingAlloc}
-                  className="h-9 rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
-                >
-                  {savingAlloc ? "Salvando..." : "Salvar"}
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                {editingAlloc &&
+                !editingAlloc.isExecuted &&
+                !editingAlloc.linkedMovementId &&
+                !editingAlloc.id.startsWith("off_") ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = editingAlloc;
+                      setAllocModalOpen(false);
+                      openMoveAllocation(target);
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/70 px-3 text-xs font-semibold text-amber-800 hover:bg-amber-100/70 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300 dark:hover:bg-amber-950/60"
+                  >
+                    <CalendarArrowUp className="h-3.5 w-3.5" />
+                    Mover p/ futuro
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAllocModalOpen(false)}
+                    className="h-9 rounded-xl border border-slate-200 px-3.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingAlloc}
+                    className="h-9 rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
+                  >
+                    {savingAlloc ? "Salvando..." : "Salvar"}
+                  </button>
+                </div>
               </div>
             </form>
       </Modal>
@@ -3788,6 +4192,327 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
               </button>
             </div>
           </>
+        )}
+      </Modal>
+
+      {/* MODAL: MOVE OPEN ITEM TO FUTURE MONTH */}
+      <Modal
+        open={Boolean(moveItem && budget && selectedFutureOption)}
+        onClose={() => {
+          setMoveItem(null);
+          setMoveCreateStep(false);
+          setMoveError(null);
+        }}
+        title={
+          moveCreateStep && selectedFutureOption
+            ? `Criar ${selectedFutureOption.labelShort}?`
+            : "Mover para mês futuro"
+        }
+        icon={
+          moveCreateStep ? (
+            <CalendarPlus className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          ) : (
+            <CalendarArrowUp className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          )
+        }
+        size="md"
+        mobileVariant="sheet"
+        preventClose={movingItem}
+      >
+        {moveItem && budget && selectedFutureOption && (
+          <div className="space-y-3.5">
+            {/* Item Summary Card */}
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950/40">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-block rounded-md bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                    {moveItem.kindLabel}
+                  </span>
+                  <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                    De {selectedLabelShort}
+                  </span>
+                </div>
+                <p className="mt-1 truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  {moveItem.name}
+                </p>
+              </div>
+              <span
+                className={cn(
+                  "shrink-0 font-mono text-sm font-bold tabular-nums",
+                  moveItem.isInflow
+                    ? "text-emerald-700 dark:text-emerald-400"
+                    : "text-slate-900 dark:text-slate-100"
+                )}
+              >
+                {maskBRL(moveItem.amount, isPrivate)}
+              </span>
+            </div>
+
+            {moveError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800 dark:border-rose-900/80 dark:bg-rose-950/40 dark:text-rose-300">
+                {moveError}
+              </div>
+            )}
+
+            {!moveCreateStep ? (
+              <>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    Mês de destino
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={movingItem || selectedFutureIndex <= 0}
+                      onClick={() => {
+                        const prevOpt =
+                          futureMonthOptions[selectedFutureIndex - 1];
+                        if (prevOpt) {
+                          setMoveTargetYear(prevOpt.year);
+                          setMoveTargetMonth(prevOpt.month);
+                          setMoveError(null);
+                        }
+                      }}
+                      aria-label="Mês futuro anterior"
+                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+
+                    <select
+                      aria-label="Mês de destino"
+                      value={`${selectedFutureOption.year}-${selectedFutureOption.month}`}
+                      onChange={(e) => {
+                        const [y, m] = e.target.value.split("-").map(Number);
+                        if (Number.isInteger(y) && Number.isInteger(m)) {
+                          setMoveTargetYear(y);
+                          setMoveTargetMonth(m);
+                          setMoveError(null);
+                        }
+                      }}
+                      className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm font-semibold text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    >
+                      {futureMonthOptions.map((opt) => (
+                        <option
+                          key={`${opt.year}-${opt.month}`}
+                          value={`${opt.year}-${opt.month}`}
+                        >
+                          {opt.labelShort}{" "}
+                          {opt.existingBudgetId
+                            ? "· Já existe"
+                            : "· Ainda não existe"}
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      disabled={
+                        movingItem ||
+                        selectedFutureIndex < 0 ||
+                        selectedFutureIndex >= futureMonthOptions.length - 1
+                      }
+                      onClick={() => {
+                        const nextOpt =
+                          futureMonthOptions[selectedFutureIndex + 1];
+                        if (nextOpt) {
+                          setMoveTargetYear(nextOpt.year);
+                          setMoveTargetMonth(nextOpt.month);
+                          setMoveError(null);
+                        }
+                      }}
+                      aria-label="Próximo mês futuro"
+                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {selectedFutureOption.existingBudgetId ? (
+                  <p className="rounded-xl border border-emerald-200/70 bg-emerald-50/60 px-3 py-2.5 text-xs text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
+                    <strong>{selectedFutureOption.labelLong}</strong> já existe
+                    no seu Controle do Mês. Este lançamento será removido de{" "}
+                    {selectedLabelShort} e movido para lá em aberto.
+                  </p>
+                ) : (
+                  <p className="rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-2.5 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+                    <strong>{selectedFutureOption.labelLong}</strong> ainda não
+                    existe no seu Controle do Mês. No próximo passo você poderá
+                    confirmar se deseja criá-lo.
+                  </p>
+                )}
+
+                <div className="space-y-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={movingItem}
+                    onClick={handleMovePrimaryAction}
+                    className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
+                  >
+                    {movingItem ? (
+                      "Movendo..."
+                    ) : selectedFutureOption.existingBudgetId ? (
+                      <>
+                        <span>Mover para {selectedFutureOption.labelShort}</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </>
+                    ) : (
+                      <>
+                        <span>
+                          Continuar para {selectedFutureOption.labelShort}
+                        </span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={movingItem}
+                    onClick={() => {
+                      setMoveItem(null);
+                      setMoveCreateStep(false);
+                      setMoveError(null);
+                    }}
+                    className="h-9 w-full rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-3 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+                  <p className="font-semibold">
+                    {selectedFutureOption.labelLong} ainda não existe no seu
+                    Controle do Mês.
+                  </p>
+                  <p className="mt-1 text-amber-900/90 dark:text-amber-200/90">
+                    Deseja criar{" "}
+                    <strong>{selectedFutureOption.labelShort}</strong> agora
+                    para receber &ldquo;{moveItem.name}&rdquo;?
+                  </p>
+                </div>
+
+                {data.availableMonths.length > 0 && (
+                  <div className="space-y-2">
+                    <label
+                      className={cn(
+                        "flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs transition",
+                        moveCreateMode === "CLONE"
+                          ? "border-brand-400 bg-brand-50/50 dark:border-brand-700 dark:bg-brand-950/30"
+                          : "border-slate-200/80 dark:border-slate-800"
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="moveCreateMode"
+                        checked={moveCreateMode === "CLONE"}
+                        onChange={() => setMoveCreateMode("CLONE")}
+                        className="mt-0.5 h-4 w-4 accent-brand-600"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-slate-900 dark:text-slate-100">
+                          Criar clonando itens recorrentes
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          Copia suas receitas, despesas e aportes recorrentes
+                          (sem extras nem duplicar este item) e move o
+                          lançamento para {selectedFutureOption.labelShort}.
+                        </p>
+                        {moveCreateMode === "CLONE" &&
+                          data.availableMonths.length > 1 && (
+                            <select
+                              aria-label="Mês de origem para clonagem"
+                              value={
+                                moveCloneSourceId ||
+                                budget.id ||
+                                data.availableMonths[0].id
+                              }
+                              onChange={(e) =>
+                                setMoveCloneSourceId(e.target.value)
+                              }
+                              className="mt-2 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-base sm:text-xs font-semibold text-slate-700 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                            >
+                              {data.availableMonths.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  Clonar recorrentes de {m.labelShort}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                      </div>
+                    </label>
+
+                    <label
+                      className={cn(
+                        "flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs transition",
+                        moveCreateMode === "BLANK"
+                          ? "border-brand-400 bg-brand-50/50 dark:border-brand-700 dark:bg-brand-950/30"
+                          : "border-slate-200/80 dark:border-slate-800"
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="moveCreateMode"
+                        checked={moveCreateMode === "BLANK"}
+                        onChange={() => setMoveCreateMode("BLANK")}
+                        className="mt-0.5 h-4 w-4 accent-brand-600"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-slate-900 dark:text-slate-100">
+                          Criar mês em branco
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          Cria {selectedFutureOption.labelShort} vazio e move
+                          apenas este lançamento para lá.
+                        </p>
+                      </div>
+                    </label>
+                  </div>
+                )}
+
+                <div className="space-y-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={movingItem}
+                    onClick={handleConfirmCreateAndMove}
+                    className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
+                  >
+                    <CalendarPlus className="h-3.5 w-3.5" />
+                    <span>
+                      {movingItem
+                        ? "Criando e movendo..."
+                        : `Sim, criar ${selectedFutureOption.labelShort} e mover`}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={movingItem}
+                    onClick={() => {
+                      setMoveCreateStep(false);
+                      setMoveError(null);
+                    }}
+                    className="h-9 w-full rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    Voltar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={movingItem}
+                    onClick={() => {
+                      setMoveItem(null);
+                      setMoveCreateStep(false);
+                      setMoveError(null);
+                    }}
+                    className="h-8 w-full rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-700 disabled:opacity-50 dark:text-slate-400 dark:hover:text-slate-200"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         )}
       </Modal>
 
