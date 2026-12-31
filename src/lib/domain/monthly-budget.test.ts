@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  MONTHLY_ITEM_NOTES_MAX_LENGTH,
   buildClonedMonthPayload,
   buildFutureMonthOptions,
   computeCheckingBalanceDelta,
@@ -10,6 +11,7 @@ import {
   formatMonthShortPtBR,
   getAdjacentYearMonth,
   isStrictlyFutureYearMonth,
+  normalizeMonthlyItemNotes,
 } from "./monthly-budget";
 
 describe("monthly-budget domain engine", () => {
@@ -227,14 +229,14 @@ describe("monthly-budget domain engine", () => {
     );
 
     expect(cloned.incomes).toEqual([
-      { name: "Salário", amount: 9000, isReceived: false, isRecurring: true, sortOrder: 0 },
+      { name: "Salário", amount: 9000, isReceived: false, isRecurring: true, notes: null, sortOrder: 0 },
     ]);
     expect(cloned.expenses).toEqual([
-      { name: "Aluguel", category: "BILL", amount: 4600, isUnexpected: false, isPaid: false, isRecurring: true, sortOrder: 0 },
+      { name: "Aluguel", category: "BILL", amount: 4600, isUnexpected: false, isPaid: false, isRecurring: true, notes: null, sortOrder: 0 },
     ]);
     expect(cloned.allocations).toEqual([
-      { kind: "LONG_TERM_DEPOSIT", name: "Longo prazo", savingsGoalId: null, amount: 500, isExecuted: false, linkedMovementId: null, isRecurring: true, sortOrder: 0 },
-      { kind: "SAVINGS_DEPOSIT", name: "Reserva", savingsGoalId: "g-active", amount: 500, isExecuted: false, linkedMovementId: null, isRecurring: true, sortOrder: 1 },
+      { kind: "LONG_TERM_DEPOSIT", name: "Longo prazo", savingsGoalId: null, amount: 500, isExecuted: false, linkedMovementId: null, isRecurring: true, notes: null, sortOrder: 0 },
+      { kind: "SAVINGS_DEPOSIT", name: "Reserva", savingsGoalId: "g-active", amount: 500, isExecuted: false, linkedMovementId: null, isRecurring: true, notes: null, sortOrder: 1 },
     ]);
   });
 
@@ -570,5 +572,227 @@ describe("monthly-budget domain engine", () => {
     expect(cloned.incomes.map((i) => i.name)).toEqual(["Salário"]);
     expect(cloned.expenses.map((e) => e.name)).toEqual(["Internet"]);
     expect(cloned.allocations.map((a) => a.name)).toEqual(["Reserva"]);
+  });
+
+  it("normalizes per-item notes while preserving internal line breaks and mapping blank strings to null", () => {
+    expect(MONTHLY_ITEM_NOTES_MAX_LENGTH).toBe(2000);
+    expect(normalizeMonthlyItemNotes(undefined)).toBeNull();
+    expect(normalizeMonthlyItemNotes(null)).toBeNull();
+    expect(normalizeMonthlyItemNotes("")).toBeNull();
+    expect(normalizeMonthlyItemNotes("   \n\t  ")).toBeNull();
+    expect(
+      normalizeMonthlyItemNotes("  Vence dia 10\nChave Pix: cpf@banco  \n")
+    ).toBe("Vence dia 10\nChave Pix: cpf@banco");
+  });
+
+  it("normalizes and preserves item notes in computeMonthlyBudgetSummary with backward-compatible defaults", () => {
+    const summary = computeMonthlyBudgetSummary({
+      id: "m-notes",
+      year: 2026,
+      month: 12,
+      checkingBalance: 1000,
+      reportDate: "2026-12-01T12:00:00.000Z",
+      notes: null,
+      incomes: [
+        {
+          id: "i1",
+          name: "Salário",
+          amount: 5000,
+          isReceived: false,
+          isRecurring: true,
+          notes: "  Cai no 5º dia útil  ",
+          sortOrder: 0,
+        },
+        {
+          id: "i2",
+          name: "Reembolso",
+          amount: 200,
+          isReceived: false,
+          isRecurring: false,
+          sortOrder: 1,
+        },
+      ],
+      expenses: [
+        {
+          id: "e1",
+          name: "Aluguel",
+          category: "BILL",
+          amount: 2500,
+          isUnexpected: false,
+          isPaid: false,
+          isRecurring: true,
+          notes: "Linha 1\nLinha 2",
+          sortOrder: 0,
+        },
+        {
+          id: "e2",
+          name: "Conserto",
+          category: "VARIABLE",
+          amount: 300,
+          isUnexpected: true,
+          isPaid: false,
+          isRecurring: false,
+          notes: "   ",
+          sortOrder: 1,
+        },
+      ],
+      allocations: [
+        {
+          id: "a1",
+          kind: "LONG_TERM_DEPOSIT",
+          name: "Longo prazo",
+          savingsGoalId: null,
+          amount: 1000,
+          isExecuted: false,
+          linkedMovementId: null,
+          isRecurring: true,
+          notes: "Priorizar renda fixa este trimestre",
+          sortOrder: 0,
+        },
+      ],
+    });
+
+    expect(summary.incomes[0].notes).toBe("Cai no 5º dia útil");
+    expect(summary.incomes[1].notes).toBeNull();
+    expect(summary.regularExpenses[0].notes).toBe("Linha 1\nLinha 2");
+    expect(summary.unexpectedExpenses[0].notes).toBeNull();
+    expect(summary.depositAllocations[0].notes).toBe(
+      "Priorizar renda fixa este trimestre"
+    );
+  });
+
+  it("propagates normalized notes to cloned recurring items and skips unexpected/non-recurring items", () => {
+    const cloned = buildClonedMonthPayload(
+      {
+        incomes: [
+          {
+            id: "i1",
+            name: "Salário",
+            amount: 9500,
+            isReceived: true,
+            isRecurring: true,
+            notes: "  5º dia útil\nBanco Itaú  ",
+            sortOrder: 0,
+          },
+          {
+            id: "i2",
+            name: "Bônus pontual",
+            amount: 1000,
+            isReceived: true,
+            isRecurring: false,
+            notes: "Só este mês",
+            sortOrder: 1,
+          },
+        ],
+        expenses: [
+          {
+            id: "e1",
+            name: "Aluguel",
+            category: "BILL",
+            amount: 4600,
+            isUnexpected: false,
+            isPaid: true,
+            isRecurring: true,
+            notes: "Reajuste anual em Maio (IGPM)",
+            sortOrder: 0,
+          },
+          {
+            id: "e2",
+            name: "Internet",
+            category: "BILL",
+            amount: 150,
+            isUnexpected: false,
+            isPaid: true,
+            isRecurring: true,
+            notes: "   ",
+            sortOrder: 1,
+          },
+          {
+            id: "e3",
+            name: "Imprevisto",
+            category: "VARIABLE",
+            amount: 400,
+            isUnexpected: true,
+            isPaid: true,
+            isRecurring: true,
+            notes: "Não deve clonar",
+            sortOrder: 2,
+          },
+        ],
+        allocations: [
+          {
+            id: "a1",
+            kind: "SAVINGS_DEPOSIT",
+            name: "Reserva",
+            savingsGoalId: "g-res",
+            amount: 500,
+            isExecuted: true,
+            linkedMovementId: "mov-1",
+            isRecurring: true,
+            notes: "Aplicar no Tesouro Selic",
+            sortOrder: 0,
+          },
+          {
+            id: "a2",
+            kind: "SAVINGS_DEPOSIT",
+            name: "Meta encerrada",
+            savingsGoalId: "g-closed",
+            amount: 200,
+            isExecuted: false,
+            linkedMovementId: null,
+            isRecurring: true,
+            notes: "Não deve clonar",
+            sortOrder: 1,
+          },
+        ],
+      },
+      new Set(["g-res"])
+    );
+
+    expect(cloned.incomes).toEqual([
+      {
+        name: "Salário",
+        amount: 9500,
+        isReceived: false,
+        isRecurring: true,
+        notes: "5º dia útil\nBanco Itaú",
+        sortOrder: 0,
+      },
+    ]);
+    expect(cloned.expenses).toEqual([
+      {
+        name: "Aluguel",
+        category: "BILL",
+        amount: 4600,
+        isUnexpected: false,
+        isPaid: false,
+        isRecurring: true,
+        notes: "Reajuste anual em Maio (IGPM)",
+        sortOrder: 0,
+      },
+      {
+        name: "Internet",
+        category: "BILL",
+        amount: 150,
+        isUnexpected: false,
+        isPaid: false,
+        isRecurring: true,
+        notes: null,
+        sortOrder: 1,
+      },
+    ]);
+    expect(cloned.allocations).toEqual([
+      {
+        kind: "SAVINGS_DEPOSIT",
+        name: "Reserva",
+        savingsGoalId: "g-res",
+        amount: 500,
+        isExecuted: false,
+        linkedMovementId: null,
+        isRecurring: true,
+        notes: "Aplicar no Tesouro Selic",
+        sortOrder: 0,
+      },
+    ]);
   });
 });

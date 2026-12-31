@@ -30,6 +30,7 @@ import {
 import {
   MONTHLY_ALLOCATION_KIND_LABELS,
   MONTHLY_EXPENSE_CATEGORY_LABELS,
+  MONTHLY_ITEM_NOTES_MAX_LENGTH,
   type MonthlyAllocationItem,
   type MonthlyAllocationKindKey,
   type MonthlyCheckingBalanceItemKind,
@@ -47,6 +48,7 @@ import {
   formatMonthLongPtBR,
   formatMonthShortPtBR,
   getAdjacentYearMonth,
+  normalizeMonthlyItemNotes,
 } from "@/lib/domain/monthly-budget";
 import {
   assignSequentialSortOrder,
@@ -57,6 +59,11 @@ import { formatPct } from "@/lib/domain/types";
 import type { MonthlyBudgetPageData } from "@/lib/monthly-budget-loader";
 import { CompactKpiStrip } from "@/components/compact-kpi-strip";
 import { CopyableValue } from "@/components/copyable-value";
+import {
+  MonthlyItemNoteBadge,
+  MonthlyItemNotePanel,
+  shouldIgnoreRowNoteToggle,
+} from "@/components/monthly-item-note-panel";
 import { useNetworkStatus } from "@/components/network-status-provider";
 import { usePrivacy } from "@/components/privacy-provider";
 import { SortableReorderList } from "@/components/sortable-reorder";
@@ -410,6 +417,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
   const [incName, setIncName] = useState("");
   const [incAmount, setIncAmount] = useState("");
   const [incRecurring, setIncRecurring] = useState(true);
+  const [incNotes, setIncNotes] = useState("");
   const [savingIncome, setSavingIncome] = useState(false);
 
   // Expense modal state
@@ -422,6 +430,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
   const [expAmount, setExpAmount] = useState("");
   const [expUnexpected, setExpUnexpected] = useState(false);
   const [expRecurring, setExpRecurring] = useState(true);
+  const [expNotes, setExpNotes] = useState("");
   const [savingExpense, setSavingExpense] = useState(false);
 
   // Allocation modal state
@@ -434,7 +443,16 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
   const [allocName, setAllocName] = useState("");
   const [allocAmount, setAllocAmount] = useState("");
   const [allocRecurring, setAllocRecurring] = useState(true);
+  const [allocNotes, setAllocNotes] = useState("");
   const [savingAlloc, setSavingAlloc] = useState(false);
+
+  // Expandable per-entry inline notes state
+  const [expandedNoteKeys, setExpandedNoteKeys] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [editingNoteKey, setEditingNoteKey] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [savingNoteKey, setSavingNoteKey] = useState<string | null>(null);
 
   // Assisted 1-click execute-to-savings modal
   const [executeAlloc, setExecuteAlloc] =
@@ -583,6 +601,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
           isUnexpected: e.isUnexpected,
           isPaid: e.isPaid,
           isRecurring: e.isRecurring,
+          notes: e.notes ?? null,
           sortOrder: e.sortOrder,
         })),
         allocations: patch.allocations ?? prev.budget.allocations,
@@ -595,6 +614,9 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     reorderSeqRef.current += 1;
     setLoadingMonth(true);
     setEditingBalance(false);
+    setExpandedNoteKeys(new Set());
+    setEditingNoteKey(null);
+    setNoteDraft("");
     try {
       const res = await resilientFetch(
         `/api/monthly-budget?year=${year}&month=${month}`,
@@ -824,6 +846,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     setIncName(item?.name ?? "");
     setIncAmount(item ? String(item.amount) : "");
     setIncRecurring(item?.isRecurring ?? true);
+    setIncNotes(item?.notes ?? "");
     setIncomeModalOpen(true);
   }
 
@@ -850,10 +873,19 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       : `/api/monthly-budget/${budget.id}/incomes`;
     const method: "POST" | "PATCH" = editingIncome ? "PATCH" : "POST";
     const trimmedName = incName.trim();
+    const normalizedNotes = normalizeMonthlyItemNotes(incNotes);
     const payload = {
       name: trimmedName,
       amount,
       isRecurring: incRecurring,
+      notes: normalizedNotes,
+    };
+
+    const clearInlineDraftIfEditing = () => {
+      if (editingIncome && editingNoteKey === `INCOME:${editingIncome.id}`) {
+        setEditingNoteKey(null);
+        setNoteDraft("");
+      }
     };
 
     const queueIncomeOffline = async () => {
@@ -877,7 +909,13 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
         incomes: editingIncome
           ? cur.incomes.map((i) =>
               i.id === editingIncome.id
-                ? { ...i, name: trimmedName, amount, isRecurring: incRecurring }
+                ? {
+                    ...i,
+                    name: trimmedName,
+                    amount,
+                    isRecurring: incRecurring,
+                    notes: normalizedNotes,
+                  }
                 : i
             )
           : [
@@ -888,10 +926,12 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 amount,
                 isReceived: false,
                 isRecurring: incRecurring,
+                notes: normalizedNotes,
                 sortOrder: cur.incomes.length,
               },
             ],
       }));
+      clearInlineDraftIfEditing();
       setIncomeModalOpen(false);
       setFeedback({
         type: "success",
@@ -919,6 +959,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
         });
         return;
       }
+      clearInlineDraftIfEditing();
       setIncomeModalOpen(false);
       await reloadCurrentMonth();
     } catch (err) {
@@ -1170,6 +1211,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     setExpAmount(item ? String(item.amount) : "");
     setExpUnexpected(item?.isUnexpected ?? unexpected);
     setExpRecurring(item?.isRecurring ?? !unexpected);
+    setExpNotes(item?.notes ?? "");
     setExpenseModalOpen(true);
   }
 
@@ -1196,12 +1238,21 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       : `/api/monthly-budget/${budget.id}/expenses`;
     const method: "POST" | "PATCH" = editingExpense ? "PATCH" : "POST";
     const trimmedName = expName.trim();
+    const normalizedNotes = normalizeMonthlyItemNotes(expNotes);
     const payload = {
       name: trimmedName,
       category: expCategory,
       amount,
       isUnexpected: expUnexpected,
       isRecurring: expUnexpected ? false : expRecurring,
+      notes: normalizedNotes,
+    };
+
+    const clearInlineDraftIfEditing = () => {
+      if (editingExpense && editingNoteKey === `EXPENSE:${editingExpense.id}`) {
+        setEditingNoteKey(null);
+        setNoteDraft("");
+      }
     };
 
     const queueExpenseOffline = async () => {
@@ -1238,6 +1289,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     amount,
                     isUnexpected: expUnexpected,
                     isRecurring: expUnexpected ? false : expRecurring,
+                    notes: normalizedNotes,
                   }
                 : e
             )
@@ -1251,11 +1303,13 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 isUnexpected: expUnexpected,
                 isPaid: false,
                 isRecurring: expUnexpected ? false : expRecurring,
+                notes: normalizedNotes,
                 sortOrder: cur.expenses.length,
                 sharePct: 0,
               },
             ],
       }));
+      clearInlineDraftIfEditing();
       setExpenseModalOpen(false);
       setFeedback({
         type: "success",
@@ -1283,6 +1337,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
         });
         return;
       }
+      clearInlineDraftIfEditing();
       setExpenseModalOpen(false);
       await reloadCurrentMonth();
     } catch (err) {
@@ -1346,6 +1401,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     );
     setAllocAmount(item ? String(item.amount) : "");
     setAllocRecurring(item?.isRecurring ?? kind !== "SAVINGS_WITHDRAWAL");
+    setAllocNotes(item?.notes ?? "");
     setAllocModalOpen(true);
   }
 
@@ -1382,6 +1438,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       allocName.trim() ||
       resolvedGoalName ||
       MONTHLY_ALLOCATION_KIND_LABELS[allocKind];
+    const normalizedNotes = normalizeMonthlyItemNotes(allocNotes);
 
     const payload = {
       kind: allocKind,
@@ -1389,6 +1446,14 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
       savingsGoalId: resolvedGoalId,
       amount,
       isRecurring: allocRecurring,
+      notes: normalizedNotes,
+    };
+
+    const clearInlineDraftIfEditing = () => {
+      if (editingAlloc && editingNoteKey === `ALLOCATION:${editingAlloc.id}`) {
+        setEditingNoteKey(null);
+        setNoteDraft("");
+      }
     };
 
     const queueAllocOffline = async () => {
@@ -1422,6 +1487,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     savingsGoalName: resolvedGoalName,
                     amount,
                     isRecurring: allocRecurring,
+                    notes: normalizedNotes,
                   }
                 : a
             )
@@ -1437,10 +1503,12 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 isExecuted: false,
                 linkedMovementId: null,
                 isRecurring: allocRecurring,
+                notes: normalizedNotes,
                 sortOrder: cur.allocations.length,
               },
             ],
       }));
+      clearInlineDraftIfEditing();
       setAllocModalOpen(false);
       setFeedback({
         type: "success",
@@ -1468,6 +1536,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
         });
         return;
       }
+      clearInlineDraftIfEditing();
       setAllocModalOpen(false);
       await reloadCurrentMonth();
     } catch (err) {
@@ -1955,6 +2024,7 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
             isUnexpected: e.isUnexpected,
             isPaid: e.isPaid,
             isRecurring: e.isRecurring,
+            notes: e.notes ?? null,
             sortOrder: e.sortOrder,
           })),
           allocations: nextAllocations,
@@ -1984,6 +2054,18 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
           availableMonths: nextAvailableMonths,
         };
       });
+
+      const movedNoteKey = `${movedSnapshot.itemType}:${movedSnapshot.itemId}`;
+      setExpandedNoteKeys((prev) => {
+        if (!prev.has(movedNoteKey)) return prev;
+        const next = new Set(prev);
+        next.delete(movedNoteKey);
+        return next;
+      });
+      if (editingNoteKey === movedNoteKey) {
+        setEditingNoteKey(null);
+        setNoteDraft("");
+      }
 
       const createdNote = resData.createdTargetMonth
         ? resData.clonedFromBudget
@@ -2035,423 +2117,903 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
     });
   }
 
-  const renderExpenseRow = (exp: MonthlyExpenseWithShare) => (
-    <div className="flex items-center justify-between gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <button
-          type="button"
-          onClick={() => handleToggleExpense(exp)}
-          aria-label={exp.isPaid ? `Desmarcar ${exp.name} como pago` : `Marcar ${exp.name} como pago`}
-          className={cn(
-            "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
-            exp.isPaid
-              ? "border-emerald-600 bg-emerald-600 text-white"
-              : "border-slate-300 bg-white hover:border-emerald-500 dark:border-slate-600 dark:bg-slate-900"
-          )}
-        >
-          {exp.isPaid && <Check className="h-3 w-3 stroke-[3]" />}
-        </button>
+  // --- EXPANDABLE PER-ENTRY INLINE NOTES ---
+  function getNoteKey(
+    entityType: MonthlyMovableItemType,
+    itemId: string
+  ): string {
+    return `${entityType}:${itemId}`;
+  }
 
-        <div className="min-w-0">
-          <p
-            className={cn(
-              "truncate text-xs font-semibold sm:text-sm",
-              exp.isPaid
-                ? "text-slate-400 line-through dark:text-slate-500"
-                : "text-slate-900 dark:text-slate-100"
-            )}
-          >
-            {exp.name}
-          </p>
-          <div className="mt-0.5 flex items-center gap-1.5 text-[10px]">
-            <span
+  function toggleExpandedNote(
+    entityType: MonthlyMovableItemType,
+    itemId: string,
+    savedNote: string | null | undefined
+  ) {
+    const key = getNoteKey(entityType, itemId);
+    const isCurrentlyExpanded = expandedNoteKeys.has(key);
+
+    if (isCurrentlyExpanded) {
+      setExpandedNoteKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+      if (editingNoteKey === key) {
+        setEditingNoteKey(null);
+        setNoteDraft("");
+      }
+      return;
+    }
+
+    setExpandedNoteKeys((prev) => {
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
+
+    if (!normalizeMonthlyItemNotes(savedNote) && !itemId.startsWith("off_")) {
+      setEditingNoteKey(key);
+      setNoteDraft("");
+    }
+  }
+
+  function startEditingNote(
+    entityType: MonthlyMovableItemType,
+    itemId: string,
+    savedNote: string | null | undefined
+  ) {
+    const key = getNoteKey(entityType, itemId);
+    setExpandedNoteKeys((prev) => {
+      if (prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
+    setEditingNoteKey(key);
+    setNoteDraft(savedNote ?? "");
+  }
+
+  function cancelEditingNote(
+    entityType: MonthlyMovableItemType,
+    itemId: string,
+    savedNote: string | null | undefined
+  ) {
+    const key = getNoteKey(entityType, itemId);
+    if (editingNoteKey === key) {
+      setEditingNoteKey(null);
+      setNoteDraft("");
+    }
+    if (!normalizeMonthlyItemNotes(savedNote)) {
+      setExpandedNoteKeys((prev) => {
+        if (!prev.has(key)) return prev;
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+    }
+  }
+
+  function closeNotePanel(
+    entityType: MonthlyMovableItemType,
+    itemId: string
+  ) {
+    const key = getNoteKey(entityType, itemId);
+    setExpandedNoteKeys((prev) => {
+      if (!prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
+    if (editingNoteKey === key) {
+      setEditingNoteKey(null);
+      setNoteDraft("");
+    }
+  }
+
+  async function handleSaveInlineNote(params: {
+    entityType: MonthlyMovableItemType;
+    itemId: string;
+    itemName: string;
+  }) {
+    if (!budget || savingNoteKey) return;
+    if (params.itemId.startsWith("off_")) {
+      setFeedback({
+        type: "error",
+        message:
+          "Este item ainda está aguardando sincronização. Reconecte-se para editar a nota.",
+      });
+      return;
+    }
+
+    const key = getNoteKey(params.entityType, params.itemId);
+    const normalizedNotes = normalizeMonthlyItemNotes(noteDraft);
+    const endpoint =
+      params.entityType === "INCOME"
+        ? `/api/monthly-budget/incomes/${params.itemId}`
+        : params.entityType === "EXPENSE"
+          ? `/api/monthly-budget/expenses/${params.itemId}`
+          : `/api/monthly-budget/allocations/${params.itemId}`;
+    const payload = { notes: normalizedNotes };
+
+    const applyLocalNoteUpdate = () => {
+      applyOptimisticBudgetUpdate((cur) => ({
+        incomes:
+          params.entityType === "INCOME"
+            ? cur.incomes.map((i) =>
+                i.id === params.itemId ? { ...i, notes: normalizedNotes } : i
+              )
+            : cur.incomes,
+        expenses:
+          params.entityType === "EXPENSE"
+            ? cur.expenses.map((e) =>
+                e.id === params.itemId ? { ...e, notes: normalizedNotes } : e
+              )
+            : cur.expenses,
+        allocations:
+          params.entityType === "ALLOCATION"
+            ? cur.allocations.map((a) =>
+                a.id === params.itemId ? { ...a, notes: normalizedNotes } : a
+              )
+            : cur.allocations,
+      }));
+      setEditingNoteKey(null);
+      setNoteDraft("");
+      if (normalizedNotes === null) {
+        setExpandedNoteKeys((prev) => {
+          if (!prev.has(key)) return prev;
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
+      }
+    };
+
+    const queueNotesOffline = async () => {
+      await enqueueOfflineMutation({
+        pillar: "TODAY",
+        kind: "MONTHLY_UPDATE_NOTES",
+        endpoint,
+        method: "PATCH",
+        payload,
+        displayMeta: {
+          actionLabel: normalizedNotes ? "Atualizar nota" : "Remover nota",
+          entityLabel: params.itemName,
+          contextLabel: selectedLabelShort,
+        },
+        scopeKey: `${data.selectedYear}-${data.selectedMonth}`,
+      });
+      applyLocalNoteUpdate();
+      setFeedback({
+        type: "success",
+        message: "Nota salva na fila offline — será sincronizada ao reconectar.",
+      });
+    };
+
+    if (isOffline) {
+      await queueNotesOffline();
+      return;
+    }
+
+    setSavingNoteKey(key);
+    setFeedback(null);
+    try {
+      const res = await resilientFetch(endpoint, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setFeedback({
+          type: "error",
+          message: err.error ?? "Erro ao salvar nota.",
+        });
+        return;
+      }
+      applyLocalNoteUpdate();
+      await reloadCurrentMonth();
+    } catch (err) {
+      if (isNetworkUnavailableError(err)) {
+        await queueNotesOffline();
+      } else {
+        setFeedback({
+          type: "error",
+          message: getFriendlyNetworkErrorMessage(err),
+        });
+      }
+    } finally {
+      setSavingNoteKey(null);
+    }
+  }
+
+  const renderExpenseRow = (
+    exp: MonthlyExpenseWithShare,
+    dragState: { isDragging: boolean; isOverlay: boolean } = {
+      isDragging: false,
+      isOverlay: false,
+    }
+  ) => {
+    const noteKey = getNoteKey("EXPENSE", exp.id);
+    const hasNote = Boolean(normalizeMonthlyItemNotes(exp.notes));
+    const isExpanded =
+      expandedNoteKeys.has(noteKey) &&
+      !dragState.isDragging &&
+      !dragState.isOverlay;
+    const panelId = `monthly-note-expense-${exp.id}`;
+
+    return (
+      <div
+        className={cn(
+          "transition-colors",
+          isExpanded && "bg-slate-50/40 dark:bg-slate-800/20"
+        )}
+      >
+        <div
+          onClick={(event) => {
+            if (dragState.isDragging || dragState.isOverlay) return;
+            if (shouldIgnoreRowNoteToggle(event.target, event.currentTarget)) {
+              return;
+            }
+            toggleExpandedNote("EXPENSE", exp.id, exp.notes);
+          }}
+          className="flex items-center justify-between gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => handleToggleExpense(exp)}
+              aria-label={
+                exp.isPaid
+                  ? `Desmarcar ${exp.name} como pago`
+                  : `Marcar ${exp.name} como pago`
+              }
               className={cn(
-                "rounded-md px-1.5 py-0.5 font-semibold",
-                getCategoryBadgeClass(exp.category)
+                "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
+                exp.isPaid
+                  ? "border-emerald-600 bg-emerald-600 text-white"
+                  : "border-slate-300 bg-white hover:border-emerald-500 dark:border-slate-600 dark:bg-slate-900"
               )}
             >
-              {MONTHLY_EXPENSE_CATEGORY_LABELS[exp.category]}
-            </span>
-            <span className="font-mono text-slate-400 tabular-nums dark:text-slate-500">
-              {formatPct(exp.sharePct, 1)}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className="flex shrink-0 items-center gap-1.5">
-        <CopyableValue
-          value={exp.amount}
-          display={maskBRL(exp.amount, isPrivate)}
-          isPrivate={isPrivate}
-          label={exp.name}
-          className={cn(
-            "font-mono text-xs font-bold tabular-nums sm:text-sm",
-            exp.isPaid
-              ? "text-slate-400 dark:text-slate-500"
-              : "text-slate-900 dark:text-slate-100"
-          )}
-        />
-        <div className="flex items-center gap-0.5">
-          {!exp.isPaid && !exp.id.startsWith("off_") && (
-            <button
-              type="button"
-              onClick={() => openMoveExpense(exp)}
-              aria-label={`Mover ${exp.name} para mês futuro`}
-              title="Mover para mês futuro"
-              className="rounded-lg p-1 text-slate-400 hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/60 dark:hover:text-amber-300"
-            >
-              <CalendarArrowUp className="h-3.5 w-3.5" />
+              {exp.isPaid && <Check className="h-3 w-3 stroke-[3]" />}
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => openExpenseModal(exp)}
-            aria-label={`Editar ${exp.name}`}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => handleDeleteExpense(exp)}
-            aria-label={`Excluir ${exp.name}`}
-            className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
 
-  const renderIncomeRow = (inc: MonthlyIncomeItem) => (
-    <div className="flex items-center justify-between gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <button
-          type="button"
-          onClick={() => handleToggleIncome(inc)}
-          aria-label={
-            inc.isReceived
-              ? `Desmarcar ${inc.name} como recebido`
-              : `Marcar ${inc.name} como recebido`
-          }
-          className={cn(
-            "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
-            inc.isReceived
-              ? "border-emerald-600 bg-emerald-600 text-white"
-              : "border-slate-300 bg-white hover:border-emerald-500 dark:border-slate-600 dark:bg-slate-900"
-          )}
-        >
-          {inc.isReceived && <Check className="h-3 w-3 stroke-[3]" />}
-        </button>
-
-        <div className="min-w-0">
-          <p
-            className={cn(
-              "truncate text-xs font-semibold sm:text-sm",
-              inc.isReceived
-                ? "text-slate-400 line-through dark:text-slate-500"
-                : "text-slate-900 dark:text-slate-100"
-            )}
-          >
-            {inc.name}
-          </p>
-          <p className="text-[10px] text-slate-400 dark:text-slate-500">
-            {inc.isReceived ? "Já na conta" : "A receber"}
-            {inc.isRecurring ? " · Recorrente" : " · Pontual"}
-          </p>
-        </div>
-      </div>
-
-      <div className="flex shrink-0 items-center gap-1.5">
-        <CopyableValue
-          value={inc.amount}
-          display={maskBRL(inc.amount, isPrivate)}
-          isPrivate={isPrivate}
-          label={inc.name}
-          className={cn(
-            "font-mono text-xs font-bold tabular-nums sm:text-sm",
-            inc.isReceived
-              ? "text-slate-400 dark:text-slate-500"
-              : "text-emerald-700 dark:text-emerald-400"
-          )}
-        />
-        <div className="flex items-center gap-0.5">
-          {!inc.isReceived && !inc.id.startsWith("off_") && (
-            <button
-              type="button"
-              onClick={() => openMoveIncome(inc)}
-              aria-label={`Mover ${inc.name} para mês futuro`}
-              title="Mover para mês futuro"
-              className="rounded-lg p-1 text-slate-400 hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/60 dark:hover:text-amber-300"
-            >
-              <CalendarArrowUp className="h-3.5 w-3.5" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => openIncomeModal(inc)}
-            aria-label={`Editar ${inc.name}`}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => handleDeleteIncome(inc)}
-            aria-label={`Excluir ${inc.name}`}
-            className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-
-  const renderDepositAllocRow = (item: MonthlyAllocationItem) => {
-    const isLongTerm = item.kind === "LONG_TERM_DEPOSIT";
-    const canMove =
-      !item.isExecuted && !item.linkedMovementId && !item.id.startsWith("off_");
-    return (
-      <div className="flex items-center justify-between gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              if (isLongTerm || item.isExecuted) {
-                if (!item.linkedMovementId) {
-                  void handleToggleSimpleAllocation(item);
-                }
-              } else {
-                openAssistedExecuteModal(item);
-              }
-            }}
-            aria-label={
-              item.isExecuted ? `${item.name} executado` : `Executar ${item.name}`
-            }
-            className={cn(
-              "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
-              item.isExecuted
-                ? "border-emerald-600 bg-emerald-600 text-white"
-                : "border-slate-300 bg-white hover:border-emerald-500 dark:border-slate-600 dark:bg-slate-900"
-            )}
-          >
-            {item.isExecuted && <Check className="h-3 w-3 stroke-[3]" />}
-          </button>
-
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span
+            <div className="min-w-0 flex-1">
+              <p
                 className={cn(
                   "truncate text-xs font-semibold sm:text-sm",
-                  item.isExecuted
+                  exp.isPaid
                     ? "text-slate-400 line-through dark:text-slate-500"
                     : "text-slate-900 dark:text-slate-100"
                 )}
               >
-                {item.name}
-              </span>
-              {item.linkedMovementId && (
-                <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
-                  Lançado ✓
-                </span>
-              )}
-            </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[10px] text-slate-400 dark:text-slate-500">
-              <span>
-                {isLongTerm
-                  ? "Carteira (Longo Prazo)"
-                  : item.savingsGoalName
-                    ? `Caixinha: ${item.savingsGoalName}`
-                    : "Caixinha"}
-              </span>
-              {isLongTerm && item.amount > 0 && (
-                <Link
-                  href={`/aporte?valor=${item.amount}`}
-                  className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                {exp.name}
+              </p>
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                <span
+                  className={cn(
+                    "rounded-md px-1.5 py-0.5 font-semibold",
+                    getCategoryBadgeClass(exp.category)
+                  )}
                 >
-                  <Compass className="h-3 w-3" />
-                  Plano de Aporte
-                  <ArrowRight className="h-2.5 w-2.5" />
-                </Link>
+                  {MONTHLY_EXPENSE_CATEGORY_LABELS[exp.category]}
+                </span>
+                <span className="font-mono text-slate-400 tabular-nums dark:text-slate-500">
+                  {formatPct(exp.sharePct, 1)}
+                </span>
+                <MonthlyItemNoteBadge
+                  itemName={exp.name}
+                  hasNote={hasNote}
+                  isExpanded={isExpanded}
+                  panelId={panelId}
+                  onToggle={() =>
+                    toggleExpandedNote("EXPENSE", exp.id, exp.notes)
+                  }
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <CopyableValue
+              value={exp.amount}
+              display={maskBRL(exp.amount, isPrivate)}
+              isPrivate={isPrivate}
+              label={exp.name}
+              className={cn(
+                "font-mono text-xs font-bold tabular-nums sm:text-sm",
+                exp.isPaid
+                  ? "text-slate-400 dark:text-slate-500"
+                  : "text-slate-900 dark:text-slate-100"
               )}
-              {!isLongTerm && !item.isExecuted && item.amount > 0 && (
+            />
+            <div className="flex items-center gap-0.5">
+              {!exp.isPaid && !exp.id.startsWith("off_") && (
                 <button
                   type="button"
-                  onClick={() => openAssistedExecuteModal(item)}
-                  className="inline-flex items-center gap-0.5 font-semibold text-teal-700 hover:underline dark:text-teal-400"
+                  onClick={() => openMoveExpense(exp)}
+                  aria-label={`Mover ${exp.name} para mês futuro`}
+                  title="Mover para mês futuro"
+                  className="rounded-lg p-1 text-slate-400 hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/60 dark:hover:text-amber-300"
                 >
-                  <PiggyBank className="h-3 w-3" />
-                  Lançar na caixinha
+                  <CalendarArrowUp className="h-3.5 w-3.5" />
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => openExpenseModal(exp)}
+                aria-label={`Editar ${exp.name}`}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeleteExpense(exp)}
+                aria-label={`Excluir ${exp.name}`}
+                className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
             </div>
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          <CopyableValue
-            value={item.amount}
-            display={maskBRL(item.amount, isPrivate)}
-            isPrivate={isPrivate}
-            label={item.name}
-            className={cn(
-              "font-mono text-xs font-bold tabular-nums sm:text-sm",
-              item.isExecuted
-                ? "text-slate-400 dark:text-slate-500"
-                : "text-slate-900 dark:text-slate-100"
-            )}
+        {isExpanded && (
+          <MonthlyItemNotePanel
+            panelId={panelId}
+            itemName={exp.name}
+            savedNote={exp.notes}
+            isRecurring={exp.isRecurring}
+            isTempOffline={exp.id.startsWith("off_")}
+            isEditing={editingNoteKey === noteKey}
+            draft={editingNoteKey === noteKey ? noteDraft : (exp.notes ?? "")}
+            saving={savingNoteKey === noteKey}
+            onDraftChange={setNoteDraft}
+            onStartEdit={() => startEditingNote("EXPENSE", exp.id, exp.notes)}
+            onCancelEdit={() => cancelEditingNote("EXPENSE", exp.id, exp.notes)}
+            onSave={() =>
+              void handleSaveInlineNote({
+                entityType: "EXPENSE",
+                itemId: exp.id,
+                itemName: exp.name,
+              })
+            }
+            onClose={() => closeNotePanel("EXPENSE", exp.id)}
           />
-          <div className="flex items-center gap-0.5">
-            {canMove && (
-              <button
-                type="button"
-                onClick={() => openMoveAllocation(item)}
-                aria-label={`Mover ${item.name} para mês futuro`}
-                title="Mover para mês futuro"
-                className="rounded-lg p-1 text-slate-400 hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/60 dark:hover:text-amber-300"
-              >
-                <CalendarArrowUp className="h-3.5 w-3.5" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => openAllocModal(item)}
-              aria-label={`Editar ${item.name}`}
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleDeleteAllocation(item)}
-              aria-label={`Excluir ${item.name}`}
-              className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
+        )}
       </div>
     );
   };
 
-  const renderWithdrawalAllocRow = (item: MonthlyAllocationItem) => {
-    const canMove =
-      !item.isExecuted && !item.linkedMovementId && !item.id.startsWith("off_");
-    return (
-      <div className="flex items-center justify-between gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              if (item.isExecuted) {
-                if (!item.linkedMovementId) {
-                  void handleToggleSimpleAllocation(item);
-                }
-              } else {
-                openAssistedExecuteModal(item);
-              }
-            }}
-            aria-label={
-              item.isExecuted
-                ? `${item.name} sacado`
-                : `Registrar saque ${item.name}`
-            }
-            className={cn(
-              "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
-              item.isExecuted
-                ? "border-emerald-600 bg-emerald-600 text-white"
-                : "border-slate-300 bg-white hover:border-amber-500 dark:border-slate-600 dark:bg-slate-900"
-            )}
-          >
-            {item.isExecuted && <Check className="h-3 w-3 stroke-[3]" />}
-          </button>
+  const renderIncomeRow = (
+    inc: MonthlyIncomeItem,
+    dragState: { isDragging: boolean; isOverlay: boolean } = {
+      isDragging: false,
+      isOverlay: false,
+    }
+  ) => {
+    const noteKey = getNoteKey("INCOME", inc.id);
+    const hasNote = Boolean(normalizeMonthlyItemNotes(inc.notes));
+    const isExpanded =
+      expandedNoteKeys.has(noteKey) &&
+      !dragState.isDragging &&
+      !dragState.isOverlay;
+    const panelId = `monthly-note-income-${inc.id}`;
 
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span
+    return (
+      <div
+        className={cn(
+          "transition-colors",
+          isExpanded && "bg-slate-50/40 dark:bg-slate-800/20"
+        )}
+      >
+        <div
+          onClick={(event) => {
+            if (dragState.isDragging || dragState.isOverlay) return;
+            if (shouldIgnoreRowNoteToggle(event.target, event.currentTarget)) {
+              return;
+            }
+            toggleExpandedNote("INCOME", inc.id, inc.notes);
+          }}
+          className="flex items-center justify-between gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => handleToggleIncome(inc)}
+              aria-label={
+                inc.isReceived
+                  ? `Desmarcar ${inc.name} como recebido`
+                  : `Marcar ${inc.name} como recebido`
+              }
+              className={cn(
+                "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
+                inc.isReceived
+                  ? "border-emerald-600 bg-emerald-600 text-white"
+                  : "border-slate-300 bg-white hover:border-emerald-500 dark:border-slate-600 dark:bg-slate-900"
+              )}
+            >
+              {inc.isReceived && <Check className="h-3 w-3 stroke-[3]" />}
+            </button>
+
+            <div className="min-w-0 flex-1">
+              <p
                 className={cn(
                   "truncate text-xs font-semibold sm:text-sm",
-                  item.isExecuted
+                  inc.isReceived
                     ? "text-slate-400 line-through dark:text-slate-500"
                     : "text-slate-900 dark:text-slate-100"
                 )}
               >
-                {item.name}
-              </span>
-              {item.linkedMovementId && (
-                <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
-                  Lançado ✓
+                {inc.name}
+              </p>
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400 dark:text-slate-500">
+                <span>
+                  {inc.isReceived ? "Já na conta" : "A receber"}
+                  {inc.isRecurring ? " · Recorrente" : " · Pontual"}
                 </span>
-              )}
+                <MonthlyItemNoteBadge
+                  itemName={inc.name}
+                  hasNote={hasNote}
+                  isExpanded={isExpanded}
+                  panelId={panelId}
+                  onToggle={() =>
+                    toggleExpandedNote("INCOME", inc.id, inc.notes)
+                  }
+                />
+              </div>
             </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[10px] text-slate-400 dark:text-slate-500">
-              <span>
-                {item.isExecuted
-                  ? "Já sacado (na conta)"
-                  : "A sacar para cobrir caixa"}
-              </span>
-              {!item.isExecuted && item.amount > 0 && (
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <CopyableValue
+              value={inc.amount}
+              display={maskBRL(inc.amount, isPrivate)}
+              isPrivate={isPrivate}
+              label={inc.name}
+              className={cn(
+                "font-mono text-xs font-bold tabular-nums sm:text-sm",
+                inc.isReceived
+                  ? "text-slate-400 dark:text-slate-500"
+                  : "text-emerald-700 dark:text-emerald-400"
+              )}
+            />
+            <div className="flex items-center gap-0.5">
+              {!inc.isReceived && !inc.id.startsWith("off_") && (
                 <button
                   type="button"
-                  onClick={() => openAssistedExecuteModal(item)}
-                  className="inline-flex items-center gap-0.5 font-semibold text-amber-700 hover:underline dark:text-amber-400"
+                  onClick={() => openMoveIncome(inc)}
+                  aria-label={`Mover ${inc.name} para mês futuro`}
+                  title="Mover para mês futuro"
+                  className="rounded-lg p-1 text-slate-400 hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/60 dark:hover:text-amber-300"
                 >
-                  <ArrowDownLeft className="h-3 w-3" />
-                  Registrar saque
+                  <CalendarArrowUp className="h-3.5 w-3.5" />
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => openIncomeModal(inc)}
+                aria-label={`Editar ${inc.name}`}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeleteIncome(inc)}
+                aria-label={`Excluir ${inc.name}`}
+                className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
             </div>
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          <CopyableValue
-            value={item.amount}
-            display={maskBRL(item.amount, isPrivate)}
-            prefix="+"
-            isPrivate={isPrivate}
-            label={item.name}
-            className={cn(
-              "font-mono text-xs font-bold tabular-nums sm:text-sm",
-              item.isExecuted
-                ? "text-slate-400 dark:text-slate-500"
-                : "text-amber-700 dark:text-amber-400"
-            )}
+        {isExpanded && (
+          <MonthlyItemNotePanel
+            panelId={panelId}
+            itemName={inc.name}
+            savedNote={inc.notes}
+            isRecurring={inc.isRecurring}
+            isTempOffline={inc.id.startsWith("off_")}
+            isEditing={editingNoteKey === noteKey}
+            draft={editingNoteKey === noteKey ? noteDraft : (inc.notes ?? "")}
+            saving={savingNoteKey === noteKey}
+            onDraftChange={setNoteDraft}
+            onStartEdit={() => startEditingNote("INCOME", inc.id, inc.notes)}
+            onCancelEdit={() => cancelEditingNote("INCOME", inc.id, inc.notes)}
+            onSave={() =>
+              void handleSaveInlineNote({
+                entityType: "INCOME",
+                itemId: inc.id,
+                itemName: inc.name,
+              })
+            }
+            onClose={() => closeNotePanel("INCOME", inc.id)}
           />
-          <div className="flex items-center gap-0.5">
-            {canMove && (
+        )}
+      </div>
+    );
+  };
+
+  const renderDepositAllocRow = (
+    item: MonthlyAllocationItem,
+    dragState: { isDragging: boolean; isOverlay: boolean } = {
+      isDragging: false,
+      isOverlay: false,
+    }
+  ) => {
+    const isLongTerm = item.kind === "LONG_TERM_DEPOSIT";
+    const canMove =
+      !item.isExecuted && !item.linkedMovementId && !item.id.startsWith("off_");
+    const noteKey = getNoteKey("ALLOCATION", item.id);
+    const hasNote = Boolean(normalizeMonthlyItemNotes(item.notes));
+    const isExpanded =
+      expandedNoteKeys.has(noteKey) &&
+      !dragState.isDragging &&
+      !dragState.isOverlay;
+    const panelId = `monthly-note-allocation-${item.id}`;
+
+    return (
+      <div
+        className={cn(
+          "transition-colors",
+          isExpanded && "bg-slate-50/40 dark:bg-slate-800/20"
+        )}
+      >
+        <div
+          onClick={(event) => {
+            if (dragState.isDragging || dragState.isOverlay) return;
+            if (shouldIgnoreRowNoteToggle(event.target, event.currentTarget)) {
+              return;
+            }
+            toggleExpandedNote("ALLOCATION", item.id, item.notes);
+          }}
+          className="flex items-center justify-between gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (isLongTerm || item.isExecuted) {
+                  if (!item.linkedMovementId) {
+                    void handleToggleSimpleAllocation(item);
+                  }
+                } else {
+                  openAssistedExecuteModal(item);
+                }
+              }}
+              aria-label={
+                item.isExecuted ? `${item.name} executado` : `Executar ${item.name}`
+              }
+              className={cn(
+                "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
+                item.isExecuted
+                  ? "border-emerald-600 bg-emerald-600 text-white"
+                  : "border-slate-300 bg-white hover:border-emerald-500 dark:border-slate-600 dark:bg-slate-900"
+              )}
+            >
+              {item.isExecuted && <Check className="h-3 w-3 stroke-[3]" />}
+            </button>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={cn(
+                    "truncate text-xs font-semibold sm:text-sm",
+                    item.isExecuted
+                      ? "text-slate-400 line-through dark:text-slate-500"
+                      : "text-slate-900 dark:text-slate-100"
+                  )}
+                >
+                  {item.name}
+                </span>
+                {item.linkedMovementId && (
+                  <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
+                    Lançado ✓
+                  </span>
+                )}
+              </div>
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400 dark:text-slate-500">
+                <span>
+                  {isLongTerm
+                    ? "Carteira (Longo Prazo)"
+                    : item.savingsGoalName
+                      ? `Caixinha: ${item.savingsGoalName}`
+                      : "Caixinha"}
+                </span>
+                {isLongTerm && item.amount > 0 && (
+                  <Link
+                    href={`/aporte?valor=${item.amount}`}
+                    className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                  >
+                    <Compass className="h-3 w-3" />
+                    Plano de Aporte
+                    <ArrowRight className="h-2.5 w-2.5" />
+                  </Link>
+                )}
+                {!isLongTerm && !item.isExecuted && item.amount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => openAssistedExecuteModal(item)}
+                    className="inline-flex items-center gap-0.5 font-semibold text-teal-700 hover:underline dark:text-teal-400"
+                  >
+                    <PiggyBank className="h-3 w-3" />
+                    Lançar na caixinha
+                  </button>
+                )}
+                <MonthlyItemNoteBadge
+                  itemName={item.name}
+                  hasNote={hasNote}
+                  isExpanded={isExpanded}
+                  panelId={panelId}
+                  onToggle={() =>
+                    toggleExpandedNote("ALLOCATION", item.id, item.notes)
+                  }
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <CopyableValue
+              value={item.amount}
+              display={maskBRL(item.amount, isPrivate)}
+              isPrivate={isPrivate}
+              label={item.name}
+              className={cn(
+                "font-mono text-xs font-bold tabular-nums sm:text-sm",
+                item.isExecuted
+                  ? "text-slate-400 dark:text-slate-500"
+                  : "text-slate-900 dark:text-slate-100"
+              )}
+            />
+            <div className="flex items-center gap-0.5">
+              {canMove && (
+                <button
+                  type="button"
+                  onClick={() => openMoveAllocation(item)}
+                  aria-label={`Mover ${item.name} para mês futuro`}
+                  title="Mover para mês futuro"
+                  className="rounded-lg p-1 text-slate-400 hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/60 dark:hover:text-amber-300"
+                >
+                  <CalendarArrowUp className="h-3.5 w-3.5" />
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => openMoveAllocation(item)}
-                aria-label={`Mover ${item.name} para mês futuro`}
-                title="Mover para mês futuro"
-                className="rounded-lg p-1 text-slate-400 hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/60 dark:hover:text-amber-300"
+                onClick={() => openAllocModal(item)}
+                aria-label={`Editar ${item.name}`}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
               >
-                <CalendarArrowUp className="h-3.5 w-3.5" />
+                <Pencil className="h-3.5 w-3.5" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => openAllocModal(item)}
-              aria-label={`Editar ${item.name}`}
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleDeleteAllocation(item)}
-              aria-label={`Excluir ${item.name}`}
-              className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+              <button
+                type="button"
+                onClick={() => handleDeleteAllocation(item)}
+                aria-label={`Excluir ${item.name}`}
+                className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         </div>
+
+        {isExpanded && (
+          <MonthlyItemNotePanel
+            panelId={panelId}
+            itemName={item.name}
+            savedNote={item.notes}
+            isRecurring={item.isRecurring}
+            isTempOffline={item.id.startsWith("off_")}
+            isEditing={editingNoteKey === noteKey}
+            draft={editingNoteKey === noteKey ? noteDraft : (item.notes ?? "")}
+            saving={savingNoteKey === noteKey}
+            onDraftChange={setNoteDraft}
+            onStartEdit={() =>
+              startEditingNote("ALLOCATION", item.id, item.notes)
+            }
+            onCancelEdit={() =>
+              cancelEditingNote("ALLOCATION", item.id, item.notes)
+            }
+            onSave={() =>
+              void handleSaveInlineNote({
+                entityType: "ALLOCATION",
+                itemId: item.id,
+                itemName: item.name,
+              })
+            }
+            onClose={() => closeNotePanel("ALLOCATION", item.id)}
+          />
+        )}
+      </div>
+    );
+  };
+
+  const renderWithdrawalAllocRow = (
+    item: MonthlyAllocationItem,
+    dragState: { isDragging: boolean; isOverlay: boolean } = {
+      isDragging: false,
+      isOverlay: false,
+    }
+  ) => {
+    const canMove =
+      !item.isExecuted && !item.linkedMovementId && !item.id.startsWith("off_");
+    const noteKey = getNoteKey("ALLOCATION", item.id);
+    const hasNote = Boolean(normalizeMonthlyItemNotes(item.notes));
+    const isExpanded =
+      expandedNoteKeys.has(noteKey) &&
+      !dragState.isDragging &&
+      !dragState.isOverlay;
+    const panelId = `monthly-note-allocation-${item.id}`;
+
+    return (
+      <div
+        className={cn(
+          "transition-colors",
+          isExpanded && "bg-slate-50/40 dark:bg-slate-800/20"
+        )}
+      >
+        <div
+          onClick={(event) => {
+            if (dragState.isDragging || dragState.isOverlay) return;
+            if (shouldIgnoreRowNoteToggle(event.target, event.currentTarget)) {
+              return;
+            }
+            toggleExpandedNote("ALLOCATION", item.id, item.notes);
+          }}
+          className="flex items-center justify-between gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (item.isExecuted) {
+                  if (!item.linkedMovementId) {
+                    void handleToggleSimpleAllocation(item);
+                  }
+                } else {
+                  openAssistedExecuteModal(item);
+                }
+              }}
+              aria-label={
+                item.isExecuted
+                  ? `${item.name} sacado`
+                  : `Registrar saque ${item.name}`
+              }
+              className={cn(
+                "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
+                item.isExecuted
+                  ? "border-emerald-600 bg-emerald-600 text-white"
+                  : "border-slate-300 bg-white hover:border-amber-500 dark:border-slate-600 dark:bg-slate-900"
+              )}
+            >
+              {item.isExecuted && <Check className="h-3 w-3 stroke-[3]" />}
+            </button>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={cn(
+                    "truncate text-xs font-semibold sm:text-sm",
+                    item.isExecuted
+                      ? "text-slate-400 line-through dark:text-slate-500"
+                      : "text-slate-900 dark:text-slate-100"
+                  )}
+                >
+                  {item.name}
+                </span>
+                {item.linkedMovementId && (
+                  <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
+                    Lançado ✓
+                  </span>
+                )}
+              </div>
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400 dark:text-slate-500">
+                <span>
+                  {item.isExecuted
+                    ? "Já sacado (na conta)"
+                    : "A sacar para cobrir caixa"}
+                </span>
+                {!item.isExecuted && item.amount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => openAssistedExecuteModal(item)}
+                    className="inline-flex items-center gap-0.5 font-semibold text-amber-700 hover:underline dark:text-amber-400"
+                  >
+                    <ArrowDownLeft className="h-3 w-3" />
+                    Registrar saque
+                  </button>
+                )}
+                <MonthlyItemNoteBadge
+                  itemName={item.name}
+                  hasNote={hasNote}
+                  isExpanded={isExpanded}
+                  panelId={panelId}
+                  onToggle={() =>
+                    toggleExpandedNote("ALLOCATION", item.id, item.notes)
+                  }
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <CopyableValue
+              value={item.amount}
+              display={maskBRL(item.amount, isPrivate)}
+              prefix="+"
+              isPrivate={isPrivate}
+              label={item.name}
+              className={cn(
+                "font-mono text-xs font-bold tabular-nums sm:text-sm",
+                item.isExecuted
+                  ? "text-slate-400 dark:text-slate-500"
+                  : "text-amber-700 dark:text-amber-400"
+              )}
+            />
+            <div className="flex items-center gap-0.5">
+              {canMove && (
+                <button
+                  type="button"
+                  onClick={() => openMoveAllocation(item)}
+                  aria-label={`Mover ${item.name} para mês futuro`}
+                  title="Mover para mês futuro"
+                  className="rounded-lg p-1 text-slate-400 hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/60 dark:hover:text-amber-300"
+                >
+                  <CalendarArrowUp className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => openAllocModal(item)}
+                aria-label={`Editar ${item.name}`}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeleteAllocation(item)}
+                aria-label={`Excluir ${item.name}`}
+                className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {isExpanded && (
+          <MonthlyItemNotePanel
+            panelId={panelId}
+            itemName={item.name}
+            savedNote={item.notes}
+            isRecurring={item.isRecurring}
+            isTempOffline={item.id.startsWith("off_")}
+            isEditing={editingNoteKey === noteKey}
+            draft={editingNoteKey === noteKey ? noteDraft : (item.notes ?? "")}
+            saving={savingNoteKey === noteKey}
+            onDraftChange={setNoteDraft}
+            onStartEdit={() =>
+              startEditingNote("ALLOCATION", item.id, item.notes)
+            }
+            onCancelEdit={() =>
+              cancelEditingNote("ALLOCATION", item.id, item.notes)
+            }
+            onSave={() =>
+              void handleSaveInlineNote({
+                entityType: "ALLOCATION",
+                itemId: item.id,
+                itemName: item.name,
+              })
+            }
+            onClose={() => closeNotePanel("ALLOCATION", item.id)}
+          />
+        )}
       </div>
     );
   };
@@ -3155,8 +3717,8 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {budget.regularExpenses.length >= 2 ||
                   budget.unexpectedExpenses.length >= 2
-                    ? "Toque no valor p/ copiar · segure o item p/ ordenar."
-                    : "Toque em um valor p/ copiar · marque como pago ao quitar."}
+                    ? "Toque no item p/ notas · no valor p/ copiar · segure p/ ordenar."
+                    : "Toque no item p/ notas · no valor p/ copiar."}
                 </p>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
@@ -3203,7 +3765,9 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     onReorder={(activeId, overId) =>
                       void handleReorderSection("REGULAR_EXPENSES", activeId, overId)
                     }
-                    renderItem={(exp) => renderExpenseRow(exp)}
+                    renderItem={(exp, dragState) =>
+                      renderExpenseRow(exp, dragState)
+                    }
                   />
                 )}
               </section>
@@ -3227,7 +3791,9 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     onReorder={(activeId, overId) =>
                       void handleReorderSection("UNEXPECTED_EXPENSES", activeId, overId)
                     }
-                    renderItem={(exp) => renderExpenseRow(exp)}
+                    renderItem={(exp, dragState) =>
+                      renderExpenseRow(exp, dragState)
+                    }
                   />
                 </section>
               )}
@@ -3240,8 +3806,8 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {budget.incomes.length >= 2
-                    ? "Toque no valor p/ copiar · segure o item p/ ordenar."
-                    : "Toque em um valor p/ copiar · marque como recebido ao cair na conta."}
+                    ? "Toque no item p/ notas · no valor p/ copiar · segure p/ ordenar."
+                    : "Toque no item p/ notas · no valor p/ copiar."}
                 </p>
                 <button
                   type="button"
@@ -3277,7 +3843,9 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     onReorder={(activeId, overId) =>
                       void handleReorderSection("INCOMES", activeId, overId)
                     }
-                    renderItem={(inc) => renderIncomeRow(inc)}
+                    renderItem={(inc, dragState) =>
+                      renderIncomeRow(inc, dragState)
+                    }
                   />
                 )}
               </section>
@@ -3291,8 +3859,8 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {budget.depositAllocations.length >= 2 ||
                   budget.withdrawalAllocations.length >= 2
-                    ? "Toque no valor p/ copiar · segure o item p/ ordenar."
-                    : "Toque em um valor p/ copiar · lance nas Caixinhas em 1 clique."}
+                    ? "Toque no item p/ notas · no valor p/ copiar · segure p/ ordenar."
+                    : "Toque no item p/ notas · no valor p/ copiar."}
                 </p>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
@@ -3447,7 +4015,9 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                     onReorder={(activeId, overId) =>
                       void handleReorderSection("DEPOSIT_ALLOCATIONS", activeId, overId)
                     }
-                    renderItem={(item) => renderDepositAllocRow(item)}
+                    renderItem={(item, dragState) =>
+                      renderDepositAllocRow(item, dragState)
+                    }
                   />
                 )}
               </section>
@@ -3481,7 +4051,9 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                         overId
                       )
                     }
-                    renderItem={(item) => renderWithdrawalAllocRow(item)}
+                    renderItem={(item, dragState) =>
+                      renderWithdrawalAllocRow(item, dragState)
+                    }
                   />
                 )}
               </section>
@@ -3536,6 +4108,24 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 />
                 <span>Recorrente (clonar para os próximos meses)</span>
               </label>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Nota (opcional)
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={MONTHLY_ITEM_NOTES_MAX_LENGTH}
+                  value={incNotes}
+                  onChange={(e) => setIncNotes(e.target.value)}
+                  placeholder="Ex.: Dia previsto de pagamento, conta de destino ou detalhes importantes"
+                  className="w-full min-w-0 resize-y rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                />
+                {incRecurring && (
+                  <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500">
+                    Será copiada automaticamente ao clonar itens recorrentes para um novo mês.
+                  </p>
+                )}
+              </div>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                 {editingIncome &&
                 !editingIncome.isReceived &&
@@ -3659,6 +4249,24 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                   <span>Recorrente (clonar para os próximos meses)</span>
                 </label>
               )}
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Nota (opcional)
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={MONTHLY_ITEM_NOTES_MAX_LENGTH}
+                  value={expNotes}
+                  onChange={(e) => setExpNotes(e.target.value)}
+                  placeholder="Ex.: Dia do vencimento, chave Pix, parcelas restantes ou reajuste anual"
+                  className="w-full min-w-0 resize-y rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                />
+                {!expUnexpected && expRecurring && (
+                  <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500">
+                    Será copiada automaticamente ao clonar itens recorrentes para um novo mês.
+                  </p>
+                )}
+              </div>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                 {editingExpense &&
                 !editingExpense.isPaid &&
@@ -3803,6 +4411,25 @@ export function MonthlyBudgetView({ initialData }: MonthlyBudgetViewProps) {
                 />
                 <span>Recorrente (clonar para os próximos meses)</span>
               </label>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Nota (opcional)
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={MONTHLY_ITEM_NOTES_MAX_LENGTH}
+                  value={allocNotes}
+                  onChange={(e) => setAllocNotes(e.target.value)}
+                  placeholder="Ex.: Corretora, regra do aporte mensal ou motivo do resgate"
+                  className="w-full min-w-0 resize-y rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                />
+                {allocRecurring && (
+                  <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500">
+                    Será copiada automaticamente ao clonar itens recorrentes para um novo mês.
+                  </p>
+                )}
+              </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                 {editingAlloc &&

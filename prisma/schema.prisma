@@ -455,6 +455,7 @@ model MonthlyIncome {
   amount      Decimal       @db.Decimal(18, 2)
   isReceived  Boolean       @default(false)
   isRecurring Boolean       @default(true)
+  notes       String?
   sortOrder   Int           @default(0)
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
@@ -475,6 +476,7 @@ model MonthlyExpense {
   isUnexpected Boolean                @default(false)
   isPaid       Boolean                @default(false)
   isRecurring  Boolean                @default(true)
+  notes        String?
   sortOrder    Int                    @default(0)
   createdAt    DateTime               @default(now())
   updatedAt    DateTime               @updatedAt
@@ -497,6 +499,7 @@ model MonthlyAllocation {
   isExecuted       Boolean               @default(false)
   linkedMovementId String?
   isRecurring      Boolean               @default(true)
+  notes            String?
   sortOrder        Int                   @default(0)
   createdAt        DateTime              @default(now())
   updatedAt        DateTime              @updatedAt
