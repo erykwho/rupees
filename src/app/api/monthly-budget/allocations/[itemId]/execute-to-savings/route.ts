@@ -218,6 +218,7 @@ export async function POST(
           isExecuted: result.updatedAllocation.isExecuted,
           linkedMovementId: result.updatedAllocation.linkedMovementId,
           isRecurring: result.updatedAllocation.isRecurring,
+          notes: result.updatedAllocation.notes ?? null,
           sortOrder: result.updatedAllocation.sortOrder,
         },
         ...(result.updatedCheckingBalance !== undefined

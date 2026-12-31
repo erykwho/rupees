@@ -30,12 +30,27 @@ export const MONTHLY_ALLOCATION_KIND_LABELS: Record<
   SAVINGS_WITHDRAWAL: "Saque de caixinha",
 };
 
+export const MONTHLY_ITEM_NOTES_MAX_LENGTH = 2000;
+
+/**
+ * Normalizes free-form monthly item notes by trimming outer whitespace while
+ * preserving internal line breaks. Returns null when empty or whitespace-only.
+ */
+export function normalizeMonthlyItemNotes(
+  value: string | null | undefined
+): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 export interface MonthlyIncomeItem {
   id: string;
   name: string;
   amount: number;
   isReceived: boolean;
   isRecurring: boolean;
+  notes?: string | null;
   sortOrder: number;
 }
 
@@ -47,6 +62,7 @@ export interface MonthlyExpenseItem {
   isUnexpected: boolean;
   isPaid: boolean;
   isRecurring: boolean;
+  notes?: string | null;
   sortOrder: number;
 }
 
@@ -64,6 +80,7 @@ export interface MonthlyAllocationItem {
   isExecuted: boolean;
   linkedMovementId: string | null;
   isRecurring: boolean;
+  notes?: string | null;
   sortOrder: number;
 }
 
@@ -164,6 +181,7 @@ export interface ClonedMonthPayload {
     amount: number;
     isReceived: boolean;
     isRecurring: boolean;
+    notes: string | null;
     sortOrder: number;
   }>;
   expenses: Array<{
@@ -173,6 +191,7 @@ export interface ClonedMonthPayload {
     isUnexpected: boolean;
     isPaid: boolean;
     isRecurring: boolean;
+    notes: string | null;
     sortOrder: number;
   }>;
   allocations: Array<{
@@ -183,6 +202,7 @@ export interface ClonedMonthPayload {
     isExecuted: boolean;
     linkedMovementId: null;
     isRecurring: boolean;
+    notes: string | null;
     sortOrder: number;
   }>;
 }
@@ -407,15 +427,27 @@ export function computeMonthlyBudgetSummary(
   const checkingBalance = roundMoney(input.checkingBalance);
 
   const incomes = [...input.incomes]
-    .map((item) => ({ ...item, amount: roundMoney(item.amount) }))
+    .map((item) => ({
+      ...item,
+      amount: roundMoney(item.amount),
+      notes: normalizeMonthlyItemNotes(item.notes),
+    }))
     .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, "pt-BR"));
 
   const rawExpenses = [...input.expenses]
-    .map((item) => ({ ...item, amount: roundMoney(item.amount) }))
+    .map((item) => ({
+      ...item,
+      amount: roundMoney(item.amount),
+      notes: normalizeMonthlyItemNotes(item.notes),
+    }))
     .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, "pt-BR"));
 
   const allocations = [...input.allocations]
-    .map((item) => ({ ...item, amount: roundMoney(item.amount) }))
+    .map((item) => ({
+      ...item,
+      amount: roundMoney(item.amount),
+      notes: normalizeMonthlyItemNotes(item.notes),
+    }))
     .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, "pt-BR"));
 
   const totalIncomeBRL = roundMoney(
@@ -613,6 +645,7 @@ export function computeMonthlyBudgetSummary(
  * Builds the item payload for a new month by cloning recurring items from a source month.
  * - Unexpected expenses are always excluded.
  * - All statuses (isReceived, isPaid, isExecuted) are reset to false.
+ * - Item notes are copied forward so recurring annotations carry into future months.
  * - Savings allocations linked to a closed/deleted savings goal are skipped.
  * - Optionally excludes a specific item ID (e.g., when moving an open recurring item
  *   into a newly created future month cloned from the same source month).
@@ -634,6 +667,7 @@ export function buildClonedMonthPayload(
       amount: roundMoney(item.amount),
       isReceived: false,
       isRecurring: true,
+      notes: normalizeMonthlyItemNotes(item.notes),
       sortOrder: idx,
     }));
 
@@ -650,6 +684,7 @@ export function buildClonedMonthPayload(
       isUnexpected: false,
       isPaid: false,
       isRecurring: true,
+      notes: normalizeMonthlyItemNotes(item.notes),
       sortOrder: idx,
     }));
 
@@ -671,6 +706,7 @@ export function buildClonedMonthPayload(
       isExecuted: false,
       linkedMovementId: null,
       isRecurring: true,
+      notes: normalizeMonthlyItemNotes(item.notes),
       sortOrder: idx,
     }));
 

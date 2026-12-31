@@ -132,6 +132,7 @@ export async function POST(request: Request) {
               amount: Number(i.amount),
               isReceived: i.isReceived,
               isRecurring: i.isRecurring,
+              notes: i.notes ?? null,
               sortOrder: i.sortOrder,
             })),
             expenses: sourceBudget.expenses.map((e) => ({
@@ -142,6 +143,7 @@ export async function POST(request: Request) {
               isUnexpected: e.isUnexpected,
               isPaid: e.isPaid,
               isRecurring: e.isRecurring,
+              notes: e.notes ?? null,
               sortOrder: e.sortOrder,
             })),
             allocations: sourceBudget.allocations.map((a) => ({
@@ -153,6 +155,7 @@ export async function POST(request: Request) {
               isExecuted: a.isExecuted,
               linkedMovementId: a.linkedMovementId,
               isRecurring: a.isRecurring,
+              notes: a.notes ?? null,
               sortOrder: a.sortOrder,
             })),
           },

@@ -97,6 +97,7 @@ function mapRawMonthlyBudget(
       amount: unknown;
       isReceived: boolean;
       isRecurring: boolean;
+      notes: string | null;
       sortOrder: number;
     }>;
     expenses: Array<{
@@ -107,6 +108,7 @@ function mapRawMonthlyBudget(
       isUnexpected: boolean;
       isPaid: boolean;
       isRecurring: boolean;
+      notes: string | null;
       sortOrder: number;
     }>;
     allocations: Array<{
@@ -119,6 +121,7 @@ function mapRawMonthlyBudget(
       isExecuted: boolean;
       linkedMovementId: string | null;
       isRecurring: boolean;
+      notes: string | null;
       sortOrder: number;
     }>;
   } | null
@@ -137,6 +140,7 @@ function mapRawMonthlyBudget(
       amount: Number(i.amount),
       isReceived: i.isReceived,
       isRecurring: i.isRecurring,
+      notes: i.notes ?? null,
       sortOrder: i.sortOrder,
     })),
     expenses: rawBudget.expenses.map((e) => ({
@@ -147,6 +151,7 @@ function mapRawMonthlyBudget(
       isUnexpected: e.isUnexpected,
       isPaid: e.isPaid,
       isRecurring: e.isRecurring,
+      notes: e.notes ?? null,
       sortOrder: e.sortOrder,
     })),
     allocations: rawBudget.allocations.map((a) => ({
@@ -159,6 +164,7 @@ function mapRawMonthlyBudget(
       isExecuted: a.isExecuted,
       linkedMovementId: a.linkedMovementId,
       isRecurring: a.isRecurring,
+      notes: a.notes ?? null,
       sortOrder: a.sortOrder,
     })),
   });
@@ -264,8 +270,8 @@ export async function loadCachedUserMonthlyBudgetPageData(
   // Keep default (fallback-enabled) and explicit month queries in separate cache
   // namespaces so a fallback on day 1 of a new month never poisons explicit ?year=&month=.
   const keyPrefix = hasExplicitTarget
-    ? `user-monthly-page-v1-${options!.year}-${options!.month}`
-    : `user-monthly-page-v1-default-${nowYM.year}-${nowYM.month}`;
+    ? `user-monthly-page-v2-${options!.year}-${options!.month}`
+    : `user-monthly-page-v2-default-${nowYM.year}-${nowYM.month}`;
 
   return runCachedForUser({
     keyPrefix,
@@ -280,7 +286,7 @@ export async function loadCachedUserMonthlyBudgetHomeSummary(
   userId: string
 ): Promise<MonthlyBudgetHomeSummary> {
   return runCachedForUser({
-    keyPrefix: "user-monthly-home-v2",
+    keyPrefix: "user-monthly-home-v3",
     userId,
     tags: [userMonthlyBudgetTag(userId)],
     revalidateSeconds: DEFAULT_USER_CACHE_TTL_SECONDS,
