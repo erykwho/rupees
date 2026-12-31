@@ -108,7 +108,12 @@ export const ABOUT_PILLARS: AboutPillarDoc[] = [
       {
         title: "Virada de mês, adiamento e ordenação",
         detail:
-          "Novos meses clonam itens recorrentes (exceto imprevistos e caixinhas encerradas), preservando a ordem definida ao segurar e arrastar cada seção. Lançamentos em aberto podem ser movidos diretamente para um mês futuro — com confirmação para criar o mês caso ainda não exista.",
+          "Novos meses clonam itens recorrentes (exceto imprevistos e caixinhas encerradas), preservando suas notas e a ordem definida ao segurar e arrastar cada seção. Lançamentos em aberto podem ser movidos diretamente para um mês futuro — com confirmação para criar o mês caso ainda não exista.",
+      },
+      {
+        title: "Notas expansíveis por entrada",
+        detail:
+          "Cada receita, despesa ou aporte/saque pode guardar anotações livres (multilinha, expansíveis ao toque na própria linha ou pelo modal) para registrar vencimentos, chaves Pix, parcelas ou lembretes — levadas automaticamente adiante em lançamentos recorrentes.",
       },
       {
         title: "Baixa com atualização da conta",

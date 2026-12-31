@@ -147,8 +147,11 @@ vi.mock("@/lib/server-cache", () => ({
 
 import { GET as getMonthly, POST as createMonthly } from "@/app/api/monthly-budget/route";
 import { PATCH as patchMonthlyBudget } from "@/app/api/monthly-budget/[id]/route";
+import { POST as createIncome } from "@/app/api/monthly-budget/[id]/incomes/route";
 import { PATCH as patchIncome } from "@/app/api/monthly-budget/incomes/[itemId]/route";
+import { POST as createExpense } from "@/app/api/monthly-budget/[id]/expenses/route";
 import { PATCH as patchExpense } from "@/app/api/monthly-budget/expenses/[itemId]/route";
+import { POST as createAllocation } from "@/app/api/monthly-budget/[id]/allocations/route";
 import { PATCH as patchAllocation } from "@/app/api/monthly-budget/allocations/[itemId]/route";
 import { POST as executeToSavings } from "@/app/api/monthly-budget/allocations/[itemId]/execute-to-savings/route";
 import { PUT as reorderMonthly } from "@/app/api/monthly-budget/[id]/reorder/route";
@@ -1000,6 +1003,7 @@ describe("API /api/monthly-budget/**", () => {
           isUnexpected: false,
           isPaid: true,
           isRecurring: true,
+          notes: "Débito automático dia 15",
           sortOrder: 1,
         },
       ],
@@ -1054,6 +1058,7 @@ describe("API /api/monthly-budget/**", () => {
           userId: USER_A.id,
           budgetId: "b-jan",
           name: "Internet",
+          notes: "Débito automático dia 15",
           isPaid: false,
         }),
       ],
@@ -1134,5 +1139,292 @@ describe("API /api/monthly-budget/**", () => {
     expect(res.status).toBe(404);
     expect(txMock.monthlyBudget.create).not.toHaveBeenCalled();
     expect(txMock.monthlyAllocation.update).not.toHaveBeenCalled();
+  });
+
+  it("creates income, expense, and allocation with normalized notes and rejects notes over 2000 chars (400)", async () => {
+    prismaMock.monthlyBudget.findFirst.mockResolvedValue({ id: "b-dec" });
+    prismaMock.monthlyIncome.findFirst.mockResolvedValueOnce({ sortOrder: 1 });
+    prismaMock.monthlyIncome.create.mockResolvedValueOnce({
+      id: "i-new",
+      name: "Salário",
+      amount: 9000,
+      isReceived: false,
+      isRecurring: true,
+      notes: "Cai no 5º dia útil\nItaú",
+      sortOrder: 2,
+    });
+
+    const incRes = await createIncome(
+      jsonRequest("http://localhost/api/monthly-budget/b-dec/incomes", "POST", {
+        name: "Salário",
+        amount: 9000,
+        notes: "  Cai no 5º dia útil\nItaú  ",
+      }),
+      { params: Promise.resolve({ id: "b-dec" }) }
+    );
+    expect(incRes.status).toBe(201);
+    expect(prismaMock.monthlyIncome.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: USER_A.id,
+        budgetId: "b-dec",
+        notes: "Cai no 5º dia útil\nItaú",
+      }),
+    });
+    expect((await incRes.json()).income.notes).toBe("Cai no 5º dia útil\nItaú");
+
+    prismaMock.monthlyExpense.findFirst.mockResolvedValueOnce(null);
+    prismaMock.monthlyExpense.create.mockResolvedValueOnce({
+      id: "e-new",
+      name: "Aluguel",
+      category: "BILL",
+      amount: 4600,
+      isUnexpected: false,
+      isPaid: false,
+      isRecurring: true,
+      notes: null,
+      sortOrder: 0,
+    });
+    const expRes = await createExpense(
+      jsonRequest("http://localhost/api/monthly-budget/b-dec/expenses", "POST", {
+        name: "Aluguel",
+        amount: 4600,
+        notes: "   ",
+      }),
+      { params: Promise.resolve({ id: "b-dec" }) }
+    );
+    expect(expRes.status).toBe(201);
+    expect(prismaMock.monthlyExpense.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        notes: null,
+      }),
+    });
+
+    prismaMock.monthlyAllocation.findFirst.mockResolvedValueOnce(null);
+    prismaMock.monthlyAllocation.create.mockResolvedValueOnce({
+      id: "a-new",
+      kind: "LONG_TERM_DEPOSIT",
+      name: "Longo prazo",
+      savingsGoalId: null,
+      savingsGoal: null,
+      amount: 1000,
+      isExecuted: false,
+      linkedMovementId: null,
+      isRecurring: true,
+      notes: "Foco em ETFs EUA",
+      sortOrder: 0,
+    });
+    const allocRes = await createAllocation(
+      jsonRequest(
+        "http://localhost/api/monthly-budget/b-dec/allocations",
+        "POST",
+        {
+          kind: "LONG_TERM_DEPOSIT",
+          name: "Longo prazo",
+          amount: 1000,
+          notes: "Foco em ETFs EUA",
+        }
+      ),
+      { params: Promise.resolve({ id: "b-dec" }) }
+    );
+    expect(allocRes.status).toBe(201);
+    expect((await allocRes.json()).allocation.notes).toBe("Foco em ETFs EUA");
+
+    const tooLongRes = await createExpense(
+      jsonRequest("http://localhost/api/monthly-budget/b-dec/expenses", "POST", {
+        name: "Aluguel",
+        amount: 4600,
+        notes: "x".repeat(2001),
+      }),
+      { params: Promise.resolve({ id: "b-dec" }) }
+    );
+    expect(tooLongRes.status).toBe(400);
+  });
+
+  it("updates only notes on PATCH without touching checkingBalance and preserves existing notes on status-only PATCH", async () => {
+    // 1. Notes-only PATCH on expense
+    prismaMock.monthlyExpense.findFirst.mockResolvedValueOnce({
+      id: "e1",
+      budgetId: "b-dec",
+      amount: 4600,
+      isPaid: false,
+    });
+    prismaMock.monthlyExpense.update.mockResolvedValueOnce({
+      id: "e1",
+      name: "Aluguel",
+      category: "BILL",
+      amount: 4600,
+      isUnexpected: false,
+      isPaid: false,
+      isRecurring: true,
+      notes: "Vence dia 10 · Pix CNPJ",
+      sortOrder: 0,
+    });
+
+    const noteRes = await patchExpense(
+      jsonRequest("http://localhost/api/monthly-budget/expenses/e1", "PATCH", {
+        notes: "  Vence dia 10 · Pix CNPJ  ",
+      }),
+      { params: Promise.resolve({ itemId: "e1" }) }
+    );
+    expect(noteRes.status).toBe(200);
+    expect(prismaMock.monthlyExpense.update).toHaveBeenCalledWith({
+      where: { id: "e1" },
+      data: { notes: "Vence dia 10 · Pix CNPJ" },
+    });
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+    expect((await noteRes.json()).expense.notes).toBe("Vence dia 10 · Pix CNPJ");
+
+    // 2. Clearing notes via empty string sets notes: null
+    prismaMock.monthlyIncome.findFirst.mockResolvedValueOnce({
+      id: "i1",
+      budgetId: "b-dec",
+      amount: 5000,
+      isReceived: false,
+    });
+    prismaMock.monthlyIncome.update.mockResolvedValueOnce({
+      id: "i1",
+      name: "Salário",
+      amount: 5000,
+      isReceived: false,
+      isRecurring: true,
+      notes: null,
+      sortOrder: 0,
+    });
+    const clearRes = await patchIncome(
+      jsonRequest("http://localhost/api/monthly-budget/incomes/i1", "PATCH", {
+        notes: "   ",
+      }),
+      { params: Promise.resolve({ itemId: "i1" }) }
+    );
+    expect(clearRes.status).toBe(200);
+    expect(prismaMock.monthlyIncome.update).toHaveBeenCalledWith({
+      where: { id: "i1" },
+      data: { notes: null },
+    });
+
+    // 3. Status-only PATCH omits notes from Prisma update payload so existing notes stay intact
+    prismaMock.monthlyAllocation.findFirst.mockResolvedValueOnce({
+      id: "a1",
+      budgetId: "b-dec",
+      kind: "LONG_TERM_DEPOSIT",
+      amount: 1000,
+      isExecuted: false,
+    });
+    prismaMock.monthlyAllocation.update.mockResolvedValueOnce({
+      id: "a1",
+      kind: "LONG_TERM_DEPOSIT",
+      name: "Longo prazo",
+      savingsGoalId: null,
+      savingsGoal: null,
+      amount: 1000,
+      isExecuted: true,
+      linkedMovementId: null,
+      isRecurring: true,
+      notes: "Nota preservada",
+      sortOrder: 0,
+    });
+
+    const toggleRes = await patchAllocation(
+      jsonRequest(
+        "http://localhost/api/monthly-budget/allocations/a1",
+        "PATCH",
+        { isExecuted: true }
+      ),
+      { params: Promise.resolve({ itemId: "a1" }) }
+    );
+    expect(toggleRes.status).toBe(200);
+    const allocUpdateArgs = prismaMock.monthlyAllocation.update.mock.calls[0][0];
+    expect(allocUpdateArgs.where).toEqual({ id: "a1" });
+    expect(allocUpdateArgs.data).toMatchObject({ isExecuted: true });
+    expect(allocUpdateArgs.data).not.toHaveProperty("notes");
+    expect((await toggleRes.json()).allocation.notes).toBe("Nota preservada");
+  });
+
+  it("propagates recurring item notes when cloning a new month via POST /api/monthly-budget", async () => {
+    prismaMock.monthlyBudget.findUnique.mockResolvedValueOnce(null);
+    prismaMock.monthlyBudget.findFirst.mockResolvedValueOnce({
+      id: "b-dec",
+      incomes: [
+        {
+          id: "i1",
+          name: "Salário",
+          amount: 9000,
+          isReceived: true,
+          isRecurring: true,
+          notes: "5º dia útil",
+          sortOrder: 0,
+        },
+      ],
+      expenses: [
+        {
+          id: "e1",
+          name: "Aluguel",
+          category: "BILL",
+          amount: 4600,
+          isUnexpected: false,
+          isPaid: true,
+          isRecurring: true,
+          notes: "Reajuste em maio",
+          sortOrder: 0,
+        },
+      ],
+      allocations: [
+        {
+          id: "a1",
+          kind: "SAVINGS_DEPOSIT",
+          name: "Reserva",
+          savingsGoalId: "g-res",
+          amount: 500,
+          isExecuted: true,
+          linkedMovementId: "mov-1",
+          isRecurring: true,
+          notes: "Tesouro Selic",
+          sortOrder: 0,
+        },
+      ],
+    });
+    prismaMock.savingsGoal.findMany.mockResolvedValueOnce([{ id: "g-res" }]);
+    txMock.monthlyBudget.create.mockResolvedValueOnce({
+      id: "b-jan",
+      year: 2027,
+      month: 1,
+    });
+
+    const res = await createMonthly(
+      jsonRequest("http://localhost/api/monthly-budget", "POST", {
+        year: 2027,
+        month: 1,
+        cloneFromBudgetId: "b-dec",
+      })
+    );
+
+    expect(res.status).toBe(201);
+    expect(txMock.monthlyIncome.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          name: "Salário",
+          notes: "5º dia útil",
+          isReceived: false,
+        }),
+      ],
+    });
+    expect(txMock.monthlyExpense.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          name: "Aluguel",
+          notes: "Reajuste em maio",
+          isPaid: false,
+        }),
+      ],
+    });
+    expect(txMock.monthlyAllocation.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          name: "Reserva",
+          notes: "Tesouro Selic",
+          isExecuted: false,
+        }),
+      ],
+    });
   });
 });

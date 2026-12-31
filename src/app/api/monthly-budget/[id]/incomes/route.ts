@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { authErrorResponse, requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import {
+  MONTHLY_ITEM_NOTES_MAX_LENGTH,
+  normalizeMonthlyItemNotes,
+} from "@/lib/domain/monthly-budget";
 import { roundMoney } from "@/lib/domain/savings";
 import { withIdempotency } from "@/lib/idempotency";
 import { invalidateUserMonthlyBudgetCaches } from "@/lib/server-cache";
@@ -11,6 +15,15 @@ const createIncomeSchema = z.object({
   amount: z.number().min(0),
   isReceived: z.boolean().optional(),
   isRecurring: z.boolean().optional(),
+  notes: z
+    .string()
+    .trim()
+    .max(
+      MONTHLY_ITEM_NOTES_MAX_LENGTH,
+      `A nota deve ter no máximo ${MONTHLY_ITEM_NOTES_MAX_LENGTH} caracteres`
+    )
+    .nullable()
+    .optional(),
   sortOrder: z.number().int().min(0).max(9999).optional(),
 });
 
@@ -63,6 +76,7 @@ export async function POST(
         amount: roundMoney(parsed.data.amount),
         isReceived: parsed.data.isReceived ?? false,
         isRecurring: parsed.data.isRecurring ?? true,
+        notes: normalizeMonthlyItemNotes(parsed.data.notes),
         sortOrder: parsed.data.sortOrder ?? (lastIncome?.sortOrder ?? -1) + 1,
       },
     });
@@ -76,6 +90,7 @@ export async function POST(
           amount: Number(created.amount),
           isReceived: created.isReceived,
           isRecurring: created.isRecurring,
+          notes: created.notes ?? null,
           sortOrder: created.sortOrder,
         },
       },

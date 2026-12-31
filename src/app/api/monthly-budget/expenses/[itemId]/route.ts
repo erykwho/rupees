@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { authErrorResponse, requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { computeCheckingBalanceDelta } from "@/lib/domain/monthly-budget";
+import {
+  MONTHLY_ITEM_NOTES_MAX_LENGTH,
+  computeCheckingBalanceDelta,
+  normalizeMonthlyItemNotes,
+} from "@/lib/domain/monthly-budget";
 import { roundMoney } from "@/lib/domain/savings";
 import { withIdempotency } from "@/lib/idempotency";
 import { invalidateUserMonthlyBudgetCaches } from "@/lib/server-cache";
@@ -14,6 +18,15 @@ const updateExpenseSchema = z.object({
   isUnexpected: z.boolean().optional(),
   isPaid: z.boolean().optional(),
   isRecurring: z.boolean().optional(),
+  notes: z
+    .string()
+    .trim()
+    .max(
+      MONTHLY_ITEM_NOTES_MAX_LENGTH,
+      `A nota deve ter no máximo ${MONTHLY_ITEM_NOTES_MAX_LENGTH} caracteres`
+    )
+    .nullable()
+    .optional(),
   sortOrder: z.number().int().min(0).max(9999).optional(),
   adjustCheckingBalance: z.boolean().optional(),
 });
@@ -62,6 +75,9 @@ export async function PATCH(
       ...(data.isPaid !== undefined ? { isPaid: data.isPaid } : {}),
       ...(data.isRecurring !== undefined
         ? { isRecurring: data.isRecurring }
+        : {}),
+      ...(data.notes !== undefined
+        ? { notes: normalizeMonthlyItemNotes(data.notes) }
         : {}),
       ...(data.sortOrder !== undefined ? { sortOrder: data.sortOrder } : {}),
     };
@@ -128,6 +144,7 @@ export async function PATCH(
         isUnexpected: updated.isUnexpected,
         isPaid: updated.isPaid,
         isRecurring: updated.isRecurring,
+        notes: updated.notes ?? null,
         sortOrder: updated.sortOrder,
       },
       ...(updatedCheckingBalance !== undefined
