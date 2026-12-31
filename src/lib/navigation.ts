@@ -1,5 +1,6 @@
 export type NavIconKey =
   | "layout-dashboard"
+  | "calendar-clock"
   | "calendar-check"
   | "piggy-bank"
   | "pie-chart"
@@ -36,6 +37,12 @@ export const APP_NAV_GROUPS: AppNavGroup[] = [
         label: "Início",
         fullLabel: "Início",
         iconKey: "layout-dashboard",
+      },
+      {
+        href: "/pendentes",
+        label: "Pendentes",
+        fullLabel: "Pendentes",
+        iconKey: "calendar-clock",
       },
     ],
   },

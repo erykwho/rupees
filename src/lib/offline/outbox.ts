@@ -15,7 +15,8 @@ export type OfflineMutationKind =
   | "MONTHLY_CREATE_ALLOCATION"
   | "MONTHLY_UPDATE_BALANCE"
   | "SAVINGS_CREATE_MOVEMENT"
-  | "TRANSACTION_CREATE";
+  | "TRANSACTION_CREATE"
+  | "PENDING_LAUNCH_CREATE";
 
 export type OfflineMutationStatus =
   | "PENDING"

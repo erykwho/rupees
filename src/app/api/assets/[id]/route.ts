@@ -14,7 +14,10 @@ import {
   isVariableIncomeClass,
 } from "@/lib/domain/types";
 import { normalizeTicker } from "@/lib/domain/ticker-validation";
-import { invalidateUserFinancialCaches } from "@/lib/server-cache";
+import {
+  invalidateUserFinancialCaches,
+  invalidateUserPendingLaunchesCache,
+} from "@/lib/server-cache";
 import { validateTickerOnYahoo } from "@/lib/ticker-validator";
 
 const updateAssetSchema = z.object({
@@ -291,6 +294,7 @@ export async function DELETE(
     });
 
     invalidateUserFinancialCaches(user.id);
+    invalidateUserPendingLaunchesCache(user.id);
     return NextResponse.json({ deleted: true });
   } catch (err) {
     const authRes = authErrorResponse(err);

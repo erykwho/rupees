@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   ArrowLeftRight,
   CalendarCheck2,
+  CalendarClock,
   ChevronLeft,
   ChevronRight,
   Coins,
@@ -43,6 +44,7 @@ import { cn } from "@/lib/utils";
 
 const NAV_ICONS: Record<NavIconKey, typeof LayoutDashboard> = {
   "layout-dashboard": LayoutDashboard,
+  "calendar-clock": CalendarClock,
   "calendar-check": CalendarCheck2,
   "piggy-bank": PiggyBank,
   "pie-chart": PieChart,
@@ -102,6 +104,7 @@ interface AppShellProps {
     image?: string | null;
   };
   appLockEnabled?: boolean;
+  pendingCount?: number;
   signOutAction: () => Promise<void>;
   children: React.ReactNode;
 }
@@ -151,6 +154,7 @@ function BrandLogo({ size = "md" }: { size?: "sm" | "md" }) {
 export function AppShell({
   user,
   appLockEnabled = false,
+  pendingCount = 0,
   signOutAction,
   children,
 }: AppShellProps) {
@@ -338,6 +342,8 @@ export function AppShell({
               item.href === "/"
                 ? pathname === "/"
                 : pathname.startsWith(item.href);
+            const showPendingBadge =
+              item.href === "/pendentes" && pendingCount > 0;
 
             return (
               <Link
@@ -352,27 +358,52 @@ export function AppShell({
                     window.location.assign(item.href);
                   }
                 }}
-                title={collapsed ? item.fullLabel : undefined}
-                aria-label={collapsed ? item.fullLabel : undefined}
+                title={
+                  collapsed
+                    ? showPendingBadge
+                      ? `${item.fullLabel} (${pendingCount})`
+                      : item.fullLabel
+                    : undefined
+                }
+                aria-label={
+                  collapsed
+                    ? showPendingBadge
+                      ? `${item.fullLabel} (${pendingCount} pendentes)`
+                      : item.fullLabel
+                    : undefined
+                }
                 className={cn(
-                  "flex items-center rounded-xl py-2 text-sm font-medium transition-colors",
+                  "relative flex items-center rounded-xl py-2 text-sm font-medium transition-colors",
                   collapsed ? "justify-center px-2" : "gap-3 px-3.5",
                   active
                     ? "bg-brand-50 text-brand-800 dark:bg-brand-950/60 dark:text-brand-300"
                     : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
                 )}
               >
-                <Icon
-                  className={cn(
-                    "h-[18px] w-[18px] shrink-0",
-                    active
-                      ? "text-brand-600 dark:text-brand-400"
-                      : "text-slate-400 dark:text-slate-500"
+                <span className="relative inline-flex shrink-0">
+                  <Icon
+                    className={cn(
+                      "h-[18px] w-[18px] shrink-0",
+                      active
+                        ? "text-brand-600 dark:text-brand-400"
+                        : "text-slate-400 dark:text-slate-500"
+                    )}
+                  />
+                  {collapsed && showPendingBadge && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white dark:ring-slate-900"
+                    />
                   )}
-                />
+                </span>
                 {!collapsed && (
                   <>
                     <span className="truncate">{item.fullLabel}</span>
+                    {showPendingBadge && (
+                      <span className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-amber-500/15 px-1.5 py-0.5 font-mono text-[11px] font-bold text-amber-700 tabular-nums dark:bg-amber-500/20 dark:text-amber-300">
+                        {pendingCount > 99 ? "99+" : pendingCount}
+                      </span>
+                    )}
                     <NavPendingDot />
                   </>
                 )}
@@ -600,11 +631,21 @@ export function AppShell({
             ref={menuButtonRef}
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            aria-label="Abrir menu de navegação"
+            aria-label={
+              pendingCount > 0
+                ? `Abrir menu de navegação (${pendingCount} pendentes)`
+                : "Abrir menu de navegação"
+            }
             aria-expanded={mobileMenuOpen}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+            className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
           >
             <Menu className="h-5 w-5" />
+            {pendingCount > 0 && (
+              <span
+                aria-hidden="true"
+                className="absolute right-2 top-2 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white dark:ring-slate-900"
+              />
+            )}
           </button>
 
           <Link href="/" className="flex items-center gap-2">

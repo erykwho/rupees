@@ -36,6 +36,7 @@ const CACHEABLE_API_PREFIXES = [
   "/api/goals",
   "/api/sector-goals",
   "/api/events",
+  "/api/pending-launches",
 ];
 
 const NEVER_CACHE_PATHS = [

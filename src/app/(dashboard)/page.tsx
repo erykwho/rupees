@@ -14,6 +14,8 @@ import {
   type MonthlyBudgetHomeSummary,
 } from "@/lib/monthly-budget-loader";
 import { loadCachedUserPensionHomeSummary } from "@/lib/pension-loader";
+import { loadCachedUserPendingLaunchesCounts } from "@/lib/pending-launches-loader";
+import type { PendingLaunchesCounts } from "@/lib/domain/pending-launches";
 import { loadCachedUserPortfolio } from "@/lib/portfolio-loader";
 import {
   loadCachedUserSavingsSummary,
@@ -23,6 +25,7 @@ import {
 import {
   DashboardEmptyState,
   DashboardHeaderClient,
+  DashboardPendingLaunchesAlert,
   DashboardTickerAlert,
   DashboardUsdBadge,
   DashboardWidgetSkeleton,
@@ -62,6 +65,16 @@ async function TickerValidationAlertSlot({
   const res = await portfolioPromise;
   if (!res?.summary) return null;
   return <DashboardTickerAlert summary={res.summary} />;
+}
+
+async function PendingLaunchesAlertSlot({
+  pendingPromise,
+}: {
+  pendingPromise: Promise<PendingLaunchesCounts>;
+}) {
+  const counts = await pendingPromise;
+  if (counts.total <= 0) return null;
+  return <DashboardPendingLaunchesAlert counts={counts} />;
 }
 
 async function StreamedWidget({
@@ -205,6 +218,7 @@ export default async function DashboardPage() {
   const pensionPromise = required.pension
     ? loadCachedUserPensionHomeSummary(user.id)
     : Promise.resolve(null);
+  const pendingPromise = loadCachedUserPendingLaunchesCounts(user.id);
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -221,6 +235,10 @@ export default async function DashboardPage() {
           ) : null
         }
       />
+
+      <Suspense fallback={null}>
+        <PendingLaunchesAlertSlot pendingPromise={pendingPromise} />
+      </Suspense>
 
       {required.longTerm && (
         <Suspense fallback={null}>

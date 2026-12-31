@@ -1,10 +1,12 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  CalendarClock,
   ChevronDown,
   Pencil,
   Plus,
@@ -78,6 +80,7 @@ interface TransactionsManagerProps {
   initialNextCursor?: string | null;
   assets: SimpleAssetOption[];
   openNewByDefault?: boolean;
+  pendingLongTermCount?: number;
 }
 
 interface TxFormState {
@@ -107,6 +110,7 @@ export function TransactionsManager({
   initialNextCursor = null,
   assets,
   openNewByDefault = false,
+  pendingLongTermCount = 0,
 }: TransactionsManagerProps) {
   const router = useRouter();
   const [, startRefreshTransition] = useTransition();
@@ -206,6 +210,9 @@ export function TransactionsManager({
 
   const [modalOpen, setModalOpen] = useState(
     openNewByDefault && assets.length > 0
+  );
+  const [launchMode, setLaunchMode] = useState<"CONFIRMED" | "PENDING">(
+    "CONFIRMED"
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -364,6 +371,7 @@ export function TransactionsManager({
 
   function openCreateModal() {
     setError(null);
+    setLaunchMode("CONFIRMED");
     setAssetClassFilter("ALL");
     setForm({
       assetId: "",
@@ -380,6 +388,7 @@ export function TransactionsManager({
 
   function openEditModal(tx: TransactionRow) {
     setError(null);
+    setLaunchMode("CONFIRMED");
     setAssetClassFilter(tx.asset.assetClass);
     setForm({
       id: tx.id,
@@ -425,6 +434,98 @@ export function TransactionsManager({
     const parsedLotRate = form.fixedIncomeRate.trim()
       ? Number(form.fixedIncomeRate.replace(",", "."))
       : null;
+
+    const isPendingMode = !form.id && launchMode === "PENDING";
+
+    if (isPendingMode) {
+      const pendingPayload = {
+        pillar: "LONG_TERM" as const,
+        assetId: form.assetId,
+        type: form.type,
+        quantity: Number(form.quantity.replace(",", ".")),
+        unitPrice: Number(form.unitPrice.replace(",", ".")) || 0,
+        totalAmount: Number(form.totalAmount.replace(",", ".")) || 0,
+        fixedIncomeRate:
+          showFixedIncomeRateInput &&
+          parsedLotRate !== null &&
+          Number.isFinite(parsedLotRate)
+            ? parsedLotRate
+            : null,
+        scheduledDate: form.date.trim() || null,
+        source: "MANUAL" as const,
+        notes: form.notes.trim() || null,
+      };
+
+      const queuePendingOffline = async () => {
+        const targetAsset = assets.find((a) => a.id === form.assetId);
+        if (!targetAsset) {
+          setError("Selecione um ativo válido.");
+          return;
+        }
+        const totalAmt =
+          pendingPayload.totalAmount ||
+          pendingPayload.quantity * pendingPayload.unitPrice;
+        await enqueueOfflineMutation({
+          pillar: "LONG_TERM",
+          kind: "PENDING_LAUNCH_CREATE",
+          endpoint: "/api/pending-launches",
+          method: "POST",
+          payload: pendingPayload,
+          displayMeta: {
+            actionLabel: "Agendar lançamento",
+            entityLabel: targetAsset.ticker,
+            ...(targetAsset.currency === "USD"
+              ? { amountUSD: Math.abs(totalAmt) }
+              : { amountBRL: Math.abs(totalAmt) }),
+          },
+        });
+        setModalOpen(false);
+        showToast({
+          channel: "mutation",
+          kind: "info",
+          title: "Pendência salva na fila offline",
+          detail: "Será sincronizada automaticamente ao reconectar.",
+        });
+      };
+
+      if (isOffline) {
+        await queuePendingOffline();
+        return;
+      }
+
+      setSaving(true);
+      try {
+        const res = await resilientFetch("/api/pending-launches", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(pendingPayload),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          setError(data.error ?? "Erro ao agendar lançamento.");
+          return;
+        }
+        setModalOpen(false);
+        showToast({
+          channel: "mutation",
+          kind: "success",
+          title: "Lançamento agendado em Pendentes",
+          detail: "Confirme quando o lançamento for executado.",
+        });
+        startRefreshTransition(() => {
+          router.refresh();
+        });
+      } catch (err) {
+        if (isNetworkUnavailableError(err)) {
+          await queuePendingOffline();
+        } else {
+          setError(getFriendlyNetworkErrorMessage(err));
+        }
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
 
     const payload = {
       assetId: form.assetId,
@@ -610,14 +711,26 @@ export function TransactionsManager({
     <div className="space-y-4 sm:space-y-5">
       {/* Compact Header */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-baseline gap-2">
-          <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl dark:text-slate-100">
-            Lançamentos
-          </h1>
-          <span className="font-mono text-xs font-medium text-slate-400 tabular-nums dark:text-slate-500">
-            {hasActiveFilter ? filtered.length : totalCount}
-            {searchingServer ? "…" : ""}
-          </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-baseline gap-2">
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl dark:text-slate-100">
+              Lançamentos
+            </h1>
+            <span className="font-mono text-xs font-medium text-slate-400 tabular-nums dark:text-slate-500">
+              {hasActiveFilter ? filtered.length : totalCount}
+              {searchingServer ? "…" : ""}
+            </span>
+          </div>
+          {pendingLongTermCount > 0 && (
+            <Link
+              href="/pendentes"
+              className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200/80 transition-colors hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-900/60 dark:hover:bg-amber-950"
+            >
+              <CalendarClock className="h-3 w-3" />
+              {pendingLongTermCount}{" "}
+              {pendingLongTermCount === 1 ? "pendente" : "pendentes"}
+            </Link>
+          )}
         </div>
 
         <button
@@ -1021,7 +1134,13 @@ export function TransactionsManager({
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={form.id ? "Editar lançamento" : "Novo lançamento"}
+        title={
+          form.id
+            ? "Editar lançamento"
+            : launchMode === "PENDING"
+              ? "Agendar lançamento"
+              : "Novo lançamento"
+        }
         size="md"
         mobileVariant="sheet"
         preventClose={saving}
@@ -1033,6 +1152,45 @@ export function TransactionsManager({
         )}
 
         <form onSubmit={handleSave} className="space-y-4">
+              {!form.id && (
+                <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-950/60">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLaunchMode("CONFIRMED");
+                      setForm((prev) => ({
+                        ...prev,
+                        date: prev.date || getTodayLocalDateISO(),
+                      }));
+                    }}
+                    className={cn(
+                      "rounded-lg px-2.5 py-1.5 text-xs font-semibold transition",
+                      launchMode === "CONFIRMED"
+                        ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-800 dark:text-slate-100"
+                        : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
+                    )}
+                  >
+                    Já executado
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLaunchMode("PENDING");
+                      setForm((prev) => ({ ...prev, date: "" }));
+                    }}
+                    className={cn(
+                      "inline-flex items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition",
+                      launchMode === "PENDING"
+                        ? "bg-white text-amber-800 shadow-2xs dark:bg-slate-800 dark:text-amber-300"
+                        : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
+                    )}
+                  >
+                    <CalendarClock className="h-3.5 w-3.5" />
+                    Agendar pendência
+                  </button>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 <div className="min-w-0">
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -1120,10 +1278,12 @@ export function TransactionsManager({
 
                 <div className="min-w-0">
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Data
+                    {!form.id && launchMode === "PENDING"
+                      ? "Data prevista (opcional)"
+                      : "Data"}
                   </label>
                   <input
-                    required
+                    required={Boolean(form.id) || launchMode === "CONFIRMED"}
                     type="date"
                     value={form.date}
                     onChange={(e) => setForm({ ...form, date: e.target.value })}
@@ -1235,7 +1395,11 @@ export function TransactionsManager({
                   disabled={saving}
                   className="rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
                 >
-                  {saving ? "Salvando..." : "Salvar"}
+                  {saving
+                    ? "Salvando..."
+                    : !form.id && launchMode === "PENDING"
+                      ? "Agendar pendência"
+                      : "Salvar"}
                 </button>
               </div>
             </form>

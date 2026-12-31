@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getUnlockCookieExpirationMs } from "@/lib/app-lock";
 import { getAuthenticatedSessionAndUser, signOut } from "@/lib/auth";
+import { loadCachedUserPendingLaunchesCounts } from "@/lib/pending-launches-loader";
 import { AppShell } from "@/components/app-shell";
 import { NetworkStatusProvider } from "@/components/network-status-provider";
 import { UndoRedoProvider } from "@/components/undo-redo-provider";
@@ -26,6 +27,8 @@ export default async function DashboardLayout({
     }
   }
 
+  const pendingCounts = await loadCachedUserPendingLaunchesCounts(dbUser.id);
+
   async function handleSignOut() {
     "use server";
     await signOut({ redirectTo: "/login" });
@@ -48,6 +51,7 @@ export default async function DashboardLayout({
             image: session.user.image,
           }}
           appLockEnabled={appLockEnabled}
+          pendingCount={pendingCounts.total}
           signOutAction={handleSignOut}
         >
           {children}

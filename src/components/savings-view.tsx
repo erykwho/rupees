@@ -9,6 +9,7 @@ import {
   useTransition,
 } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Archive,
@@ -18,6 +19,7 @@ import {
   Building2,
   Calculator,
   Calendar,
+  CalendarClock,
   Check,
   Pencil,
   PiggyBank,
@@ -101,6 +103,7 @@ const SavingsEvolutionTab = dynamic(
 
 interface SavingsViewProps {
   initialSummary: SavingsSummary;
+  pendingSavingsCount?: number;
 }
 
 type SavingsTab = "GOALS" | "EVOLUTION" | "MOVEMENTS" | "CUSTODY";
@@ -169,12 +172,14 @@ function getMovementBadgeClass(type: SavingsMovementTypeKey): string {
   }
 }
 
-export function SavingsView({ initialSummary }: SavingsViewProps) {
+export function SavingsView({
+  initialSummary,
+  pendingSavingsCount = 0,
+}: SavingsViewProps) {
   const router = useRouter();
   const [, startRefreshTransition] = useTransition();
   const { isPrivate } = usePrivacy();
   const { isOffline, enqueueOfflineMutation } = useNetworkStatus();
-
   const [overrideSummary, setOverrideSummary] = useState<{
     base: SavingsSummary;
     value: SavingsSummary;
@@ -183,14 +188,12 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     overrideSummary && overrideSummary.base === initialSummary
       ? overrideSummary.value
       : initialSummary;
-
   const setSummary = useCallback(
     (next: SavingsSummary) => {
       setOverrideSummary({ base: initialSummary, value: next });
     },
     [initialSummary]
   );
-
   const [activeTab, setActiveTab] = useState<SavingsTab>("GOALS");
   const showClosed = useSyncExternalStore(
     subscribeShowClosed,
@@ -231,6 +234,9 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
   // Movement modal state
   const [movementModalOpen, setMovementModalOpen] = useState(false);
   const [movementMode, setMovementMode] = useState<MovementModalMode>("DEPOSIT");
+  const [movScheduleMode, setMovScheduleMode] = useState<"CONFIRMED" | "PENDING">(
+    "CONFIRMED"
+  );
   const [movGoalId, setMovGoalId] = useState("");
   const [movVehicleId, setMovVehicleId] = useState("");
   const [movDestGoalId, setMovDestGoalId] = useState("");
@@ -635,6 +641,7 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
       "";
 
     setMovementMode(options?.mode ?? "DEPOSIT");
+    setMovScheduleMode("CONFIRMED");
     setMovGoalId(defaultGoal?.id ?? "");
     setMovVehicleId(defaultVehicleId);
     setMovDestGoalId(secondGoal?.id ?? "");
@@ -687,6 +694,118 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     const numericAmount = parseBrDecimal(movAmount);
     if (!Number.isFinite(numericAmount) || Math.abs(numericAmount) < 0.01) {
       setFeedback({ type: "error", message: "Informe um valor válido." });
+      return;
+    }
+
+    if (movScheduleMode === "PENDING") {
+      const pendingPayload =
+        movementMode === "TRANSFER"
+          ? {
+              pillar: "SAVINGS" as const,
+              mode: "TRANSFER" as const,
+              sourceGoalId: movGoalId,
+              sourceVehicleId: movVehicleId,
+              destGoalId: movDestGoalId,
+              destVehicleId: movDestVehicleId,
+              amount: Math.abs(numericAmount),
+              scheduledDate: movDate.trim() || null,
+              notes: movNotes.trim() || null,
+            }
+          : movementMode === "YIELD_ADJUSTMENT"
+            ? {
+                pillar: "SAVINGS" as const,
+                mode: "YIELD_ADJUSTMENT" as const,
+                goalId: movGoalId,
+                vehicleId: movVehicleId,
+                signedAmount: numericAmount,
+                scheduledDate: movDate.trim() || null,
+                notes: movNotes.trim() || null,
+              }
+            : {
+                pillar: "SAVINGS" as const,
+                mode: movementMode,
+                goalId: movGoalId,
+                vehicleId: movVehicleId,
+                amount: Math.abs(numericAmount),
+                scheduledDate: movDate.trim() || null,
+                notes: movNotes.trim() || null,
+              };
+
+      const queuePendingOffline = async () => {
+        const sourceGoal = summary.goals.find((g) => g.id === movGoalId);
+        const destGoal = summary.goals.find((g) => g.id === movDestGoalId);
+        await enqueueOfflineMutation({
+          pillar: "TOMORROW",
+          kind: "PENDING_LAUNCH_CREATE",
+          endpoint: "/api/pending-launches",
+          method: "POST",
+          payload: pendingPayload,
+          displayMeta: {
+            actionLabel:
+              movementMode === "TRANSFER"
+                ? "Agendar transferência"
+                : movementMode === "DEPOSIT"
+                  ? "Agendar aporte na caixinha"
+                  : movementMode === "WITHDRAWAL"
+                    ? "Agendar resgate"
+                    : "Agendar rendimento",
+            entityLabel:
+              movementMode === "TRANSFER"
+                ? `${sourceGoal?.name ?? "Origem"} → ${destGoal?.name ?? "Destino"}`
+                : sourceGoal?.name ?? "Caixinha",
+            amountBRL: Math.abs(numericAmount),
+          },
+        });
+        setMovementModalOpen(false);
+        setFeedback({
+          type: "success",
+          message:
+            "Pendência salva na fila offline — será sincronizada ao reconectar.",
+        });
+      };
+
+      if (isOffline) {
+        await queuePendingOffline();
+        return;
+      }
+
+      setSavingMovement(true);
+      setFeedback(null);
+      try {
+        const res = await resilientFetch("/api/pending-launches", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(pendingPayload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setFeedback({
+            type: "error",
+            message: data.error ?? "Erro ao agendar movimentação.",
+          });
+          return;
+        }
+        setMovementModalOpen(false);
+        setFeedback({
+          type: "success",
+          message:
+            "Movimentação agendada em Pendentes (não altera o saldo até confirmar).",
+        });
+        startRefreshTransition(() => {
+          router.refresh();
+        });
+      } catch (err) {
+        if (isNetworkUnavailableError(err)) {
+          await queuePendingOffline();
+        } else {
+          setFeedback({
+            type: "error",
+            message: getFriendlyNetworkErrorMessage(err),
+          });
+        }
+      } finally {
+        setSavingMovement(false);
+      }
       return;
     }
 
@@ -1103,13 +1222,23 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
     <div className="space-y-4 sm:space-y-5">
       {/* Compact Header */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h1 className="truncate text-xl font-bold tracking-tight text-slate-900 sm:text-2xl dark:text-slate-100">
             Caixinhas
           </h1>
           <span className="hidden rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700 sm:inline dark:bg-teal-950/60 dark:text-teal-300">
             Amanhã
           </span>
+          {pendingSavingsCount > 0 && (
+            <Link
+              href="/pendentes"
+              className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200/80 transition-colors hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-900/60 dark:hover:bg-amber-950"
+            >
+              <CalendarClock className="h-3 w-3" />
+              {pendingSavingsCount}{" "}
+              {pendingSavingsCount === 1 ? "pendente" : "pendentes"}
+            </Link>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -2126,7 +2255,11 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
       <Modal
         open={movementModalOpen}
         onClose={() => setMovementModalOpen(false)}
-        title="Movimentar caixinha"
+        title={
+          movScheduleMode === "PENDING"
+            ? "Agendar movimentação"
+            : "Movimentar caixinha"
+        }
         size="md"
         mobileVariant="sheet"
         preventClose={savingMovement}
@@ -2155,6 +2288,41 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   {m.label}
                 </button>
               ))}
+            </div>
+
+            {/* Executed vs Pending switcher */}
+            <div className="mt-2.5 grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-950/60">
+              <button
+                type="button"
+                onClick={() => {
+                  setMovScheduleMode("CONFIRMED");
+                  if (!movDate) setMovDate(getTodayDateInput());
+                }}
+                className={cn(
+                  "rounded-lg px-2 py-1.5 text-xs font-semibold transition",
+                  movScheduleMode === "CONFIRMED"
+                    ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-800 dark:text-slate-100"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
+                )}
+              >
+                Já executado
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMovScheduleMode("PENDING");
+                  setMovDate("");
+                }}
+                className={cn(
+                  "inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition",
+                  movScheduleMode === "PENDING"
+                    ? "bg-white text-amber-800 shadow-2xs dark:bg-slate-800 dark:text-amber-300"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
+                )}
+              >
+                <CalendarClock className="h-3.5 w-3.5" />
+                Agendar pendência
+              </button>
             </div>
 
             <form onSubmit={handleSaveMovement} className="mt-4 space-y-3">
@@ -2296,11 +2464,13 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                 </div>
                 <div className="min-w-0">
                   <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    Data
+                    {movScheduleMode === "PENDING"
+                      ? "Data prevista (opcional)"
+                      : "Data"}
                   </label>
                   <input
                     type="date"
-                    required
+                    required={movScheduleMode === "CONFIRMED"}
                     value={movDate}
                     onChange={(e) => setMovDate(e.target.value)}
                     className="h-10 w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
@@ -2334,7 +2504,11 @@ export function SavingsView({ initialSummary }: SavingsViewProps) {
                   disabled={savingMovement}
                   className="h-9 rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
                 >
-                  {savingMovement ? "Salvando..." : "Confirmar"}
+                  {savingMovement
+                    ? "Salvando..."
+                    : movScheduleMode === "PENDING"
+                      ? "Agendar pendência"
+                      : "Confirmar"}
                 </button>
               </div>
             </form>

@@ -30,6 +30,10 @@ export function userPensionTag(userId: string): string {
   return `pension:${userId}`;
 }
 
+export function userPendingLaunchesTag(userId: string): string {
+  return `pending-launches:${userId}`;
+}
+
 export function getAllUserFinancialTags(userId: string): string[] {
   return [
     userPortfolioTag(userId),
@@ -97,6 +101,13 @@ export function invalidateUserEvolutionCache(userId: string): void {
  */
 export function invalidateUserPensionCaches(userId: string): void {
   expireTags([userPensionTag(userId), userEvolutionTag(userId)]);
+}
+
+/**
+ * Expires per-user Pending Launches counts and page cache.
+ */
+export function invalidateUserPendingLaunchesCache(userId: string): void {
+  expireTags([userPendingLaunchesTag(userId)]);
 }
 
 /**
