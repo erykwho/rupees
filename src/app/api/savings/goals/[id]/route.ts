@@ -150,13 +150,29 @@ export async function DELETE(
       );
     }
 
-    const movementCount = await prisma.savingsMovement.count({
-      where: { userId: user.id, goalId: id },
-    });
+    const [movementCount, pendingCount] = await Promise.all([
+      prisma.savingsMovement.count({
+        where: { userId: user.id, goalId: id },
+      }),
+      prisma.pendingSavingsMovement.count({
+        where: {
+          userId: user.id,
+          OR: [{ goalId: id }, { destGoalId: id }],
+        },
+      }),
+    ]);
     if (movementCount > 0) {
       return NextResponse.json(
         {
           error: `Esta caixinha possui ${movementCount} movimentação(ões) vinculada(s). Encerre/arquive a caixinha em vez de excluí-la.`,
+        },
+        { status: 409 }
+      );
+    }
+    if (pendingCount > 0) {
+      return NextResponse.json(
+        {
+          error: `Esta caixinha possui ${pendingCount} lançamento(s) pendente(s) de confirmação. Confirme ou cancele em Pendentes antes de excluí-la.`,
         },
         { status: 409 }
       );

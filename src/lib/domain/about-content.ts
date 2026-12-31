@@ -694,6 +694,26 @@ export function getAboutResourcesCatalog(): AboutResourceDoc[] {
       ],
     },
     {
+      id: "pending-launches",
+      title: "Lançamentos Agendados e Pendentes",
+      badge: "Pendências",
+      description:
+        "Agende aportes, vendas ou movimentações de Caixinhas sem precisar definir data e confirme somente quando a operação for executada — podendo ajustar o preço unitário real antes de efetivar.",
+      bullets: [
+        "Agende direto no Plano de Aporte (item individual ou o plano inteiro em 1 clique), nos modais de Lançamentos e Caixinhas ou pela própria tela de Pendentes.",
+        "Pendências ficam 100% isoladas em tabelas dedicadas e nunca alteram o saldo da carteira, preço médio, evolução, proventos ou Caixinhas até você confirmar.",
+        "Ao confirmar um aporte de Longo Prazo, edite o preço unitário executado com recálculo automático do total (ou da quantidade em ativos fracionados dos EUA), diferença frente ao valor agendado e atalho para a cotação em cache.",
+        "A confirmação efetiva o lançamento atomicamente com registro em Eventos e suporte ao Desfazer/Refazer global.",
+      ],
+      routes: [
+        {
+          href: "/pendentes",
+          label: "Abrir Pendentes",
+          summary: "Central de confirmação para Longo Prazo e Caixinhas",
+        },
+      ],
+    },
+    {
       id: "audit-trail",
       title: "Histórico de Eventos e Desfazer/Refazer",
       badge: "Auditoria",
@@ -759,9 +779,9 @@ export function getAboutResourcesCatalog(): AboutResourceDoc[] {
       description:
         "Consulte seus números, rode simuladores locais e registre movimentações do dia a dia mesmo em elevadores, metrô ou modo avião — com sincronização automática protegida contra duplicidades.",
       bullets: [
-        "Service Worker e cache por usuário pré-carregam automaticamente em segundo plano todas as 13 telas de consulta do app ao abrir no Wi-Fi/4G (priorizando Início, Mês, Caixinhas, Carteira e Aporte), sem precisar visitá-las antes.",
+        "Service Worker e cache por usuário pré-carregam automaticamente em segundo plano todas as 14 telas de consulta do app ao abrir no Wi-Fi/4G (priorizando Início, Mês, Caixinhas, Carteira e Aporte), sem precisar visitá-las antes.",
         "Simuladores de Plano de Aporte (Compra e IR), Proventos, Previdência, Projeção de Longo Prazo e esta página funcionam no navegador com o último snapshot salvo (em Evolução, a aba Projeção RF e o filtro opcional de Previdência carregam sob demanda quando online ou via última consulta salva).",
-        "Fila offline (Outbox) para ações do dia a dia no Controle do Mês, Caixinhas e Lançamentos, com preview imediato, respeito ao Modo Privacidade e proteção de idempotência no servidor.",
+        "Fila offline (Outbox) para ações do dia a dia no Controle do Mês, Caixinhas, Lançamentos e agendamentos pendentes, com preview imediato, respeito ao Modo Privacidade e proteção de idempotência no servidor.",
         "Integração fail-closed com o Bloqueio do App: mantém acesso durante a janela ativa e oculta imediatamente os dados em cache se o tempo expirar offline, além de painel de controle em Configurações.",
       ],
       routes: [

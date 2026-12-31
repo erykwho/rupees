@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
+  CalendarClock,
   LayoutGrid,
   Plus,
   RefreshCw,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import type { DashboardWidgetConfig } from "@/lib/domain/dashboard-config";
 import type { DividendHomeSummary } from "@/lib/domain/dividends";
+import type { PendingLaunchesCounts } from "@/lib/domain/pending-launches";
 import type { PensionHomeSummary } from "@/lib/domain/pension";
 import type { SavingsHomeSummary } from "@/lib/savings-loader";
 import {
@@ -192,6 +194,52 @@ export function DashboardTickerAlert({
         className="inline-flex shrink-0 items-center gap-1 font-semibold text-rose-700 hover:underline dark:text-rose-300"
       >
         Revisar
+        <ArrowRight className="h-3.5 w-3.5" />
+      </Link>
+    </div>
+  );
+}
+
+export function DashboardPendingLaunchesAlert({
+  counts,
+}: {
+  counts: PendingLaunchesCounts;
+}) {
+  if (counts.total <= 0) return null;
+
+  const breakdownParts: string[] = [];
+  if (counts.longTerm > 0) {
+    breakdownParts.push(`${counts.longTerm} Longo Prazo`);
+  }
+  if (counts.savings > 0) {
+    breakdownParts.push(
+      `${counts.savings} ${counts.savings === 1 ? "Caixinha" : "Caixinhas"}`
+    );
+  }
+
+  return (
+    <div className="flex items-center justify-between gap-2.5 rounded-xl border border-amber-200/90 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-200">
+      <div className="flex min-w-0 items-center gap-2">
+        <CalendarClock className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        <div className="min-w-0 truncate">
+          <span className="font-semibold">
+            {counts.total}{" "}
+            {counts.total === 1
+              ? "lançamento pendente"
+              : "lançamentos pendentes"}
+          </span>
+          {breakdownParts.length > 0 && (
+            <span className="ml-1.5 text-amber-800/80 dark:text-amber-300/80">
+              · {breakdownParts.join(" · ")}
+            </span>
+          )}
+        </div>
+      </div>
+      <Link
+        href="/pendentes"
+        className="inline-flex shrink-0 items-center gap-1 font-semibold text-amber-800 hover:underline dark:text-amber-300"
+      >
+        Confirmar
         <ArrowRight className="h-3.5 w-3.5" />
       </Link>
     </div>

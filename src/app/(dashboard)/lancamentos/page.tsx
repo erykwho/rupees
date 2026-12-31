@@ -1,4 +1,5 @@
 import { requireUser } from "@/lib/auth";
+import { loadCachedUserPendingLaunchesCounts } from "@/lib/pending-launches-loader";
 import { prisma } from "@/lib/prisma";
 import {
   TransactionsManager,
@@ -21,7 +22,7 @@ export default async function LancamentosPage(props: {
   const user = await requireUser();
   const searchParams = await props.searchParams;
 
-  const [txRows, totalCount, assetRows] = await Promise.all([
+  const [txRows, totalCount, assetRows, pendingCounts] = await Promise.all([
     prisma.transaction.findMany({
       where: { userId: user.id },
       include: {
@@ -55,6 +56,7 @@ export default async function LancamentosPage(props: {
         fixedIncomeRate: true,
       },
     }),
+    loadCachedUserPendingLaunchesCounts(user.id),
   ]);
 
   const initialHasMore = txRows.length > INITIAL_PAGE_SIZE;
@@ -108,6 +110,7 @@ export default async function LancamentosPage(props: {
       initialNextCursor={initialNextCursor}
       assets={assets}
       openNewByDefault={searchParams.novo === "1"}
+      pendingLongTermCount={pendingCounts.longTerm}
     />
   );
 }

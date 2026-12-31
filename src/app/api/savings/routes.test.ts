@@ -56,6 +56,9 @@ const {
         findFirst: vi.fn(),
         count: vi.fn(),
       },
+      pendingSavingsMovement: {
+        count: vi.fn().mockResolvedValue(0),
+      },
       $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
     },
   };

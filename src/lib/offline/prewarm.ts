@@ -1,12 +1,12 @@
 /**
  * Offline cache pre-warming and Service Worker bridge utilities.
- * - Background pre-warming warms all 13 readable screens in two lightweight tiers
+ * - Background pre-warming warms all 14 readable screens in two lightweight tiers
  *   (Tier 1: 5 core routes `/`, `/mes`, `/caixinhas`, `/carteira`, `/aporte` with
- *   concurrency 2; Tier 2: remaining 8 screens including `/eventos` with
- *   concurrency 1 and 200ms yield), low fetch priority, missing-route detection
+ *   concurrency 2; Tier 2: remaining 9 screens including `/pendentes` and `/eventos`
+ *   with concurrency 1 and 200ms yield), low fetch priority, missing-route detection
  *   across deploys, and a 30-minute full-refresh cooldown (respecting `saveData`,
  *   2G/slow-2G, and user toggle).
- * - Manual pre-warming (triggered from `/configuracoes`) refreshes all 13 routes
+ * - Manual pre-warming (triggered from `/configuracoes`) refreshes all 14 routes
  *   immediately and reports real-time progress.
  */
 
@@ -31,6 +31,7 @@ export const FULL_PREWARM_ROUTES = [
   "/caixinhas",
   "/carteira",
   "/aporte",
+  "/pendentes",
   "/lancamentos",
   "/objetivos",
   "/evolucao",

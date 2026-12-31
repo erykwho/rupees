@@ -33,6 +33,7 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
 
     for (const route of [
       "/",
+      "/pendentes",
       "/mes",
       "/caixinhas",
       "/carteira",
@@ -192,6 +193,7 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
       "/api/portfolio",
       "/api/assets",
       "/api/transactions",
+      "/api/pending-launches",
       "/api/goals",
       "/api/sector-goals",
       "/api/evolution",
@@ -222,6 +224,33 @@ test.describe("Rupees E2E Smoke Suite (Mobile PWA)", () => {
       });
       expect(res.status(), `expected 401 for PUT ${endpoint}`).toBe(401);
     }
+
+    const pendingPostRes = await request.post("/api/pending-launches", {
+      data: { pillar: "LONG_TERM" },
+    });
+    expect(
+      pendingPostRes.status(),
+      "expected 401 for POST /api/pending-launches"
+    ).toBe(401);
+
+    const pendingBatchRes = await request.post("/api/pending-launches/batch", {
+      data: { items: [] },
+    });
+    expect(
+      pendingBatchRes.status(),
+      "expected 401 for POST /api/pending-launches/batch"
+    ).toBe(401);
+
+    const pendingConfirmRes = await request.post(
+      "/api/pending-launches/test-id/confirm",
+      {
+        data: { pillar: "LONG_TERM", date: "2026-12-31" },
+      }
+    );
+    expect(
+      pendingConfirmRes.status(),
+      "expected 401 for POST /api/pending-launches/[id]/confirm"
+    ).toBe(401);
 
     const goalRes = await request.put("/api/preferences/dividend-goal", {
       data: { dividendMonthlyGoalBRL: 5000 },

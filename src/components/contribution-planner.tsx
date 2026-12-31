@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   AlertTriangle,
   ArrowDownCircle,
+  ArrowRight,
+  CalendarClock,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -50,6 +53,7 @@ import { useNetworkStatus } from "@/components/network-status-provider";
 import { CopyableValue } from "@/components/copyable-value";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTheme } from "@/components/theme-provider";
+import { useToast } from "@/components/ui/toast-provider";
 import {
   isNetworkUnavailableError,
   resilientFetch,
@@ -68,6 +72,7 @@ interface ContributionPlannerProps {
   initialTaxContext?: Partial<PortfolioTaxContext> | null;
   initialAmountBRL?: number;
   initialMode?: PlannerMode;
+  initialPendingLongTermCount?: number;
 }
 
 function formatPpNumber(value: number): string {
@@ -146,11 +151,13 @@ export function ContributionPlanner({
   initialTaxContext,
   initialAmountBRL,
   initialMode = "BUY_ONLY",
+  initialPendingLongTermCount = 0,
 }: ContributionPlannerProps) {
   const router = useRouter();
   const { isPrivate } = usePrivacy();
   const { theme } = useTheme();
   const { isOffline, enqueueOfflineMutation } = useNetworkStatus();
+  const { showToast } = useToast();
 
   const summary = initialSummary;
 
@@ -185,15 +192,20 @@ export function ContributionPlanner({
   const [reserveTaxFromProceeds, setReserveTaxFromProceeds] = useState(true);
   const [maxSellAssets, setMaxSellAssets] = useState(5);
 
-  // Freeze plan snapshot once the user begins recording transactions in a session
+  // Freeze plan snapshot once the user begins recording or scheduling in a session
   const [sessionBuyPlan, setSessionBuyPlan] =
     useState<ContributionPlanResult | null>(null);
   const [sessionTaxPlan, setSessionTaxPlan] =
     useState<TaxAwareRebalanceResult | null>(null);
   const [recordingKey, setRecordingKey] = useState<string | null>(null);
+  const [schedulingBatch, setSchedulingBatch] = useState<
+    "BUY" | "SELL" | null
+  >(null);
   const [confirmingSellId, setConfirmingSellId] = useState<string | null>(null);
   const [recordedBuyIds, setRecordedBuyIds] = useState<string[]>([]);
   const [recordedSellIds, setRecordedSellIds] = useState<string[]>([]);
+  const [scheduledBuyIds, setScheduledBuyIds] = useState<string[]>([]);
+  const [scheduledSellIds, setScheduledSellIds] = useState<string[]>([]);
   const [updatingThesisId, setUpdatingThesisId] = useState<string | null>(null);
 
   const amountBRL = Math.max(0, Number(amountInput.replace(",", ".")) || 0);
@@ -316,18 +328,23 @@ export function ContributionPlanner({
         !reserveTaxFromProceeds ||
         maxSellAssets !== 5));
 
+  const handledBuyIds = useMemo(
+    () => Array.from(new Set([...recordedBuyIds, ...scheduledBuyIds])),
+    [recordedBuyIds, scheduledBuyIds]
+  );
+
   const recordedBuyTotalBRL = useMemo(() => {
     const activeSuggestions =
       mode === "TAX_AWARE"
         ? (sessionTaxPlan?.buySuggestions ?? [])
         : (sessionBuyPlan?.suggestions ?? []);
-    if (recordedBuyIds.length === 0) return 0;
+    if (handledBuyIds.length === 0) return 0;
     return round2(
       activeSuggestions
-        .filter((s) => recordedBuyIds.includes(s.assetId))
+        .filter((s) => handledBuyIds.includes(s.assetId))
         .reduce((sum, s) => sum + s.investBRL, 0)
     );
-  }, [mode, sessionBuyPlan, sessionTaxPlan, recordedBuyIds]);
+  }, [mode, sessionBuyPlan, sessionTaxPlan, handledBuyIds]);
 
   const remainingSessionBudgetBRL = useMemo(() => {
     if (mode !== "BUY_ONLY" || !sessionBuyPlan) return 0;
@@ -356,6 +373,8 @@ export function ContributionPlanner({
     setSessionTaxPlan(null);
     setRecordedBuyIds([]);
     setRecordedSellIds([]);
+    setScheduledBuyIds([]);
+    setScheduledSellIds([]);
     setConfirmingSellId(null);
   }
 
@@ -397,6 +416,8 @@ export function ContributionPlanner({
         setSessionTaxPlan(null);
         setRecordedBuyIds([]);
         setRecordedSellIds([]);
+        setScheduledBuyIds([]);
+        setScheduledSellIds([]);
         setConfirmingSellId(null);
       }
     });
@@ -404,8 +425,10 @@ export function ContributionPlanner({
 
   // A single router.refresh() re-renders the server snapshot; prop-synced
   // overrides are discarded automatically when initialSummary changes.
-  function refreshPortfolioState() {
-    emitAuditHistoryChanged();
+  function refreshPortfolioState(withAudit = true) {
+    if (withAudit) {
+      emitAuditHistoryChanged();
+    }
     router.refresh();
   }
 
@@ -429,7 +452,7 @@ export function ContributionPlanner({
       if (patch.thesisStatus && patch.thesisStatus !== "BUY_OK") {
         resetSession();
       }
-      await refreshPortfolioState();
+      refreshPortfolioState();
     } catch {
       setActionError("Erro de conexão ao atualizar tese do ativo.");
     } finally {
@@ -514,7 +537,7 @@ export function ContributionPlanner({
       setRecordedBuyIds((prev) =>
         prev.includes(s.assetId) ? prev : [...prev, s.assetId]
       );
-      await refreshPortfolioState();
+      refreshPortfolioState();
     } catch (err) {
       if (isNetworkUnavailableError(err)) {
         await queueBuyOffline();
@@ -523,6 +546,191 @@ export function ContributionPlanner({
       }
     } finally {
       setRecordingKey(null);
+    }
+  }
+
+  async function handleScheduleBuy(s: ContributionSuggestion) {
+    if (s.suggestedQty <= 0 || s.investBRL <= 0) return;
+    setRecordingKey(`SCHED_BUY:${s.assetId}`);
+    setActionError(null);
+
+    const snapshotBuy = sessionBuyPlan ?? liveBuyPlan;
+    const snapshotTax = sessionTaxPlan ?? liveTaxPlan;
+
+    const totalInCurrency =
+      s.currency === "USD" ? s.investUSD : s.investBRL;
+    const payload = {
+      pillar: "LONG_TERM" as const,
+      assetId: s.assetId,
+      type: "BUY" as const,
+      quantity: s.suggestedQty,
+      unitPrice: s.unitPriceNative,
+      totalAmount: totalInCurrency,
+      source:
+        mode === "TAX_AWARE"
+          ? ("TAX_AWARE" as const)
+          : ("CONTRIBUTION_PLAN" as const),
+      notes:
+        mode === "TAX_AWARE"
+          ? "Recompra agendada via Rebalanceamento Tax-Aware"
+          : "Aporte agendado via Plano de Aporte",
+    };
+
+    const queueScheduleOffline = async () => {
+      await enqueueOfflineMutation({
+        pillar: "LONG_TERM",
+        kind: "PENDING_LAUNCH_CREATE",
+        endpoint: "/api/pending-launches",
+        method: "POST",
+        payload,
+        displayMeta: {
+          actionLabel: "Agendar compra (Aporte)",
+          entityLabel: s.ticker,
+          ...(s.currency === "USD"
+            ? { amountUSD: s.investUSD }
+            : { amountBRL: s.investBRL }),
+        },
+      });
+      if (mode === "TAX_AWARE") {
+        setSessionTaxPlan(snapshotTax);
+      } else {
+        setSessionBuyPlan(snapshotBuy);
+      }
+      setScheduledBuyIds((prev) =>
+        prev.includes(s.assetId) ? prev : [...prev, s.assetId]
+      );
+      showToast({
+        channel: "mutation",
+        kind: "info",
+        title: `Agendado na fila offline · ${s.ticker}`,
+      });
+    };
+
+    try {
+      if (isOffline) {
+        await queueScheduleOffline();
+        return;
+      }
+
+      const res = await resilientFetch("/api/pending-launches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(data.error ?? "Erro ao agendar compra.");
+        return;
+      }
+
+      if (mode === "TAX_AWARE") {
+        setSessionTaxPlan(snapshotTax);
+      } else {
+        setSessionBuyPlan(snapshotBuy);
+      }
+      setScheduledBuyIds((prev) =>
+        prev.includes(s.assetId) ? prev : [...prev, s.assetId]
+      );
+      showToast({
+        channel: "mutation",
+        kind: "success",
+        title: `Compra agendada · ${s.ticker}`,
+        detail: "Confirme o preço real em Pendentes quando executar.",
+      });
+      refreshPortfolioState(false);
+    } catch (err) {
+      if (isNetworkUnavailableError(err)) {
+        await queueScheduleOffline();
+      } else {
+        setActionError("Erro ao agendar compra. Tente novamente.");
+      }
+    } finally {
+      setRecordingKey(null);
+    }
+  }
+
+  async function handleScheduleAllBuys() {
+    const activeList =
+      mode === "TAX_AWARE"
+        ? (taxPlan?.buySuggestions ?? [])
+        : (buyPlan?.suggestions ?? []);
+    const remaining = activeList.filter(
+      (s) =>
+        s.suggestedQty > 0 &&
+        s.investBRL > 0 &&
+        !recordedBuyIds.includes(s.assetId) &&
+        !scheduledBuyIds.includes(s.assetId)
+    );
+    if (remaining.length === 0) return;
+
+    const snapshotBuy = sessionBuyPlan ?? liveBuyPlan;
+    const snapshotTax = sessionTaxPlan ?? liveTaxPlan;
+    const items = remaining.map((s) => ({
+      assetId: s.assetId,
+      type: "BUY" as const,
+      quantity: s.suggestedQty,
+      unitPrice: s.unitPriceNative,
+      totalAmount: s.currency === "USD" ? s.investUSD : s.investBRL,
+      source:
+        mode === "TAX_AWARE"
+          ? ("TAX_AWARE" as const)
+          : ("CONTRIBUTION_PLAN" as const),
+      notes:
+        mode === "TAX_AWARE"
+          ? "Recompra agendada via Rebalanceamento Tax-Aware"
+          : "Aporte agendado via Plano de Aporte",
+    }));
+
+    if (isOffline) {
+      for (const s of remaining) {
+        await handleScheduleBuy(s);
+      }
+      return;
+    }
+
+    setSchedulingBatch("BUY");
+    setActionError(null);
+    try {
+      const res = await resilientFetch("/api/pending-launches/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(data.error ?? "Erro ao agendar plano de compras.");
+        return;
+      }
+
+      if (mode === "TAX_AWARE") {
+        setSessionTaxPlan(snapshotTax);
+      } else {
+        setSessionBuyPlan(snapshotBuy);
+      }
+      const newlyScheduled = remaining.map((s) => s.assetId);
+      setScheduledBuyIds((prev) =>
+        Array.from(new Set([...prev, ...newlyScheduled]))
+      );
+      showToast({
+        channel: "mutation",
+        kind: "success",
+        title: `${remaining.length} ${
+          remaining.length === 1 ? "compra agendada" : "compras agendadas"
+        }`,
+        detail: "Disponíveis para confirmação em Pendentes.",
+      });
+      refreshPortfolioState(false);
+    } catch (err) {
+      if (isNetworkUnavailableError(err)) {
+        for (const s of remaining) {
+          await handleScheduleBuy(s);
+        }
+      } else {
+        setActionError("Erro ao agendar compras. Tente novamente.");
+      }
+    } finally {
+      setSchedulingBatch(null);
     }
   }
 
@@ -592,7 +800,7 @@ export function ContributionPlanner({
         prev.includes(s.assetId) ? prev : [...prev, s.assetId]
       );
       setConfirmingSellId(null);
-      await refreshPortfolioState();
+      refreshPortfolioState();
     } catch (err) {
       if (isNetworkUnavailableError(err)) {
         await queueSellOffline();
@@ -604,9 +812,168 @@ export function ContributionPlanner({
     }
   }
 
+  async function handleScheduleSell(s: TaxAwareSellSuggestion) {
+    if (s.sellQty <= 0 || s.grossSellBRL <= 0) return;
+    setRecordingKey(`SCHED_SELL:${s.assetId}`);
+    setActionError(null);
+
+    const snapshotTax = sessionTaxPlan ?? liveTaxPlan;
+    const totalInCurrency =
+      s.currency === "USD" ? s.grossSellUSD : s.grossSellBRL;
+    const payload = {
+      pillar: "LONG_TERM" as const,
+      assetId: s.assetId,
+      type: "SELL" as const,
+      quantity: s.sellQty,
+      unitPrice: s.unitPriceNative,
+      totalAmount: totalInCurrency,
+      source: "TAX_AWARE" as const,
+      notes: "Venda agendada via Rebalanceamento Tax-Aware",
+    };
+
+    const queueScheduleSellOffline = async () => {
+      await enqueueOfflineMutation({
+        pillar: "LONG_TERM",
+        kind: "PENDING_LAUNCH_CREATE",
+        endpoint: "/api/pending-launches",
+        method: "POST",
+        payload,
+        displayMeta: {
+          actionLabel: "Agendar venda (Rebalanceamento IR)",
+          entityLabel: s.ticker,
+          ...(s.currency === "USD"
+            ? { amountUSD: s.grossSellUSD }
+            : { amountBRL: s.grossSellBRL }),
+        },
+      });
+      setSessionTaxPlan(snapshotTax);
+      setScheduledSellIds((prev) =>
+        prev.includes(s.assetId) ? prev : [...prev, s.assetId]
+      );
+      setConfirmingSellId(null);
+      showToast({
+        channel: "mutation",
+        kind: "info",
+        title: `Venda agendada na fila offline · ${s.ticker}`,
+      });
+    };
+
+    try {
+      if (isOffline) {
+        await queueScheduleSellOffline();
+        return;
+      }
+
+      const res = await resilientFetch("/api/pending-launches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(data.error ?? "Erro ao agendar venda.");
+        return;
+      }
+
+      setSessionTaxPlan(snapshotTax);
+      setScheduledSellIds((prev) =>
+        prev.includes(s.assetId) ? prev : [...prev, s.assetId]
+      );
+      setConfirmingSellId(null);
+      showToast({
+        channel: "mutation",
+        kind: "success",
+        title: `Venda agendada · ${s.ticker}`,
+        detail: "Confirme o preço real em Pendentes quando executar.",
+      });
+      refreshPortfolioState(false);
+    } catch (err) {
+      if (isNetworkUnavailableError(err)) {
+        await queueScheduleSellOffline();
+      } else {
+        setActionError("Erro ao agendar venda. Tente novamente.");
+      }
+    } finally {
+      setRecordingKey(null);
+    }
+  }
+
+  async function handleScheduleAllSells() {
+    const activeList = taxPlan?.sellSuggestions ?? [];
+    const remaining = activeList.filter(
+      (s) =>
+        s.sellQty > 0 &&
+        s.grossSellBRL > 0 &&
+        !recordedSellIds.includes(s.assetId) &&
+        !scheduledSellIds.includes(s.assetId)
+    );
+    if (remaining.length === 0) return;
+
+    const snapshotTax = sessionTaxPlan ?? liveTaxPlan;
+    const items = remaining.map((s) => ({
+      assetId: s.assetId,
+      type: "SELL" as const,
+      quantity: s.sellQty,
+      unitPrice: s.unitPriceNative,
+      totalAmount: s.currency === "USD" ? s.grossSellUSD : s.grossSellBRL,
+      source: "TAX_AWARE" as const,
+      notes: "Venda agendada via Rebalanceamento Tax-Aware",
+    }));
+
+    if (isOffline) {
+      for (const s of remaining) {
+        await handleScheduleSell(s);
+      }
+      return;
+    }
+
+    setSchedulingBatch("SELL");
+    setActionError(null);
+    try {
+      const res = await resilientFetch("/api/pending-launches/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(data.error ?? "Erro ao agendar vendas.");
+        return;
+      }
+
+      setSessionTaxPlan(snapshotTax);
+      const newlyScheduled = remaining.map((s) => s.assetId);
+      setScheduledSellIds((prev) =>
+        Array.from(new Set([...prev, ...newlyScheduled]))
+      );
+      showToast({
+        channel: "mutation",
+        kind: "success",
+        title: `${remaining.length} ${
+          remaining.length === 1 ? "venda agendada" : "vendas agendadas"
+        }`,
+        detail: "Disponíveis para confirmação em Pendentes.",
+      });
+      refreshPortfolioState(false);
+    } catch (err) {
+      if (isNetworkUnavailableError(err)) {
+        for (const s of remaining) {
+          await handleScheduleSell(s);
+        }
+      } else {
+        setActionError("Erro ao agendar vendas. Tente novamente.");
+      }
+    } finally {
+      setSchedulingBatch(null);
+    }
+  }
+
   function renderBuySuggestionRow(s: ContributionSuggestion) {
     const isRecorded = recordedBuyIds.includes(s.assetId);
+    const isScheduled = scheduledBuyIds.includes(s.assetId);
     const isRecording = recordingKey === `BUY:${s.assetId}`;
+    const isScheduling =
+      recordingKey === `SCHED_BUY:${s.assetId}` || schedulingBatch === "BUY";
     const assetMeta = assetById.get(s.assetId);
     const showThesisBar = Boolean(
       assetMeta && (assetMeta.reviewNeedsAttention || assetMeta.thesisSummary)
@@ -614,7 +981,7 @@ export function ContributionPlanner({
 
     return (
       <div key={s.assetId} className="px-4 py-3.5">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -656,7 +1023,7 @@ export function ContributionPlanner({
             </p>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2.5">
+          <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-end">
             <CopyableValue
               value={s.investBRL}
               display={maskBRL(s.investBRL, isPrivate)}
@@ -664,31 +1031,47 @@ export function ContributionPlanner({
               label={`Aporte ${s.ticker}`}
               className="font-mono text-sm font-bold text-emerald-700 tabular-nums dark:text-emerald-400"
             />
-            <button
-              type="button"
-              disabled={isRecording || isRecorded}
-              onClick={() => handleRecordBuy(s)}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors",
-                isRecorded
-                  ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                  : "bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-60"
-              )}
-            >
-              {isRecorded ? (
-                <>
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  OK
-                </>
-              ) : isRecording ? (
-                "..."
-              ) : (
-                <>
-                  <PlusCircle className="h-3.5 w-3.5" />
-                  Registrar
-                </>
-              )}
-            </button>
+            {isRecorded ? (
+              <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                OK
+              </span>
+            ) : isScheduled ? (
+              <Link
+                href="/pendentes"
+                className="inline-flex items-center gap-1 rounded-xl bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-950"
+              >
+                <CalendarClock className="h-3.5 w-3.5" />
+                Agendado
+              </Link>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isRecording || isScheduling}
+                  onClick={() => handleScheduleBuy(s)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <CalendarClock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                  {isScheduling ? "..." : "Agendar"}
+                </button>
+                <button
+                  type="button"
+                  disabled={isRecording || isScheduling}
+                  onClick={() => handleRecordBuy(s)}
+                  className="inline-flex items-center gap-1 rounded-xl bg-brand-600 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-60"
+                >
+                  {isRecording ? (
+                    "..."
+                  ) : (
+                    <>
+                      <PlusCircle className="h-3.5 w-3.5" />
+                      Registrar
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -791,6 +1174,35 @@ export function ContributionPlanner({
           </button>
         </div>
       </div>
+
+      {initialPendingLongTermCount > 0 && (
+        <div className="flex items-center justify-between gap-2.5 rounded-xl border border-amber-200/90 bg-amber-50/75 px-3.5 py-2.5 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-200">
+          <div className="flex min-w-0 items-center gap-2">
+            <CalendarClock className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span className="min-w-0">
+              Você tem{" "}
+              <strong>
+                {initialPendingLongTermCount}{" "}
+                {initialPendingLongTermCount === 1
+                  ? "lançamento pendente"
+                  : "lançamentos pendentes"}
+              </strong>{" "}
+              de Longo Prazo{" "}
+              <span className="hidden sm:inline text-amber-800/80 dark:text-amber-300/80">
+                (não entram no cálculo até confirmar)
+              </span>
+              .
+            </span>
+          </div>
+          <Link
+            href="/pendentes"
+            className="inline-flex shrink-0 items-center gap-1 font-semibold text-amber-800 hover:underline dark:text-amber-300"
+          >
+            Ver pendentes
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+      )}
 
       {actionError && (
         <div
@@ -1564,12 +1976,31 @@ export function ContributionPlanner({
                 1. Sugestões de Venda (Tax-Aware)
               </h2>
             </div>
-            <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">
-              {targetMode === "BAND_EDGE" ? "Borda 5/25" : "Meta exata"}
-              {zeroTaxOnly && " · Zero IR"}
-              {taxPlan.totalTaxLossHarvestedBRL > 0 &&
-                ` · Crédito prej. ${maskBRL(taxPlan.totalTaxLossHarvestedBRL, isPrivate)}`}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">
+                {targetMode === "BAND_EDGE" ? "Borda 5/25" : "Meta exata"}
+                {zeroTaxOnly && " · Zero IR"}
+                {taxPlan.totalTaxLossHarvestedBRL > 0 &&
+                  ` · Crédito prej. ${maskBRL(taxPlan.totalTaxLossHarvestedBRL, isPrivate)}`}
+              </span>
+              {taxPlan.sellSuggestions.some(
+                (s) =>
+                  !recordedSellIds.includes(s.assetId) &&
+                  !scheduledSellIds.includes(s.assetId)
+              ) && (
+                <button
+                  type="button"
+                  disabled={schedulingBatch !== null}
+                  onClick={() => void handleScheduleAllSells()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-60 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-950"
+                >
+                  <CalendarClock className="h-3 w-3" />
+                  {schedulingBatch === "SELL"
+                    ? "Agendando..."
+                    : "Agendar todas"}
+                </button>
+              )}
+            </div>
           </div>
 
           {taxPlan.sellSuggestions.length === 0 ? (
@@ -1583,14 +2014,18 @@ export function ContributionPlanner({
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {taxPlan.sellSuggestions.map((s) => {
                 const isRecorded = recordedSellIds.includes(s.assetId);
+                const isScheduled = scheduledSellIds.includes(s.assetId);
                 const isRecording = recordingKey === `SELL:${s.assetId}`;
+                const isScheduling =
+                  recordingKey === `SCHED_SELL:${s.assetId}` ||
+                  schedulingBatch === "SELL";
                 const isConfirming = confirmingSellId === s.assetId;
                 const badge = renderTaxReasonBadge(s, isPrivate);
 
                 return (
                   <div
                     key={s.assetId}
-                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+                    className="flex flex-col gap-2.5 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -1642,7 +2077,7 @@ export function ContributionPlanner({
                       )}
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-end">
                       <CopyableValue
                         value={s.grossSellBRL}
                         display={`-${maskBRL(s.grossSellBRL, isPrivate)}`}
@@ -1655,6 +2090,14 @@ export function ContributionPlanner({
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           OK
                         </span>
+                      ) : isScheduled ? (
+                        <Link
+                          href="/pendentes"
+                          className="inline-flex items-center gap-1 rounded-xl bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-950"
+                        >
+                          <CalendarClock className="h-3.5 w-3.5" />
+                          Agendado
+                        </Link>
                       ) : isConfirming ? (
                         <div className="inline-flex items-center gap-1">
                           <button
@@ -1675,13 +2118,25 @@ export function ContributionPlanner({
                           </button>
                         </div>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmingSellId(s.assetId)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-950"
-                        >
-                          Registrar venda
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isScheduling}
+                            onClick={() => handleScheduleSell(s)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                          >
+                            <CalendarClock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                            {isScheduling ? "..." : "Agendar"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isScheduling}
+                            onClick={() => setConfirmingSellId(s.assetId)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-60 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-950"
+                          >
+                            Registrar
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -1703,50 +2158,83 @@ export function ContributionPlanner({
                 : "Sugestão de Compras"}
             </h2>
           </div>
-          <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">
-            {strategy === "RELATIVE" ? "Proporcional" : "Déficit R$"}
-            {hasAnySectorGoals && respectSectorGoals && " · Setores"} ·{" "}
-            {maxAssets} {maxAssets === 1 ? "ativo" : "ativos"}
-            {ignoredClasses.length > 0 && ` · -${ignoredClasses.length} cl.`}
-            {ignoredTickers.length > 0 && ` · -${ignoredTickers.length} at.`}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">
+              {strategy === "RELATIVE" ? "Proporcional" : "Déficit R$"}
+              {hasAnySectorGoals && respectSectorGoals && " · Setores"} ·{" "}
+              {maxAssets} {maxAssets === 1 ? "ativo" : "ativos"}
+              {ignoredClasses.length > 0 && ` · -${ignoredClasses.length} cl.`}
+              {ignoredTickers.length > 0 && ` · -${ignoredTickers.length} at.`}
+            </span>
+            {(mode === "TAX_AWARE"
+              ? (taxPlan?.buySuggestions ?? [])
+              : (buyPlan?.suggestions ?? [])
+            ).some(
+              (s) =>
+                !recordedBuyIds.includes(s.assetId) &&
+                !scheduledBuyIds.includes(s.assetId)
+            ) && (
+              <button
+                type="button"
+                disabled={schedulingBatch !== null}
+                onClick={() => void handleScheduleAllBuys()}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-60 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-950"
+              >
+                <CalendarClock className="h-3 w-3" />
+                {schedulingBatch === "BUY" ? "Agendando..." : "Agendar todos"}
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Active Session Recording Banner */}
-        {((mode === "BUY_ONLY" && sessionBuyPlan && recordedBuyIds.length > 0) ||
+        {/* Active Session Recording / Scheduling Banner */}
+        {((mode === "BUY_ONLY" && sessionBuyPlan && handledBuyIds.length > 0) ||
           (mode === "TAX_AWARE" &&
             sessionTaxPlan &&
-            (recordedSellIds.length > 0 || recordedBuyIds.length > 0))) && (
+            (recordedSellIds.length > 0 ||
+              scheduledSellIds.length > 0 ||
+              handledBuyIds.length > 0))) && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 bg-emerald-50/70 px-4 py-2.5 text-xs dark:border-emerald-900/50 dark:bg-emerald-950/40">
             <span className="font-medium text-emerald-800 dark:text-emerald-200">
               {mode === "TAX_AWARE"
-                ? `${recordedSellIds.length}/${sessionTaxPlan?.sellSuggestions.length ?? 0} vendas · ${recordedBuyIds.length}/${sessionTaxPlan?.buySuggestions.length ?? 0} compras registradas`
-                : `${recordedBuyIds.length} de ${sessionBuyPlan?.suggestions.length ?? 0} ${recordedBuyIds.length === 1 ? "registrado" : "registrados"} (${maskBRL(recordedBuyTotalBRL, isPrivate)})`}
+                ? `${recordedSellIds.length + scheduledSellIds.length}/${sessionTaxPlan?.sellSuggestions.length ?? 0} vendas · ${handledBuyIds.length}/${sessionTaxPlan?.buySuggestions.length ?? 0} compras tratadas`
+                : `${handledBuyIds.length} de ${sessionBuyPlan?.suggestions.length ?? 0} ${handledBuyIds.length === 1 ? "tratado" : "tratados"} (${maskBRL(recordedBuyTotalBRL, isPrivate)})${scheduledBuyIds.length > 0 ? ` · ${scheduledBuyIds.length} agend.` : ""}`}
             </span>
-            {mode === "BUY_ONLY" && remainingSessionBudgetBRL > 0.01 ? (
-              <button
-                type="button"
-                onClick={handleRecalculateRemaining}
-                className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-700 shadow-2xs ring-1 ring-emerald-200 transition-colors hover:bg-emerald-50 dark:bg-slate-900 dark:text-emerald-300 dark:ring-emerald-800 dark:hover:bg-slate-800"
-              >
-                <RotateCcw className="h-3 w-3" />
-                Recalcular ({maskBRL(remainingSessionBudgetBRL, isPrivate)})
-              </button>
-            ) : mode === "TAX_AWARE" ? (
-              <button
-                type="button"
-                onClick={resetSession}
-                className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-700 shadow-2xs ring-1 ring-emerald-200 transition-colors hover:bg-emerald-50 dark:bg-slate-900 dark:text-emerald-300 dark:ring-emerald-800 dark:hover:bg-slate-800"
-              >
-                <RotateCcw className="h-3 w-3" />
-                Atualizar simulação
-              </button>
-            ) : (
-              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Aporte concluído
-              </span>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {(scheduledBuyIds.length > 0 || scheduledSellIds.length > 0) && (
+                <Link
+                  href="/pendentes"
+                  className="inline-flex items-center gap-1 rounded-lg bg-amber-100/90 px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-200/80 dark:bg-amber-950/70 dark:text-amber-300 dark:hover:bg-amber-900/60"
+                >
+                  <CalendarClock className="h-3 w-3" />
+                  Abrir Pendentes
+                </Link>
+              )}
+              {mode === "BUY_ONLY" && remainingSessionBudgetBRL > 0.01 ? (
+                <button
+                  type="button"
+                  onClick={handleRecalculateRemaining}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-700 shadow-2xs ring-1 ring-emerald-200 transition-colors hover:bg-emerald-50 dark:bg-slate-900 dark:text-emerald-300 dark:ring-emerald-800 dark:hover:bg-slate-800"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Recalcular ({maskBRL(remainingSessionBudgetBRL, isPrivate)})
+                </button>
+              ) : mode === "TAX_AWARE" ? (
+                <button
+                  type="button"
+                  onClick={resetSession}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-700 shadow-2xs ring-1 ring-emerald-200 transition-colors hover:bg-emerald-50 dark:bg-slate-900 dark:text-emerald-300 dark:ring-emerald-800 dark:hover:bg-slate-800"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Atualizar simulação
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Aporte concluído
+                </span>
+              )}
+            </div>
           </div>
         )}
 

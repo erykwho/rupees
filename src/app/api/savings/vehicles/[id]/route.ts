@@ -105,13 +105,29 @@ export async function DELETE(
       );
     }
 
-    const movementCount = await prisma.savingsMovement.count({
-      where: { userId: user.id, vehicleId: id },
-    });
+    const [movementCount, pendingCount] = await Promise.all([
+      prisma.savingsMovement.count({
+        where: { userId: user.id, vehicleId: id },
+      }),
+      prisma.pendingSavingsMovement.count({
+        where: {
+          userId: user.id,
+          OR: [{ vehicleId: id }, { destVehicleId: id }],
+        },
+      }),
+    ]);
     if (movementCount > 0) {
       return NextResponse.json(
         {
           error: `Este produto possui ${movementCount} movimentação(ões) vinculada(s). Arquive o produto em vez de excluí-lo.`,
+        },
+        { status: 409 }
+      );
+    }
+    if (pendingCount > 0) {
+      return NextResponse.json(
+        {
+          error: `Este produto possui ${pendingCount} lançamento(s) pendente(s) de confirmação. Confirme ou cancele em Pendentes antes de excluí-lo.`,
         },
         { status: 409 }
       );
